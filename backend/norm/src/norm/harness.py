@@ -21,6 +21,14 @@ from scope_ontology.models.base import KGEdge, KGNode
 from .ioa_observe.fields import get_start_time
 
 CLAUDE, CODEX = "claude-code", "codex"
+CLAUDE_SERVICES = frozenset({"claude-code", "claude_code"})
+# `codex exec` exports as codex_exec; the app server and CLI use the others.
+CODEX_SERVICES = frozenset({"codex", "codex-app-server", "codex-cli", "codex_exec", "codex-exec"})
+# backend/harness-tap: supplementary hook and rollout evidence for either harness.
+TAP_SERVICE = "harness-tap"
+# Native Codex spans that bound one turn, most complete first.
+CODEX_TURN_SPANS = ("session_task.turn", "run_turn", "codex.turn_input")
+CODEX_SAMPLING = "run_sampling_request"
 INTERACTION, LLM, TOOL = ("claude_code." + name for name in ("interaction", "llm_request", "tool"))
 EXECUTION, PERMISSION = f"{TOOL}.execution", f"{TOOL}.blocked_on_user"
 # Hop spans: ioa_observe SLIMRPC names and agntcy/shadi agentbridge names.
@@ -119,6 +127,7 @@ class Signal:
     native: str
     shared: str
     scope: Key = ()
+    tap: bool = False
 
     @property
     def span_key(self) -> tuple[str, str]:
@@ -159,11 +168,14 @@ def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signa
             else _text(attrs.get("event.name"), row.get("EventName"))
         )
         service = _text(resource.get("service.name"), row.get("ServiceName"))
-        source = (
-            CLAUDE
-            if service in {"claude-code", "claude_code"}
-            else (CODEX if service in {"codex", "codex-app-server", "codex-cli"} else "")
-        )
+        tap = service == TAP_SERVICE
+        if tap:
+            harness = _text(attrs.get("ioc.agent.harness"), resource.get("ioc.agent.harness"))
+            source = harness if harness in {CLAUDE, CODEX} else ""
+        else:
+            source = (
+                CLAUDE if service in CLAUDE_SERVICES else CODEX if service in CODEX_SERVICES else ""
+            )
         if kind == "log" and source == CLAUDE and f"claude_code.{name}" in CLAUDE_LOG_EVENTS:
             name = f"claude_code.{name}"
         native_key = "session.id" if source == CLAUDE else "conversation.id"
@@ -186,6 +198,7 @@ def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signa
                 outcome,
                 _text(attrs.get(native_key), resource.get(native_key)),
                 _text(resource.get("ioc.session.id")),
+                tap=tap,
             )
         )
     return result
@@ -202,6 +215,9 @@ class Call:
     enrichment: Signal | None = None
     details: dict[str, Any] = field(default_factory=dict)
     sides: tuple[tuple[str, Any], tuple[str, Any]] = (("", None), ("", None))
+    llm: bool = False
+    # Other spans that record the same call (tap evidence for a native call).
+    aliases: list[Signal] = field(default_factory=list)
 
 
 @dataclass
@@ -313,8 +329,8 @@ class _Replay:
         return matches
 
     def claude(self) -> tuple[list[Call], list[Call]]:
-        spans = [s for s in self.spans.values() if s.source == CLAUDE and s.scope]
-        logs = [s for s in self.logs if s.source == CLAUDE]
+        spans = [s for s in self.spans.values() if s.source == CLAUDE and not s.tap and s.scope]
+        logs = [s for s in self.logs if s.source == CLAUDE and not s.tap]
         interactions = [s for s in spans if s.name == INTERACTION]
         models = [s for s in spans if s.name == LLM]
         tools = [s for s in spans if s.name == TOOL]
@@ -330,7 +346,7 @@ class _Replay:
             "tool_use_id",
             "claude_tool_result",
         )
-        self.join(
+        decision_logs = self.join(
             tools,
             (s for s in logs if s.name == "claude_code.tool_decision"),
             "tool_use_id",
@@ -362,6 +378,7 @@ class _Replay:
         }
         # Some Claude logs carry a prompt ID but no OTLP span context. Only an
         # explicit prompt ID or ancestry can attach a payload to a traced turn.
+        prompt_owners: dict[Key, list[Call]] = defaultdict(list)
         for log_name, side, keys in (
             ("claude_code.user_prompt", 0, ("prompt", "prompt_text")),
             ("claude_code.assistant_response", 1, ("response",)),
@@ -402,6 +419,22 @@ class _Replay:
                 if not sides[side][1]:
                     sides[side] = (keys[0], _text(*(log.attrs.get(k) for k in keys)))
                 owners[span].sides = (sides[0], sides[1])
+                prompt_id = _text(log.attrs.get("prompt.id"))
+                if side == 0 and prompt_id and (scope := self.join_scope(span)):
+                    prompt_owners[(*scope, prompt_id)].append(owners[span])
+        # Per prompt ID, the turn's own payload logs, for turns without an interaction span.
+        prompt_logs: dict[tuple[Key, int], list[Signal]] = defaultdict(list)
+        for side, log_name in enumerate(
+            ("claude_code.user_prompt", "claude_code.assistant_response")
+        ):
+            for log in logs:
+                if log.name != log_name or log.attrs.get("agent_id"):
+                    continue
+                if _text(log.attrs.get("query_source")) in CLAUDE_HOUSEKEEPING:
+                    continue
+                if (scope := self.join_scope(log)) and (pid := _text(log.attrs.get("prompt.id"))):
+                    prompt_logs[(*scope, pid), side].append(log)
+        derived: dict[tuple[str, Key], list[Signal]] = defaultdict(list)
         subagents: dict[Key, list[Signal]] = defaultdict(list)
         calls: list[Call] = []
         for span in models + tools:
@@ -428,6 +461,15 @@ class _Replay:
                 subagents[subkey].append(span)
                 owner = self.identity("claude-subagent-call", *subkey)
             if not owner:
+                owner = self._claude_fallback_owner(
+                    span,
+                    model_logs.get(span)
+                    if span.name == LLM
+                    else tool_logs.get(span) or decision_logs.get(span),
+                    prompt_owners,
+                    derived,
+                )
+            if not owner:
                 self.counts["missing_claude_owner"] += 1
                 continue
             if span.name == LLM:
@@ -436,6 +478,7 @@ class _Replay:
                     span,
                     self.span_id("llm-call", span),
                     owner=owner,
+                    llm=True,
                     enrichment=log,
                     label=_label(
                         _text(
@@ -513,26 +556,207 @@ class _Replay:
                     duration=(max(ends) - min(starts)) * 1000,
                 )
             extra_owners.append(call)
+        for (kind, key), activity in derived.items():
+            anchor = min(activity, key=lambda s: s.span_key)
+            call = Call(anchor, self.identity(kind, *key), agent=anchor.agent)
+            times = [
+                (s.time, s.time + (s.duration or 0) / 1000) for s in activity if s.time is not None
+            ]
+            if kind == "claude-prompt-call":
+                prompts, responses = (prompt_logs.get((key, side), []) for side in (0, 1))
+                prompt = prompts[0] if len(prompts) == 1 else None
+                response = responses[0] if len(responses) == 1 else None
+                call.sides = (
+                    (
+                        "prompt",
+                        _text(prompt.attrs.get("prompt"), prompt.attrs.get("prompt_text"))
+                        if prompt
+                        else None,
+                    ),
+                    ("response", response.attrs.get("response") if response else None),
+                )
+                if prompt and prompt.time is not None:
+                    times.append((prompt.time, prompt.time))  # when the turn began
+            if times:
+                start, end = min(t[0] for t in times), max(t[1] for t in times)
+                call.details.update(startTime=start, endTime=end, duration=(end - start) * 1000)
+            extra_owners.append(call)
+            self.counts[
+                "derived_claude_prompt_turn"
+                if kind == "claude-prompt-call"
+                else "derived_claude_session_owner"
+            ] += 1
         self.counts["observed_claude_interaction"] += len(owners)
         self.counts["derived_claude_subagent"] += len(extra_owners)
         self.counts["observed_claude_llm"] += sum(c.signal.name == LLM for c in calls)
         self.counts["observed_claude_tool"] += sum(c.signal.name == TOOL for c in calls)
         return [*owners.values(), *extra_owners], calls
 
+    def _claude_fallback_owner(
+        self,
+        span: Signal,
+        log: Signal | None,
+        prompt_owners: dict[Key, list[Call]],
+        derived: dict[tuple[str, Key], list[Signal]],
+    ) -> str:
+        """Owner for a Claude call outside any interaction span (e.g. `claude -p`).
+
+        A prompt ID (on the span or its joined log) names the turn; it maps to the
+        interaction whose user_prompt log carries it, else to a derived turn. With
+        no prompt ID the call is owned by its native session, which is still true.
+        """
+        scope = self.join_scope(span)
+        if not scope:
+            return ""
+        prompt_id = _text(span.attrs.get("prompt.id"), log.attrs.get("prompt.id") if log else None)
+        if prompt_id:
+            known = prompt_owners.get((*scope, prompt_id), [])
+            if len(known) == 1:
+                self.counts["joined_claude_prompt_owner"] += 1
+                return known[0].id
+            key: tuple[str, Key] = ("claude-prompt-call", (*scope, prompt_id))
+        else:
+            key = ("claude-session-call", scope)
+        derived[key].append(span)
+        return self.identity(key[0], *key[1])
+
     @staticmethod
     def _same_native(a: Signal, b: Signal) -> bool:
         return (a.source, a.native, a.scope) == (b.source, b.native, b.scope)
 
+    def _children(self) -> dict[tuple[str, str], list[Signal]]:
+        children: dict[tuple[str, str], list[Signal]] = defaultdict(list)
+        for span in self.spans.values():
+            if span.parent:
+                children[span.trace, span.parent].append(span)
+        return children
+
+    def _descendants(self, span: Signal, children: dict[tuple[str, str], list[Signal]]):
+        stack = list(children.get(span.span_key, []))
+        while stack:
+            node = stack.pop()
+            yield node
+            stack.extend(children.get(node.span_key, []))
+
+    def codex_spans(self) -> tuple[dict[Key, Call], list[Call], set[Signal]]:
+        """Turns, model requests and tool calls from native Codex spans.
+
+        Recent Codex CLIs put `turn.id` on spans but not on their logs, so spans
+        are the primary Codex evidence; logs only enrich what spans identify.
+        """
+        spans = [s for s in self.spans.values() if s.source == CODEX and not s.tap and s.scope]
+        used: set[Signal] = set()
+        candidates: dict[Key, dict[str, list[Signal]]] = defaultdict(lambda: defaultdict(list))
+        for span in spans:
+            if span.name in CODEX_TURN_SPANS and (scope := self.join_scope(span)):
+                if turn := _text(span.attrs.get("turn.id"), span.attrs.get("turn_id")):
+                    candidates[(*scope, turn)][span.name].append(span)
+        owners: dict[Key, Call] = {}
+        for key, by_name in candidates.items():
+            anchor = next(
+                (by_name[n][0] for n in CODEX_TURN_SPANS if len(by_name.get(n, [])) == 1), None
+            )
+            if anchor is None:
+                self.counts["ambiguous_codex_turn_span"] += 1
+                continue
+            owners[key] = Call(anchor, self.identity("codex-agent-call", *key), agent=anchor.agent)
+            used.add(anchor)
+        # Tap model spans carry the response ID; native sampling spans do not.
+        # Prefer native spans; tap fills turns that have none (see tap()).
+        children = self._children()
+        calls: list[Call] = []
+        tool_spans = []
+        for span in spans:
+            scope = self.join_scope(span)
+            turn = _text(span.attrs.get("turn.id"), span.attrs.get("turn_id"))
+            if span.name == CODEX_SAMPLING:
+                owner = owners.get((*scope, turn)) if scope and turn else None
+                if owner is None:
+                    self.counts["missing_codex_model_owner"] += 1
+                    continue
+                call = Call(
+                    span,
+                    self.identity("codex-llm-span", *scope, *span.span_key),
+                    owner=owner.id,
+                    label=_label(span.attrs.get("model")),
+                    llm=True,
+                )
+                usage = [
+                    d
+                    for d in self._descendants(span, children)
+                    if _tokens(d.attrs.get("gen_ai.usage.input_tokens")) is not None
+                ]
+                if len(usage) == 1:
+                    self._usage(call, usage[0].attrs)
+                elif usage:
+                    self.counts["ambiguous_codex_span_usage"] += 1
+                calls.append(call)
+                used.add(span)
+            elif span.attrs.get("codex.tool.phase") and _text(span.attrs.get("call_id")):
+                tool_spans.append(span)
+        tool_logs = self.join(
+            tool_spans,
+            (s for s in self.logs if s.source == CODEX and s.name == "codex.tool_result"),
+            "call_id",
+            "codex_tool_result",
+        )
+        by_call: dict[Key, list[Signal]] = defaultdict(list)
+        for span in tool_spans:
+            turn = _text(span.attrs.get("turn.id"), span.attrs.get("turn_id"))
+            by_call[(*self.join_scope(span), turn, _text(span.attrs.get("call_id")))].append(span)
+        for key, matches in sorted(by_call.items()):
+            owner = owners.get(key[:-1])
+            if owner is None or len(matches) != 1:
+                self.counts[
+                    "missing_codex_tool_owner" if owner is None else "ambiguous_codex_tool_span"
+                ] += len(matches)
+                continue
+            span = matches[0]
+            log = tool_logs.get(span)
+            calls.append(
+                Call(
+                    span,
+                    self.identity("codex-tool-call", *key),
+                    owner=owner.id,
+                    label=_label(_text(span.attrs.get("tool_name"), span.name)),
+                    enrichment=log,
+                    sides=(
+                        ("arguments", log.attrs.get("arguments") if log else None),
+                        (
+                            "output",
+                            log.attrs.get("output")
+                            if log and _success(log.attrs.get("output_truncated")) is not True
+                            else None,
+                        ),
+                    ),
+                )
+            )
+            used.add(span)
+        self.counts["observed_codex_turn_span"] += len(owners)
+        return owners, calls, used
+
+    @staticmethod
+    def _usage(call: Call, attrs: Row) -> None:
+        for prop, keys in {
+            "promptTokenCount": ("gen_ai.usage.input_tokens", "input_tokens"),
+            "completionTokenCount": ("gen_ai.usage.output_tokens", "output_tokens"),
+            "cacheReadTokenCount": ("gen_ai.usage.cache_read.input_tokens", "cache_read_tokens"),
+            "totalTokenCount": ("gen_ai.usage.total_tokens", "ioc.usage.total_tokens"),
+        }.items():
+            value = next((v for k in keys if (v := _tokens(attrs.get(k))) is not None), None)
+            if value is not None:
+                call.details[prop] = value
+
     def codex(self) -> tuple[list[Call], list[Call]]:
-        rows = [s for s in self.logs if s.source == CODEX]
-        self.counts["codex_housekeeping"] += sum(
-            s.source == CODEX and (s.name in CODEX_HOUSEKEEPING or s.name.startswith("fs."))
-            for s in self.spans.values()
-        )
-        self.counts["unsupported_codex_span"] += sum(
-            s.source == CODEX and s.name not in CODEX_HOUSEKEEPING and not s.name.startswith("fs.")
-            for s in self.spans.values()
-        )
+        span_owners, span_calls, used = self.codex_spans()
+        rows = [s for s in self.logs if s.source == CODEX and not s.tap]
+        native = [s for s in self.spans.values() if s.source == CODEX and not s.tap]
+        housekeeping = [
+            s for s in native if s.name in CODEX_HOUSEKEEPING or s.name.startswith("fs.")
+        ]
+        self.counts["codex_housekeeping"] += len(housekeeping)
+        # Codex traces its internals in detail; those spans are not KG entities.
+        self.counts["unsupported_codex_span"] += len(native) - len(housekeeping) - len(used)
         turn_rows: dict[Key, list[Signal]] = defaultdict(list)
         trace_turns: dict[Key, set[str]] = defaultdict(set)
         for row in rows:
@@ -710,6 +934,7 @@ class _Replay:
                 self.identity("codex-llm-call", *key),
                 owner=owner.id,
                 label=_label(row.attrs.get("model")),
+                llm=True,
             )
             if len(usage) == 1:
                 self.counts["joined_codex_sse_usage"] += 1
@@ -722,13 +947,227 @@ class _Replay:
                         call.details[prop] = value
             calls.append(call)
         self.counts["unmatched_codex_sse_usage"] += sum(map(len, usage_rows.values()))
-        self.counts["observed_codex_tool"] += sum(
-            c.signal.name == "codex.tool_result" for c in calls
+        # Spans and logs name the same turn and tool call identically; spans win.
+        merged = dict(span_owners)
+        for key, owner in owners.items():
+            if (target := merged.get(key)) is None:
+                merged[key] = owner
+                continue
+            # Keep the span's timing; take turn I/O from the logs.
+            (mine_in, mine_out), (log_in, log_out) = target.sides, owner.sides
+            target.sides = (mine_in if mine_in[1] else log_in, mine_out if mine_out[1] else log_out)
+            target.agent = target.agent or owner.agent
+        known = {c.id for c in span_calls}
+        self.counts["deduplicated_codex_log_call"] += sum(c.id in known for c in calls)
+        calls = span_calls + [c for c in calls if c.id not in known]
+        self.counts["observed_codex_tool"] += sum(not c.llm for c in calls)
+        self.counts["observed_codex_llm"] += sum(c.llm for c in calls)
+        return list(merged.values()), calls
+
+    def tap(
+        self, owners: list[Call], calls: list[Call]
+    ) -> tuple[list[Call], list[Call], set[Signal]]:
+        """Normalize harness-tap spans, deferring to native evidence for the same entity.
+
+        Codex: the tap names turns and tool calls by the IDs native spans and logs
+        use, so a match becomes an alias; tap model spans fill turns without
+        native model calls. Claude: tap turns are hook-local ("turn-1") and cannot
+        be matched to native turns, so they are used only for sessions with no
+        native Claude evidence.
+        """
+        spans = sorted(
+            (s for s in self.spans.values() if s.tap and s.source and s.scope),
+            key=lambda s: s.span_key,
         )
-        self.counts["observed_codex_llm"] += sum(
-            c.signal.name == "codex.websocket_request" for c in calls
-        )
-        return list(owners.values()), calls
+        by_id = {c.id: c for c in [*owners, *calls]}
+        llm_owners = {c.owner for c in calls if c.llm}
+        native_claude = {
+            self.join_scope(c.signal) for c in [*owners, *calls] if c.signal.source == CLAUDE
+        }
+        native_claude_tools = {
+            (*self.join_scope(c.signal), _text(c.signal.attrs.get("tool_use_id")))
+            for c in calls
+            if c.signal.source == CLAUDE and not c.llm
+        }
+        new_owners: list[Call] = []
+        new_calls: list[Call] = []
+        used: set[Signal] = set()
+        turn_owner: dict[Key, str] = {}  # "" = superseded by native evidence
+        agent_owner: dict[Key, str] = {}
+
+        def op(span: Signal) -> str:
+            kind = _text(span.attrs.get("ioc.span.type"))
+            if kind == "session_anchor":
+                return "anchor"
+            name = _text(span.attrs.get("gen_ai.operation.name"))
+            return "subagent" if name == "invoke_agent" and kind == "subagent" else name
+
+        def register(span: Signal, call_id: str, agent: str = "") -> str:
+            if (existing := by_id.get(call_id)) is not None:
+                existing.aliases.append(span)
+                self.counts["tap_matched_native"] += 1
+            else:
+                by_id[call_id] = Call(span, call_id, agent=agent or span.agent)
+                new_owners.append(by_id[call_id])
+                self.counts["observed_tap_agent_call"] += 1
+            return call_id
+
+        for phase in ("invoke_agent", "subagent"):
+            for span in (s for s in spans if op(s) == phase):
+                scope, turn = self.join_scope(span), _text(span.attrs.get("ioc.turn.id"))
+                agent_id = _text(span.attrs.get("gen_ai.agent.id"))
+                if not turn or (phase == "subagent" and not agent_id):
+                    self.counts["missing_tap_turn"] += 1
+                    continue
+                used.add(span)
+                if span.source == CLAUDE and scope in native_claude:
+                    self.counts["superseded_tap_claude_agent_call"] += 1
+                    (turn_owner if phase == "invoke_agent" else agent_owner)[
+                        (*scope, turn if phase == "invoke_agent" else agent_id)
+                    ] = ""
+                    continue
+                kind = f"{span.source.split('-')[0]}-agent-call"
+                if phase == "invoke_agent":
+                    turn_owner[(*scope, turn)] = register(span, self.identity(kind, *scope, turn))
+                else:
+                    agent_owner[(*scope, agent_id)] = register(
+                        span,
+                        self.identity(kind, *scope, turn, agent_id),
+                        agent=self.identity(f"{span.source}-agent", span.native, agent_id),
+                    )
+        for span in spans:
+            kind = op(span)
+            if kind == "anchor":
+                used.add(span)
+                continue
+            if kind not in {"chat", "execute_tool"}:
+                continue
+            scope, turn = self.join_scope(span), _text(span.attrs.get("ioc.turn.id"))
+            agent_id = _text(span.attrs.get("gen_ai.agent.id"))
+            owner = agent_owner.get((*scope, agent_id)) if agent_id else None
+            if owner is None:
+                owner = turn_owner.get((*scope, turn))
+            a = span.attrs
+            if kind == "chat":
+                response = _text(a.get("gen_ai.response.id"), a.get("request_id"))
+                if owner is None:
+                    self.counts["missing_tap_owner"] += 1
+                    continue
+                used.add(span)
+                if not owner or owner in llm_owners:
+                    self.counts["superseded_tap_llm_call"] += 1
+                    continue
+                call_id = (
+                    self.identity("codex-llm-call", *scope, response)
+                    if span.source == CODEX and response
+                    else self.span_id("tap-llm-call", span)
+                )
+                if call_id in by_id:
+                    by_id[call_id].aliases.append(span)
+                    self.counts["tap_matched_native"] += 1
+                    continue
+                call = Call(
+                    span,
+                    call_id,
+                    owner=owner,
+                    label=_label(a.get("gen_ai.request.model")),
+                    provider=_label(a.get("gen_ai.provider.name")),
+                    llm=True,
+                    sides=(
+                        ("gen_ai.input.messages", a.get("gen_ai.input.messages")),
+                        ("gen_ai.output.messages", a.get("gen_ai.output.messages")),
+                    ),
+                )
+                self._usage(call, a)
+            else:
+                tool_call = _text(
+                    a.get("gen_ai.tool.call.id"), a.get("call_id"), a.get("tool_use_id")
+                )
+                used.add(span)
+                if span.source == CLAUDE and (*scope, tool_call) in native_claude_tools:
+                    self.counts["tap_matched_native"] += 1
+                    continue
+                if span.source == CODEX and tool_call:
+                    call_id = self.identity("codex-tool-call", *scope, turn, tool_call)
+                    if call_id in by_id:
+                        by_id[call_id].aliases.append(span)
+                        self.counts["tap_matched_native"] += 1
+                        continue
+                else:
+                    call_id = self.span_id("tap-tool-call", span)
+                if not owner:
+                    self.counts["missing_tap_owner"] += 1
+                    continue
+                call = Call(
+                    span,
+                    call_id,
+                    owner=owner,
+                    label=_label(a.get("gen_ai.tool.name")),
+                    sides=(
+                        ("arguments", a.get("gen_ai.tool.call.arguments")),
+                        ("output", a.get("gen_ai.tool.call.result")),
+                    ),
+                )
+            by_id[call_id] = call
+            new_calls.append(call)
+            self.counts["observed_tap_llm_call" if call.llm else "observed_tap_tool_call"] += 1
+        return new_owners, new_calls, used
+
+    def trace_hops(self, owners: list[Call], calls: list[Call]) -> list[Row]:
+        """Caller -> callee links where one harness session's turn is a trace child
+        of another session's call, e.g. Codex launched from a Claude Code Bash tool
+        with TRACEPARENT propagated. Only exact (TraceId, ParentSpanId) ancestry
+        counts; a bridge span on the path is left to bridge().
+        """
+        owner_by_id = {c.id: c for c in owners}
+        by_span: dict[Signal, Call] = {}
+        # A derived owner can be anchored on one of its calls' spans; the call wins.
+        for call in [*calls, *owners]:
+            for span in (call.signal, *call.aliases):
+                by_span.setdefault(span, call)
+        hops: list[Row] = []
+        for callee in owners:
+            # Native ancestry first. The tap anchor keeps the session's first parent,
+            # so on a resumed session it can name an earlier call.
+            found = [
+                hop
+                for span in sorted(
+                    (callee.signal, *callee.aliases), key=lambda s: (s.tap, s.span_key)
+                )
+                if (hop := self._trace_hop(span, callee, by_span, owner_by_id))
+            ]
+            if found:
+                hops.append(found[0])
+                self.counts["conflicting_tap_trace_parent"] += sum(h != found[0] for h in found)
+        self.counts["observed_trace_hop"] += len(hops)
+        return sorted(hops, key=lambda h: h["id"])
+
+    def _trace_hop(
+        self, span: Signal, callee: Call, by_span: dict[Signal, Call], owner_by_id: dict[str, Call]
+    ) -> Row | None:
+        for ancestor in self.lineage(span):
+            if ancestor.name in BRIDGE_SPANS:
+                return None
+            via = by_span.get(ancestor)
+            if via is None or via is callee:
+                continue
+            caller = owner_by_id.get(via.owner) if via.owner else via
+            if caller is None:
+                return None
+            if (caller.signal.source, caller.signal.native) == (span.source, span.native):
+                return None  # ordinary nesting inside one harness session
+            hop = {
+                "id": self.identity("trace-hop", caller.id, callee.id),
+                "classification": "trace_parent",
+                "caller_call_id": caller.id,
+                "callee_call_id": callee.id,
+                "caller_harness": caller.signal.source,
+                "callee_harness": callee.signal.source,
+            }
+            if via.owner:
+                hop["via_call_id"] = via.id
+            return hop
+        return None
 
     def node(self, node: KGNode, *, execution: bool = False) -> str:
         data = node.to_json()
@@ -833,7 +1272,7 @@ class _Replay:
                 mas_call = self.identity("mas-call", *row.scope)
                 self.edge(E.hasAgentCall, mas_call, call.id)
                 self.edge(E.belongsToMAS, agent_id, self.identity("mas", *row.scope))
-            elif row.name in {LLM, "codex.websocket_request"}:
+            elif call.llm:
                 extras = {k: v for k, v in call.details.items() if k not in timing}
                 if not call.label:
                     self.counts["missing_model_name"] += 1
@@ -963,10 +1402,18 @@ class _Replay:
         claude_owners, claude_calls = self.claude()
         codex_owners, codex_calls = self.codex()
         owners = claude_owners + codex_owners
-        self.emit(owners, claude_calls + codex_calls)
+        calls = claude_calls + codex_calls
+        tap_owners, tap_calls, tap_used = self.tap(owners, calls)
+        owners += tap_owners
+        calls += tap_calls
+        self.emit(owners, calls)
         hops = self.bridge(owners)
+        trace_hops = self.trace_hops(owners, calls)
         for row in self.rows:
-            if not row.source and not (row.kind == "trace" and row.name in BRIDGE_SPANS):
+            if row.tap:
+                if row not in tap_used:
+                    self.counts["unsupported_tap_span"] += 1
+            elif not row.source and not (row.kind == "trace" and row.name in BRIDGE_SPANS):
                 self.counts["unsupported_source"] += 1
             elif row.source == CLAUDE:
                 supported = (
@@ -984,6 +1431,7 @@ class _Replay:
             {
                 "counts": {k: v for k, v in sorted(self.counts.items()) if v},
                 "hops": hops,
+                "trace_hops": trace_hops,
                 "claude_cost_usd_by_call": dict(sorted(self.costs.items())),
                 "codex_dollar_cost": "unknown",
                 "content_enabled": self.content,

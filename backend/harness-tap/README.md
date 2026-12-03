@@ -113,8 +113,11 @@ FROM otel_traces WHERE ServiceName = 'harness-tap' ORDER BY Timestamp;
 
 1. Run the trial for S3 (Codex), S2 (Claude subagent) and S6 (agentbridge) and add the
    tap spans to the signal inventory.
-2. Add a `harness-tap` source to `norm.harness` (scope `ioc.harness_tap`): `chat` → LLMCall,
-   `execute_tool` → ToolCall, `invoke_agent` → AgentCall, anchor → hop callee.
+2. ~~Add a `harness-tap` source to `norm.harness`~~ Done: `invoke_agent` → AgentCall,
+   `chat` → LLMCall, `execute_tool` → ToolCall. Native evidence wins: a Codex tap turn or
+   tool call with the native ID becomes an alias, tap `chat` fills only turns without
+   native model calls, and Claude tap turns are used only for sessions with no native
+   Claude evidence. The tap anchor's ancestry feeds `coverage.trace_hops`.
 3. Propose the `TRACEPARENT` hand-off in `agentbridge register` upstream.
 
 ## Tests

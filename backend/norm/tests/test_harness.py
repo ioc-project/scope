@@ -172,6 +172,236 @@ def test_unknown_service_cannot_claim_a_harness_event():
     assert replay.coverage["counts"]["unsupported_source"] == 1
 
 
+def _span(name, span, parent="", trace="trace-codex", service="codex_exec", second=0, **attrs):
+    return {
+        "Timestamp": f"2026-01-01 02:00:{second:02d}.000000000",
+        "TraceId": trace,
+        "SpanId": span,
+        "ParentSpanId": parent,
+        "ServiceName": service,
+        "SpanName": name,
+        "Duration": 1_000_000_000,
+        "StatusCode": "Unset",
+        "ResourceAttributes": {},
+        "SpanAttributes": attrs,
+    }
+
+
+TURN = {"turn.id": "turn-a"}
+CONV = {"conversation.id": "native-codex", **TURN}
+
+
+def codex_spans(parent=""):
+    """Native span shapes observed from `codex exec` 0.172 (synthetic IDs)."""
+    return [
+        _span("turn/start", "rpc", parent, **TURN),
+        _span("codex.turn_input", "input", "rpc", **CONV),
+        _span("session_task.turn", "task", "input", model="codex-example", **TURN),
+        _span("run_turn", "run", "task", **CONV),
+        _span(
+            "run_sampling_request",
+            "sample",
+            "run",
+            second=1,
+            model="codex-example",
+            turn_id="turn-a",
+        ),
+        _span("handle_responses", "chunk", "sample"),
+        _span(
+            "handle_responses",
+            "done",
+            "sample",
+            **{"gen_ai.usage.input_tokens": "120", "gen_ai.usage.output_tokens": "8"},
+        ),
+        _span(
+            "exec",
+            "tool",
+            "done",
+            second=2,
+            call_id="call-1",
+            tool_name="exec",
+            **{"codex.tool.phase": "dispatch"},
+            **CONV,
+        ),
+        _span("fs.read_file", "fs", "run"),
+    ]
+
+
+def codex_tool_log():
+    return {
+        "Timestamp": "2026-01-01 02:00:03.000000000",
+        "TraceId": "trace-codex",
+        "ServiceName": "codex_exec",
+        "ResourceAttributes": {},
+        "LogAttributes": {
+            "event.name": "codex.tool_result",
+            "conversation.id": "native-codex",
+            "call_id": "call-1",
+            "tool_name": "exec",
+            "success": "true",
+        },
+    }
+
+
+def tap_codex_spans():
+    common = {"ioc.agent.harness": "codex", **CONV, "ioc.turn.id": "turn-a"}
+    return [
+        _span(
+            "ioc.session codex",
+            "anchor",
+            trace="trace-tap",
+            service="harness-tap",
+            **{**common, "ioc.span.type": "session_anchor"},
+        ),
+        _span(
+            "invoke_agent codex",
+            "tap-turn",
+            "anchor",
+            "trace-tap",
+            "harness-tap",
+            **{**common, "gen_ai.operation.name": "invoke_agent"},
+        ),
+        _span(
+            "chat codex-example",
+            "tap-chat",
+            "tap-turn",
+            "trace-tap",
+            "harness-tap",
+            1,
+            **{
+                **common,
+                "gen_ai.operation.name": "chat",
+                "gen_ai.request.model": "codex-example",
+                "gen_ai.response.id": "resp-1",
+                "gen_ai.usage.input_tokens": "120",
+            },
+        ),
+        _span(
+            "execute_tool Bash",
+            "tap-tool",
+            "tap-turn",
+            "trace-tap",
+            "harness-tap",
+            2,
+            **{
+                **common,
+                "gen_ai.operation.name": "execute_tool",
+                "gen_ai.tool.name": "Bash",
+                "gen_ai.tool.call.id": "call-1",
+            },
+        ),
+    ]
+
+
+def test_codex_exec_native_spans_build_turn_model_and_tool_calls():
+    replay = normalize_harness("test", traces=codex_spans(), logs=[codex_tool_log()])
+    (turn,) = nodes(replay, "AgentCall")
+    (llm,) = nodes(replay, "LLMCall")
+    (tool,) = nodes(replay, "ToolCall")
+    assert (llm["promptTokenCount"], llm["completionTokenCount"]) == (120, 8)
+    assert tool["success"] is True
+    assert {n["name"].split(" [")[0] for n in nodes(replay, "Tool")} == {"exec"}
+    graph_edges = {(e["edge_type"], e["from_id"], e["to_id"]) for e in replay.edges}
+    assert {
+        ("hasLLMCall", turn["id"], llm["id"]),
+        ("hasToolCall", turn["id"], tool["id"]),
+    } <= graph_edges
+    counts = replay.coverage["counts"]
+    assert "unsupported_source" not in counts
+    assert counts["codex_housekeeping"] == 1 and counts["joined_codex_tool_result"] == 1
+
+
+def test_tap_defers_to_native_codex_and_fills_in_without_it():
+    native = normalize_harness("test", traces=codex_spans() + tap_codex_spans())
+    alone = normalize_harness("test", traces=codex_spans())
+    assert (native.nodes, native.edges) == (alone.nodes, alone.edges)
+    counts = native.coverage["counts"]
+    assert counts["tap_matched_native"] == 2 and counts["superseded_tap_llm_call"] == 1
+    assert "unsupported_tap_span" not in counts
+
+    tap_only = normalize_harness("test", traces=tap_codex_spans())
+    assert len(nodes(tap_only, "AgentCall")) == len(nodes(tap_only, "ToolCall")) == 1
+    (llm,) = nodes(tap_only, "LLMCall")
+    assert llm["promptTokenCount"] == 120
+    # The tap names the turn and tool call as the native spans do.
+    assert {n["id"] for n in nodes(tap_only, "AgentCall")} == {
+        n["id"] for n in nodes(alone, "AgentCall")
+    }
+    assert {n["id"] for n in nodes(tap_only, "ToolCall")} == {
+        n["id"] for n in nodes(alone, "ToolCall")
+    }
+
+
+def test_claude_without_interaction_span_uses_prompt_id_then_session():
+    traces = [t for t in fixture("claude_traces") if t["SpanName"] != "claude_code.interaction"]
+    for row in traces:
+        row["ParentSpanId"] = "" if row["SpanName"] == "claude_code.tool" else row["ParentSpanId"]
+        row["SpanAttributes"].pop("agent_id", None)
+    logs = [
+        {
+            "TraceId": "",
+            "ServiceName": "claude-code",
+            "ResourceAttributes": {},
+            "LogAttributes": {"session.id": "native-claude", "prompt.id": "prompt-1", **attrs},
+        }
+        for attrs in (
+            {"event.name": "claude_code.tool_result", "tool_use_id": "tool-1", "success": "true"},
+            {"event.name": "claude_code.api_request", "request_id": "request-1"},
+        )
+    ]
+    replay = normalize_harness("test", traces=traces, logs=logs)
+    (turn,) = nodes(replay, "AgentCall")
+    assert replay.coverage["counts"]["derived_claude_prompt_turn"] == 1
+    assert "missing_claude_owner" not in replay.coverage["counts"]
+    owned = {
+        e["to_id"]
+        for e in replay.edges
+        if e["from_id"] == turn["id"] and e["edge_type"] in {"hasToolCall", "hasLLMCall"}
+    }
+    assert owned == {n["id"] for n in nodes(replay, "ToolCall") + nodes(replay, "LLMCall")}
+
+    traces_only = normalize_harness("test", traces=traces)
+    assert len(nodes(traces_only, "AgentCall")) == 1
+    assert traces_only.coverage["counts"]["derived_claude_session_owner"] == 1
+
+
+def test_tap_claude_turns_only_without_native_claude_evidence():
+    tap = _span(
+        "invoke_agent claude-code",
+        "tap-claude",
+        trace="trace-tap",
+        service="harness-tap",
+        **{
+            "ioc.agent.harness": "claude-code",
+            "session.id": "native-claude",
+            "ioc.turn.id": "turn-1",
+            "gen_ai.operation.name": "invoke_agent",
+        },
+    )
+    with_native = normalize_harness("test", traces=[*fixture("claude_traces"), tap])
+    without_tap = normalize_harness("test", traces=fixture("claude_traces"))
+    assert len(nodes(with_native, "AgentCall")) == len(nodes(without_tap, "AgentCall"))
+    assert with_native.coverage["counts"]["superseded_tap_claude_agent_call"] == 1
+    assert len(nodes(normalize_harness("test", traces=[tap]), "AgentCall")) == 1
+
+
+def test_trace_parent_hop_links_codex_turn_to_the_claude_tool_that_launched_it():
+    claude = fixture("claude_traces")
+    codex = codex_spans(parent="claude-execution")
+    for row in codex:
+        row["TraceId"] = "trace-claude"
+    replay = normalize_harness("test", traces=[*claude, *codex])
+    (hop,) = replay.coverage["trace_hops"]
+    calls = {n["id"]: n for n in nodes(replay, "AgentCall")}
+    tools = {n["id"]: n for n in nodes(replay, "ToolCall")}
+    assert calls[hop["caller_call_id"]]["spanId"] == "claude-turn"
+    assert calls[hop["callee_call_id"]]["spanId"] == "task"
+    assert hop["via_call_id"] in tools
+    assert (hop["caller_harness"], hop["callee_harness"]) == ("claude-code", "codex")
+    # Without propagated context there is no hop, only separate sessions.
+    assert normalize_harness("test", traces=[*claude, *codex_spans()]).coverage["trace_hops"] == []
+
+
 def _agentbridge_replay(*, callee_under_receive):
     traces = [*fixture("claude_traces"), *fixture("agentbridge_traces")]
     logs = fixture("codex_logs")

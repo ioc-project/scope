@@ -5,10 +5,7 @@
 
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 
-import {
-  Applications as ApplicationsIcon,
-  Dashboard as DashboardIcon
-} from '@/assets/icons';
+import { Applications as ApplicationsIcon } from '@/assets/icons';
 
 import LayoutWithSideNav from '@/components/LayoutWithSideNav/LayoutWithSideNav';
 
@@ -17,11 +14,8 @@ import { AppRoute } from '@/routes/types.ts';
 import Applications from '@/pages/Applications';
 import ApplicationDetails from '@/pages/ApplicationDetails';
 import AgentDetailsPopulation from '@/pages/AgentDetailsPopulation';
-import Dashboard from '@/pages/Dashboard';
 import { agentDetailsRoutes } from '@/pages/AgentDetailsPopulation/AgentDetailsSideBarItemList.tsx';
 export const PATHS = {
-  dashboard: '/dashboard',
-
   applications: '/applications',
   application: '/applications/:applicationId',
   agent: '/applications/:applicationId/agents/:agentId',
@@ -54,7 +48,7 @@ export const PATHS = {
 
 export const SETTINGS_PATHS = {};
 
-export const DEFAULT_PATH = PATHS.dashboard;
+export const DEFAULT_PATH = PATHS.applications;
 
 export const settingsRoute = {};
 
@@ -67,15 +61,6 @@ export const routes: {
       name: 'Default',
       path: '/',
       element: <Navigate to={DEFAULT_PATH} />
-    },
-    {
-      name: 'Dashboard',
-      path: PATHS.dashboard,
-      element: <Dashboard />,
-      sideBarProps: {
-        title: 'Dashboard',
-        icon: DashboardIcon
-      }
     },
     {
       name: 'Applications',

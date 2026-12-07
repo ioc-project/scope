@@ -184,14 +184,14 @@ export const useApplicationSessions = (
 
 const fetchApplicationSessionsWithStatefulEval = async (
   applicationId: string,
-  startTime: number,
-  endTime: number,
+  startTime: number | null,
+  endTime: number | null,
   semanticGroupId?: string
 ): Promise<ApplicationSessions> => {
-  const params = new URLSearchParams({
-    start_time: String(startTime),
-    end_time: String(endTime)
-  });
+  // No bounds: the backend returns the latest sessions, whatever their date.
+  const params = new URLSearchParams();
+  if (startTime !== null) params.set('start_time', String(startTime));
+  if (endTime !== null) params.set('end_time', String(endTime));
   if (semanticGroupId) {
     params.set('semantic_group_id', semanticGroupId);
   }
@@ -219,8 +219,8 @@ const fetchApplicationSessionsWithStatefulEval = async (
 
 export const useApplicationSessionsWithStatefulEval = (
   applicationId: string,
-  startTime: number,
-  endTime: number,
+  startTime: number | null,
+  endTime: number | null,
   enabled: boolean = true,
   semanticGroupId?: string
 ) => {

@@ -479,6 +479,7 @@ class UIClient:
         start_time: str = "",
         end_time: str = "",
         semantic_group_id: str = "",
+        limit: int | None = None,
     ) -> CollectByApplicationResponse:
         """Return session-level data using one query for stateful eval + metrics."""
         return _get_application_sessions_with_stateful_eval(
@@ -488,6 +489,7 @@ class UIClient:
             start_time=start_time,
             end_time=end_time,
             semantic_group_id=semantic_group_id,
+            limit=limit,
         )
 
     def get_application_sessions_with_cognitive_observability(

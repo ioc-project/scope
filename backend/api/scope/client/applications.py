@@ -2012,16 +2012,20 @@ def _get_application_sessions_with_stateful_eval(
     start_time: str = "",
     end_time: str = "",
     semantic_group_id: str = "",
+    limit: int | None = None,
 ) -> CollectByApplicationResponse:
     """Return collect-by-application data using a single query.
 
     This variant returns sessions, stateful eval, and session metrics in one
     Neo4j query without per-session metric lookups.
     """
-    start_epoch, end_epoch = parse_epoch_range(start_time, end_time)
-
-    if start_epoch > end_epoch:
-        raise ValueError("invalid time range")
+    # No bounds at all: the latest sessions whatever their date (see ``limit``).
+    if start_time or end_time:
+        start_epoch, end_epoch = parse_epoch_range(start_time, end_time)
+        if start_epoch > end_epoch:
+            raise ValueError("invalid time range")
+    else:
+        start_epoch = end_epoch = None
 
     # Session.startTime is stored in Neo4j as a float Unix epoch (seconds), so
     # the time bounds must be passed as numeric epochs — formatting them as
@@ -2033,6 +2037,7 @@ def _get_application_sessions_with_stateful_eval(
         end_time=end_epoch,
         application_id=application_id,
         semantic_group_id=semantic_group_id or None,
+        limit=limit,
     )
     try:
         if isinstance(sessions_stmt, tuple):

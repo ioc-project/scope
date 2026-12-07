@@ -1938,11 +1938,13 @@ def collect_page_sessions_with_stateful_eval_query(
         OPTIONAL MATCH (s)-[:hasMASCall]->(:MASCall)-[:hasAgentCall]->(ac:AgentCall)
         OPTIONAL MATCH (ac)-[:executesAgent]->(agentNode:Agent)
         OPTIONAL MATCH (ac)-[:hasLLMCall]->(l:LLMCall)
+        OPTIONAL MATCH (l)-[:executesLLM]->(llmNode:LLM)
         WITH
             s,
             cost,
             duration,
             [a IN collect(DISTINCT agentNode.name) WHERE a IS NOT NULL] AS agents,
+            [m IN collect(DISTINCT llmNode.name) WHERE m IS NOT NULL AND m <> ''] AS llms,
             coalesce(sum(coalesce(l.completionTokenCount, 0) + coalesce(l.promptTokenCount, 0)), 0) AS tokens
         OPTIONAL MATCH (rse:MetricResult)-[:measures]->(s), (rse)-[:ofMetricType]->(se:Metric)
             WHERE se.name IN ['TrajectoryScore','statefulEval']
@@ -1951,6 +1953,7 @@ def collect_page_sessions_with_stateful_eval_query(
             cost,
             duration,
             agents,
+            llms,
             tokens,
             [x IN collect(DISTINCT {
                 name: se.name,
@@ -1967,6 +1970,7 @@ def collect_page_sessions_with_stateful_eval_query(
             cost,
             duration,
             agents,
+            llms,
             tokens,
             statefulEvals,
             [x IN collect(DISTINCT {
@@ -1984,6 +1988,7 @@ def collect_page_sessions_with_stateful_eval_query(
             duration,
             cost,
             agents,
+            llms,
             tokens,
             statefulEvals,
             sessionMetrics

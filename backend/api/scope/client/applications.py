@@ -2076,7 +2076,7 @@ def _get_application_sessions_with_stateful_eval(
             sessionId=str(row["sessionId"]),
             timestamp=str(row["startTime"]),
             agents=row.get("agents") or [],
-            llms=[],
+            llms=row.get("llms") or [],
             tokens=row.get("tokens") or 0,
             status=TASK_STATUS_DONE,
             cost=row.get("cost") or 0.0,

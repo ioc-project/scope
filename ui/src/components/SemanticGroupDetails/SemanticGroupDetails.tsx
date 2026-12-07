@@ -5,7 +5,7 @@
 
 import { Stack, Spinner, Typography, Box } from '@open-ui-kit/core';
 import { IntervalPicker, SessionsTable } from '@/components';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { OutlierSessions } from '../OutlierSessions';
 import {
   useAnomalyReport,
@@ -56,7 +56,19 @@ export const SemanticGroupDetails = ({
 }: SemanticGroupDetailsProps) => {
   const impactAssessmentEnabled = useFeatureFlag('impact_assessment');
 
-  const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
+  const store = useTimeRangeStore();
+  // Until the user picks a range, use all the sessions of the group.
+  const [customRange, setCustomRange] = useState(false);
+  const startDate = customRange ? store.startDate : null;
+  const endDate = customRange ? store.endDate : null;
+  const setStartDate = (value: number) => {
+    setCustomRange(true);
+    store.setStartDate(value);
+  };
+  const setEndDate = (value: number) => {
+    setCustomRange(true);
+    store.setEndDate(value);
+  };
   const debouncedStartDate = useDebouncedValue(startDate, 500);
   const debouncedEndDate = useDebouncedValue(endDate, 500);
 
@@ -302,8 +314,8 @@ export const SemanticGroupDetails = ({
       >
         <MetricSelectorDropdown {...metricSelector} />
         <IntervalPicker
-          startDate={startDate}
-          endDate={endDate}
+          startDate={store.startDate}
+          endDate={store.endDate}
           setStartDate={setStartDate}
           setEndDate={setEndDate}
         />

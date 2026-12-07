@@ -2013,6 +2013,7 @@ def _get_application_sessions_with_stateful_eval(
     end_time: str = "",
     semantic_group_id: str = "",
     limit: int | None = None,
+    session_id: str = "",
 ) -> CollectByApplicationResponse:
     """Return collect-by-application data using a single query.
 
@@ -2038,6 +2039,7 @@ def _get_application_sessions_with_stateful_eval(
         application_id=application_id,
         semantic_group_id=semantic_group_id or None,
         limit=limit,
+        session_id=session_id or None,
     )
     try:
         if isinstance(sessions_stmt, tuple):

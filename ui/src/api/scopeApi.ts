@@ -186,7 +186,8 @@ const fetchApplicationSessionsWithStatefulEval = async (
   applicationId: string,
   startTime: number | null,
   endTime: number | null,
-  semanticGroupId?: string
+  semanticGroupId?: string,
+  sessionId?: string
 ): Promise<ApplicationSessions> => {
   // No bounds: the backend returns the latest sessions, whatever their date.
   const params = new URLSearchParams();
@@ -194,6 +195,9 @@ const fetchApplicationSessionsWithStatefulEval = async (
   if (endTime !== null) params.set('end_time', String(endTime));
   if (semanticGroupId) {
     params.set('semantic_group_id', semanticGroupId);
+  }
+  if (sessionId) {
+    params.set('session_id', sessionId);
   }
 
   const response = await fetch(
@@ -240,6 +244,30 @@ export const useApplicationSessionsWithStatefulEval = (
         semanticGroupId
       ),
     enabled
+  });
+};
+
+/** One session of an application (cost, tokens, duration...), whatever its date. */
+export const useApplicationSession = (
+  applicationId: string,
+  sessionId: string
+) => {
+  return useQuery({
+    queryKey: ['applicationSession', applicationId, sessionId],
+    queryFn: async () => {
+      const data = await fetchApplicationSessionsWithStatefulEval(
+        applicationId,
+        null,
+        null,
+        undefined,
+        sessionId
+      );
+      return (
+        data.sessionList.find((session) => session.sessionId === sessionId) ??
+        null
+      );
+    },
+    enabled: Boolean(applicationId && sessionId)
   });
 };
 

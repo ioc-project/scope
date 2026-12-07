@@ -1885,6 +1885,7 @@ def collect_page_sessions_with_stateful_eval_query(
     application_id: Optional[str] = None,
     semantic_group_id: Optional[str] = None,
     limit: Optional[int] = None,
+    session_id: Optional[str] = None,
 ):
     """Build a single Neo4j query returning sessions, stateful eval, and metrics.
 
@@ -1922,7 +1923,8 @@ def collect_page_sessions_with_stateful_eval_query(
         stmt = """
         MATCH (s:Session)-[:executesSession]->(ma:MAS) WHERE ma.id = $application_id
         WITH DISTINCT s
-        WHERE ($start_time IS NULL OR s.startTime >= $start_time)
+        WHERE ($session_id IS NULL OR s.sessionId = $session_id)
+          AND ($start_time IS NULL OR s.startTime >= $start_time)
           AND ($end_time IS NULL OR s.startTime <= $end_time)
           AND ($semantic_group_id IS NULL OR EXISTS {
                 MATCH (sg:SemanticGroup {id: $semantic_group_id})-[:containsSession*1..]->(s)
@@ -1999,6 +2001,7 @@ def collect_page_sessions_with_stateful_eval_query(
             "start_time": start_time,
             "end_time": end_time,
             "semantic_group_id": semantic_group_id,
+            "session_id": session_id,
             "limit": limit if limit is not None else _NO_LIMIT,
         }
 

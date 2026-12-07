@@ -2674,6 +2674,13 @@ paths:
           minimum: 1
           default: 100
           title: Limit
+      - name: session_id
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Session Id
       responses:
         '200':
           description: Successful Response

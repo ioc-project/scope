@@ -140,6 +140,7 @@ def application_sessions_with_stateful_eval(
     end_time: str = Query(""),
     semantic_group_id: str = Query(""),
     limit: int = Query(100, ge=1, le=1000),
+    session_id: str = Query(""),
     ui_client=Depends(_kg_client),  # noqa: B008
     redis_client: redis_lib.Redis = Depends(get_redis),  # noqa: B008
 ) -> Any:
@@ -152,6 +153,7 @@ def application_sessions_with_stateful_eval(
             "end": end_time,
             "semantic_group": semantic_group_id,
             "limit": limit,
+            "session": session_id,
         },
     )
     return cached(
@@ -163,6 +165,7 @@ def application_sessions_with_stateful_eval(
             end_time=end_time,
             semantic_group_id=semantic_group_id,
             limit=limit,
+            session_id=session_id,
         ),
         ttl=settings.CACHE_TTL_SECONDS,
         enabled=settings.CACHE_ENABLED,

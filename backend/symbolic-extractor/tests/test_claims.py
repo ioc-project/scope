@@ -212,6 +212,35 @@ def test_recover_verbatim_keeps_an_exact_snippet_and_refuses_short_or_unknown_on
     assert recover_verbatim("Visit the Eiffel Tower in spring", MARKDOWN_ANSWER) is None
 
 
+def test_recover_verbatim_reads_json_escapes_as_the_characters_they_stand_for():
+    # Output holding escaped text: literal \n and \" (as in a message nested in a JSON string).
+    escaped = r"Done.\nThe order has been submitted with the following details:\n- Request: REQ0010286"
+    snippet = "The order has been submitted with the following details:\n- Request: REQ0010286"
+    assert recover_verbatim(snippet, escaped) == (
+        r"The order has been submitted with the following details:\n- Request: REQ0010286"
+    )
+    quoted = r"I ordered an Apple MacBook Pro 15\" from the service catalog and confirmed it."
+    snippet = 'I ordered an Apple MacBook Pro 15" from the service catalog and confirmed it.'
+    assert recover_verbatim(snippet, quoted) is not None
+
+
+def test_recover_verbatim_drops_a_lead_in_stitched_onto_a_later_list_item():
+    output = (
+        "Analysis done. The selected expense lines are:\n"
+        '1. "Build Tough television" with a return of $105,403.\n'
+        '2. "Build Suffer" with a return of $95,757 and a cost of $21,725.\n'
+    )
+    snippet = (
+        'The selected expense lines are: 2. "Build Suffer" with a return of $95,757 '
+        "and a cost of $21,725."
+    )
+    assert recover_verbatim(snippet, output) == (
+        '2. "Build Suffer" with a return of $95,757 and a cost of $21,725'
+    )
+    # wording that is not in the output is still refused
+    assert recover_verbatim("The lines are: 2. Build Other with a return of $1", output) is None
+
+
 def test_verbatim_source_cleaned_of_markdown_by_the_llm_is_recovered():
     node = KGNode(node_type="LLMCall", node={"id": "l6", "completion": _otel(MARKDOWN_ANSWER)})
     reply = {

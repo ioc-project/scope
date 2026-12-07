@@ -146,10 +146,34 @@ def is_verbatim(snippet: str, output: str) -> bool:
 MIN_RECOVER_CHARS = 15
 
 
-def _alnum_index(text: str) -> tuple[str, list[int]]:
-    """``text`` reduced to its lower-cased letters and digits, and the position in ``text`` of each."""
-    positions = [i for i, ch in enumerate(text) if ch.isalnum()]
-    return "".join(text[i].lower() for i in positions), positions
+_SIMPLE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", '"': '"', "'": "'", "\\": "\\", "/": "/"}
+_HEX4 = re.compile(r"[0-9a-fA-F]{4}")
+
+
+def _alnum_index(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """``text`` reduced to its lower-cased letters and digits, and the ``(start, end)`` span in
+    ``text`` of each.
+
+    JSON escape sequences (``\\n``, ``\\"``, ``\\u00e9``) are read as the character they stand for, so an
+    escaped text (a message nested in a JSON string, a tool argument) aligns with the same text
+    unescaped: a literal ``\\n`` is a line break, not the letter ``n``.
+    """
+    chars: list[str] = []
+    spans: list[tuple[int, int]] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch, end = text[i], i + 1
+        if ch == "\\" and i + 1 < n:
+            nxt = text[i + 1]
+            if nxt == "u" and _HEX4.fullmatch(text, i + 2, i + 6):
+                ch, end = chr(int(text[i + 2 : i + 6], 16)), i + 6
+            elif nxt in _SIMPLE_ESCAPES:
+                ch, end = _SIMPLE_ESCAPES[nxt], i + 2
+        if ch.isalnum():
+            chars.append(ch.lower())
+            spans.append((i, end))
+        i = end
+    return "".join(chars), spans
 
 
 def recover_verbatim(snippet: str, output: str) -> str | None:
@@ -164,16 +188,33 @@ def recover_verbatim(snippet: str, output: str) -> str | None:
     """
     if is_verbatim(snippet, output):
         return snippet.strip()
+    excerpt = _align(snippet, output)
+    if excerpt is not None:
+        return excerpt
+    # The LLM may have joined a lead-in to a later item ("The lines are: 2. ..." when the output
+    # has "The lines are:\n1. ...\n2. ..."), which is no contiguous span. Keep the part after
+    # the lead-in, which is the one that holds the claim.
+    for match in re.finditer(r":\s+", snippet):
+        excerpt = _align(snippet[match.end() :], output)
+        if excerpt is not None:
+            return excerpt
+    return None
+
+
+def _align(snippet: str, output: str) -> str | None:
+    """The excerpt of ``output`` whose letters and digits equal those of ``snippet``, or None."""
     needle, _ = _alnum_index(snippet)
     if len(needle) < MIN_RECOVER_CHARS:
         return None
-    text = readable_output(output)
-    haystack, positions = _alnum_index(text)
-    start = haystack.find(needle)
-    if start < 0:
-        return None
-    excerpt = text[positions[start] : positions[start + len(needle) - 1] + 1]
-    return excerpt if is_verbatim(excerpt, output) else None
+    for text in dict.fromkeys((readable_output(output), output)):
+        haystack, spans = _alnum_index(text)
+        start = haystack.find(needle)
+        if start < 0:
+            continue
+        excerpt = text[spans[start][0] : spans[start + len(needle) - 1][1]]
+        if is_verbatim(excerpt, output):
+            return excerpt
+    return None
 
 
 def _clip(text: str) -> str:

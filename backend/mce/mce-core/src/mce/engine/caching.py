@@ -586,6 +586,12 @@ class CacheManager:
         They depend on base metric results and should be recomputed each time.
         Caching them would risk stale data if base metrics change.
         """
+        # Nothing was measured: nothing to cache or to store.
+        if result.skipped is not None:
+            logger.debug(
+                "Not storing skipped result %s: %s", result.metric_id, result.skipped
+            )
+            return
         # Filter out virtual/aggregate metrics
         if self._is_virtual_metric(result):
             logger.debug(f"Skipping cache for virtual metric: {result.metric_id}")

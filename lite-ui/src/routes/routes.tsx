@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { lazy } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 
 import { Dashboard as ApplicationsIcon } from '@/assets/icons';
@@ -11,13 +12,26 @@ import LayoutWithSideNav from '@/components/LayoutWithSideNav/LayoutWithSideNav'
 
 import Four0Four from '@/pages/404/404';
 import { AppRoute } from '@/routes/types.ts';
-import Applications from '@/pages/Applications';
-import ApplicationDetails from '@/pages/ApplicationDetails';
-import ApplicationDetailsQuality from '@/pages/ApplicationDetailsQuality';
-import ApplicationDetailsPerformance from '@/pages/ApplicationDetailsPerformance';
-import ApplicationDetailsCognitiveHealth from '@/pages/ApplicationDetailsCognitiveHealth';
-import ApplicationDetailsCognitiveFailureMap from '@/pages/ApplicationDetailsCognitiveFailureMap';
-import SessionDetails from '@/pages/SessionDetails';
+
+// Each page is loaded when its route is first visited, so the libraries only a
+// few pages use (charts, graphs) are not part of the first download. The page
+// being loaded shows the Suspense fallback of LayoutWithSideNav.
+const Applications = lazy(() => import('@/pages/Applications'));
+const ApplicationDetails = lazy(() => import('@/pages/ApplicationDetails'));
+const ApplicationDetailsQuality = lazy(
+  () => import('@/pages/ApplicationDetailsQuality')
+);
+const ApplicationDetailsPerformance = lazy(
+  () => import('@/pages/ApplicationDetailsPerformance')
+);
+const ApplicationDetailsCognitiveHealth = lazy(
+  () => import('@/pages/ApplicationDetailsCognitiveHealth')
+);
+const ApplicationDetailsCognitiveFailureMap = lazy(
+  () => import('@/pages/ApplicationDetailsCognitiveFailureMap')
+);
+const SessionDetails = lazy(() => import('@/pages/SessionDetails'));
+
 // import AgentDetailsPopulation from '@/pages/AgentDetailsPopulation';
 // import { agentDetailsRoutes } from '@/pages/AgentDetailsPopulation/AgentDetailsSideBarItemList.tsx';
 export const PATHS = {

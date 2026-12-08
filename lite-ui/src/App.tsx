@@ -9,7 +9,7 @@ import { ThemeProvider, ThemeMode as KitThemeMode } from '@open-ui-kit/core';
 
 import { BrowserRouter as Router } from 'react-router-dom';
 import { Box, CssBaseline } from '@mui/material';
-import { TopBar } from '@/components';
+import { TopBar } from '@/components/TopBar/TopBar';
 import { ErrorBoundary } from 'react-error-boundary';
 import appRoutes from '@/routes/routes.tsx';
 

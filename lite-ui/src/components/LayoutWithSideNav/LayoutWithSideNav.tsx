@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { Suspense } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { Outlet } from 'react-router-dom';
-import { Box, Stack } from '@mui/material';
+import { Box, CircularProgress, Stack } from '@mui/material';
 
 const LayoutWithSideNav = () => {
   return (
@@ -14,7 +15,23 @@ const LayoutWithSideNav = () => {
         <Sidebar />
 
         <Box sx={{ overflow: 'hidden', width: '100%' }}>
-          <Outlet />
+          {/* The pages are loaded on demand: keep the sidebar while one loads. */}
+          <Suspense
+            fallback={
+              <Box
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  height: '100%'
+                }}
+              >
+                <CircularProgress aria-label="Loading page" />
+              </Box>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </Box>
       </Stack>
     </Stack>

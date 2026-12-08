@@ -10,7 +10,8 @@
     "lint:check": "eslint . && prettier \"**/*.+(ts*|js*)\" --check",
     "lint": "eslint . --fix && prettier \"**/*.+(ts*|js*)\" --write",
     "format": "prettier \"**/*.+(ts*|js*)\" --write",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "@antv/g2": "^5.4.8",

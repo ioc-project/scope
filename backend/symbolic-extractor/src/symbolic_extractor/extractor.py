@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
+from functools import partial
 from typing import Any
 
 from symbolic_extractor.comparison import (
@@ -16,6 +17,7 @@ from symbolic_extractor.comparison import (
     EmbeddingComparator,
     annotate_same_claims,
 )
+from symbolic_extractor.concurrency import LLMExecutor
 from symbolic_extractor.embeddings import (
     EmbeddingSet,
     TextEmbedder,
@@ -132,6 +134,7 @@ class SymbolicExtractor:
         similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
         relation_extractors: Sequence[SemanticRelationExtractor] = (),
         match_input_facts: bool = True,
+        executor: LLMExecutor | None = None,
     ) -> None:
         """With an ``embedder`` (and a trajectory), each claim is compared to the input claims of
         its LLM call and gets ``same_claims``: those whose probability of being the same
@@ -153,7 +156,13 @@ class SymbolicExtractor:
         ``match_input_facts`` (default True): an LLM call's input facts are those, among the facts of
         the tool calls of its agent call finished before it started, whose text occurs in its input.
         With False that textual check is skipped and all of those facts are input facts.
+
+        ``executor`` runs the LLM requests that are independent of each other at the same time (see
+        ``concurrency``); the results are applied in a fixed order, so the output does not depend on it.
+        Without one the requests are sent one after the other. One extractor serves one session at a time:
+        the concurrency is inside a step (the extractors of one node), not between two calls.
         """
+        self._executor = executor if executor is not None else LLMExecutor(1)
         self._match_input_facts = match_input_facts
         self._extractors = list(extractors)
         self._relation_extractors = list(relation_extractors)
@@ -528,20 +537,44 @@ class SymbolicExtractor:
     ) -> AnnotatedNode:
         """Run the extractors that apply to ``node``, record their elements in ``store`` and
         return the node with its ``symbolic_state_elements`` and ``llm_usage``. An extractor that
-        sets ``uses_trajectory`` (it needs to know the agent of a call) also gets the ``trajectory``."""
+        sets ``uses_trajectory`` (it needs to know the agent of a call) also gets the ``trajectory``.
+
+        Two waves. First the extractors that set ``runs_first`` (no LLM request, and the others read what
+        they extract from the same node: the system prompt), in order, each one recorded in the store
+        before the next. Then all the others at the same time, through the executor: they only read the
+        store (what earlier nodes and the first wave put there), never what another one of the same node
+        extracts. Their elements are recorded in the order of ``self._extractors``, so the result is the
+        same with any executor. If one of them fails, the error is raised and none of the second wave
+        is recorded."""
+        applicable = [e for e in self._extractors if e.applies_to(node)]
+        extracted: list[Sequence[SymbolicStateElement]] = [[] for _ in applicable]
+
+        def run(extractor: Extractor) -> Sequence[SymbolicStateElement]:
+            if getattr(extractor, "uses_trajectory", False):
+                return extractor.extract(node, store, trajectory=trajectory)
+            return extractor.extract(node, store)
+
+        second_wave: list[int] = []
+        for i, extractor in enumerate(applicable):
+            if getattr(extractor, "runs_first", False):
+                extracted[i] = run(extractor)
+                for element in extracted[i]:
+                    store.add(extractor.element_key, element, node.node_id)
+            else:
+                second_wave.append(i)
+        results = self._executor.run_all_or_raise(
+            [partial(run, applicable[i]) for i in second_wave]
+        )
+        for i, result in zip(second_wave, results):
+            extracted[i] = result
+            for element in result:
+                store.add(applicable[i].element_key, element, node.node_id)
+
         elements: dict[str, list[dict]] = {}
         node_usage: dict[str, LLMUsage] = {}
-        for extractor in self._extractors:
-            if not extractor.applies_to(node):
-                continue
+        for extractor, found in zip(applicable, extracted):
             key = extractor.element_key
-            if getattr(extractor, "uses_trajectory", False):
-                extracted = extractor.extract(node, store, trajectory=trajectory)
-            else:
-                extracted = extractor.extract(node, store)
-            for element in extracted:
-                store.add(key, element, node.node_id)
-            elements[key] = [element.model_dump(mode="json") for element in extracted]
+            elements[key] = [element.model_dump(mode="json") for element in found]
             if extractor.last_usage.calls:
                 node_usage[key] = extractor.last_usage
         return AnnotatedNode(

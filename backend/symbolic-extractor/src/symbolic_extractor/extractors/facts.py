@@ -95,6 +95,8 @@ class ToolResultFactExtractor:
 
     element_key = "facts"
     node_types = frozenset({"ToolCall"})
+    #: No LLM request: runs in the thread of the caller, before the extractors that make one.
+    runs_first = True
 
     def __init__(self) -> None:
         #: No LLM is called: always zero. Present to match ``ElementExtractor``.

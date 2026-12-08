@@ -12,6 +12,7 @@ from symbolic_extractor.comparison import (
     DEFAULT_SAME_CLAIM_THRESHOLD,
     DEFAULT_SIMILARITY_THRESHOLD,
 )
+from symbolic_extractor.concurrency import LLMExecutor
 from symbolic_extractor.embeddings import TextEmbedder
 from symbolic_extractor.extractor import SymbolicExtractor
 from symbolic_extractor.extractors import (
@@ -47,9 +48,11 @@ def build_pipeline(
     same_claim_threshold: float = DEFAULT_SAME_CLAIM_THRESHOLD,
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
     match_input_facts: bool = True,
+    executor: LLMExecutor | None = None,
 ) -> SymbolicExtractor:
     """A ``SymbolicExtractor`` with every extractor and relation extractor. Without an ``embedder``,
-    ``same_claims`` is not computed."""
+    ``same_claims`` is not computed. ``executor`` (see ``concurrency``) lets the independent LLM requests
+    run at the same time; without one they are sent one after the other."""
     extractors = [
         ElementExtractor(llm, ClaimExtractionPrompt()),
         ToolResultFactExtractor(),
@@ -83,6 +86,7 @@ def build_pipeline(
         same_claim_threshold=same_claim_threshold,
         similarity_threshold=similarity_threshold,
         match_input_facts=match_input_facts,
+        executor=executor,
         # Always on, in both the per-session and the live mode: supported_by (claim -> fact),
         # conflicts_with / same_as / derived_from (claim -> input claims), implements (task ->
         # task of an earlier agent call) and achieves (task -> goal). GoalClaimRelationExtractor

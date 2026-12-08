@@ -50,7 +50,13 @@ class Extractor(Protocol):
 
         An extractor that needs to know which agent made a call sets ``uses_trajectory = True`` and
         accepts ``trajectory`` (a ``SessionTrajectory``, None when there is none) as a third,
-        keyword argument; ``SymbolicExtractor`` then passes it. See ``AgentSystemPromptExtractor``."""
+        keyword argument; ``SymbolicExtractor`` then passes it. See ``AgentSystemPromptExtractor``.
+
+        The extractors of one node run at the same time (see ``SymbolicExtractor._extract_node``), so
+        ``extract`` must not depend on what another extractor extracts from the same node: it only
+        reads ``store`` (the elements of earlier nodes) and writes nothing to it. An extractor with no LLM
+        request whose elements the others read from the same node sets ``runs_first = True``: it runs
+        before them, in the caller's thread, and its elements are in the store when they start."""
         ...
 
 

@@ -30,6 +30,7 @@ uv sync --python 3.13 --extra embeddings --extra dev
 | `LLM_MODEL_NAME` | Extraction model | `gpt-4o` |
 | `EMBEDDING_MODEL_NAME` | Embedding model | `azure/text-embedding-3-small` |
 | `LLM_INPUT_COST_PER_1M`, `LLM_OUTPUT_COST_PER_1M` | USD prices used for the cost estimate when the proxy does not return it | cost is `unknown` |
+| `SYMBOLIC_LLM_CONCURRENCY` | Maximum number of LLM requests in flight at the same time, for `LLMExecutor.from_env()` (see Settings below) | `1` (one after the other) |
 
 Variables already exported in the shell take precedence over `.env`.
 
@@ -60,6 +61,7 @@ Settings of `build_pipeline` and `SymbolicExtractor`:
 | `same_claim_threshold` | A claim lists an input claim in `same_claims` when their same-claim probability is above it | `0.7` |
 | `similarity_threshold` | Embedding similarity at which that probability is 0.5. Lower it to accept looser paraphrases | `0.85` |
 | `match_input_facts` | `False`: do not check that a fact occurs in the input of an LLM call, every fact of the tool calls of its agent call that finished before the call started is an `input_fact`. Use it when the stored inputs are cut (see below) | `True` |
+| `executor` | An `LLMExecutor` (`concurrency.py`): the independent LLM requests of a step run at the same time on its thread pool, and their results are applied in a fixed order, so the output is the same as without it. Today that is the extractors of one node (claims, system tasks, constraints, capabilities, ... of the same call). Share one executor between pipelines to cap the requests of all of them: its size is the limit. `LLMExecutor.from_env()` reads `SYMBOLIC_LLM_CONCURRENCY` | none (sequential) |
 
 `symbolic_extractor.output` has the file helpers to keep a session, its trajectory and a result as JSON
 (`session_file`, `trajectory_file`, `write_json`, `read_session_file`, `read_trajectory_file`, `read_result_file`).

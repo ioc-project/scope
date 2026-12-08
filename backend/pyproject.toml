@@ -18,6 +18,8 @@ dependencies = [
 members = [
     "../ontology",
     "api",
+    "lite",
+    "retention",
     "dem",
     "mce/mce-meta",
     "mce/mce-core",

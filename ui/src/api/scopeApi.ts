@@ -1289,13 +1289,14 @@ const fetchLiveSessions = async (
 
 export const useLiveSessions = (
   applicationName: string,
-  enabled: boolean = true
+  enabled: boolean = true,
+  refetchInterval: number | false = 2000
 ) => {
   return useQuery<LiveSessionsResponse>({
     queryKey: ['liveSessions', applicationName],
     queryFn: () => fetchLiveSessions(applicationName),
     enabled: enabled && !!applicationName,
-    refetchInterval: 2000
+    refetchInterval
   });
 };
 
@@ -1353,8 +1354,7 @@ export const useSessionsCount = (
   return useQuery<SessionsCountResponse>({
     queryKey: ['sessionsCount', applicationId, startTime, endTime],
     queryFn: () => fetchSessionsCount(applicationId, startTime, endTime),
-    enabled: !!applicationId,
-    refetchInterval: 2000
+    enabled: !!applicationId
   });
 };
 

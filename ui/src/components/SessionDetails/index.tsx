@@ -11,9 +11,7 @@ import { OverviewTab } from './OverviewTab';
 import { ConversationTab } from './ConversationTab';
 import { SessionAnalysisTab } from './SessionAnalysisTab';
 import { CognitionProtocolsTab } from './CognitionProtocolsTab';
-import { useApplicationSessionsWithStatefulEval } from '@/api/scopeApi';
-import { DEFAULT_START_DATE, DEFAULT_END_DATE } from '@/common';
-import { SessionWithStatefulEval } from '@/types/scope.type';
+import { useApplicationSession } from '@/api/scopeApi';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { Tabs, Tab } from '@open-ui-kit/core';
 
@@ -50,10 +48,10 @@ const SessionDetails = ({
     applicationId?: string;
   }>();
 
-  const { data: sessionList } = useApplicationSessionsWithStatefulEval(
+  // This session only, fetched by id (it may not be in any loaded list).
+  const { data: currentSession } = useApplicationSession(
     applicationId ?? '',
-    DEFAULT_START_DATE,
-    DEFAULT_END_DATE
+    sessionId ?? ''
   );
 
   const navigate = useNavigate();
@@ -65,11 +63,6 @@ const SessionDetails = ({
     useState<boolean>(false);
 
   useEffect(() => {
-    if (!sessionList?.sessionList) return;
-    const currentSession = sessionList.sessionList.find(
-      (s: SessionWithStatefulEval) => s?.sessionId === sessionId
-    );
-
     if (
       neurosymbolicEnabled &&
       currentSession?.statefulEval?.source === 'symbolic_discovery'
@@ -78,12 +71,7 @@ const SessionDetails = ({
     } else {
       setIsReasoningPathTabVisible(false);
     }
-  }, [
-    sessionList?.sessionList,
-    sessionId,
-    applicationId,
-    neurosymbolicEnabled
-  ]);
+  }, [currentSession, neurosymbolicEnabled]);
 
   const tabConfigs = useMemo<TabConfig[]>(
     () => [

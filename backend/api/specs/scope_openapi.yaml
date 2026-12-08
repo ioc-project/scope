@@ -2681,6 +2681,14 @@ paths:
           type: string
           default: ''
           title: Session Id
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
       responses:
         '200':
           description: Successful Response
@@ -4470,6 +4478,11 @@ components:
           type: array
           title: Sessionlist
           default: []
+        hasMore:
+          type: boolean
+          title: Hasmore
+          description: True when more sessions exist after this page.
+          default: false
       type: object
       title: CollectByApplicationResponse
       description: Response body for ``collect_by_application``.

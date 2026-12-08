@@ -481,6 +481,7 @@ class UIClient:
         semantic_group_id: str = "",
         limit: int | None = None,
         session_id: str = "",
+        offset: int = 0,
     ) -> CollectByApplicationResponse:
         """Return session-level data using one query for stateful eval + metrics."""
         return _get_application_sessions_with_stateful_eval(
@@ -492,6 +493,7 @@ class UIClient:
             semantic_group_id=semantic_group_id,
             limit=limit,
             session_id=session_id,
+            offset=offset,
         )
 
     def get_application_sessions_with_cognitive_observability(

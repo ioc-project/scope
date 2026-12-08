@@ -2014,6 +2014,7 @@ def _get_application_sessions_with_stateful_eval(
     semantic_group_id: str = "",
     limit: int | None = None,
     session_id: str = "",
+    offset: int = 0,
 ) -> CollectByApplicationResponse:
     """Return collect-by-application data using a single query.
 
@@ -2038,8 +2039,10 @@ def _get_application_sessions_with_stateful_eval(
         end_time=end_epoch,
         application_id=application_id,
         semantic_group_id=semantic_group_id or None,
-        limit=limit,
+        # One more than asked, to know whether there is a next page.
+        limit=limit + 1 if limit is not None else None,
         session_id=session_id or None,
+        offset=offset,
     )
     try:
         if isinstance(sessions_stmt, tuple):
@@ -2057,6 +2060,10 @@ def _get_application_sessions_with_stateful_eval(
 
     session_list: list[CollectSessionItem] = []
     total_duration = 0.0
+
+    has_more = limit is not None and len(rows) > limit
+    if has_more:
+        rows = rows[:limit]
 
     for row in rows:
         stateful = None
@@ -2100,6 +2107,7 @@ def _get_application_sessions_with_stateful_eval(
         successRate=100.0,
         errorRate=0.0,
         sessionList=session_list,
+        hasMore=has_more,
     )
 
 

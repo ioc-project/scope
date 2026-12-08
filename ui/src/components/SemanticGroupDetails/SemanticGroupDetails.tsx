@@ -97,7 +97,9 @@ export const SemanticGroupDetails = ({
     debouncedStartDate,
     debouncedEndDate,
     true,
-    semanticGroupId
+    semanticGroupId,
+    // Outliers and distributions need every session of the group.
+    true
   );
 
   const {

@@ -1886,6 +1886,7 @@ def collect_page_sessions_with_stateful_eval_query(
     semantic_group_id: Optional[str] = None,
     limit: Optional[int] = None,
     session_id: Optional[str] = None,
+    offset: int = 0,
 ):
     """Build a single Neo4j query returning sessions, stateful eval, and metrics.
 
@@ -1895,7 +1896,7 @@ def collect_page_sessions_with_stateful_eval_query(
     When ``semantic_group_id`` is provided, only sessions that belong to the
     given ``SemanticGroup`` (keyed by its ``id`` property) are returned.
 
-    Sessions come newest first. When ``limit`` is set only the latest ``limit``
+    Sessions come newest first (ties by id) and can be paged with ``offset``. When ``limit`` is set only the latest ``limit``
     sessions are enriched: the cut happens right after the session filter, before
     the metric / call joins fan out, so the cost depends on ``limit`` and not on
     how many sessions the application has.
@@ -1929,7 +1930,8 @@ def collect_page_sessions_with_stateful_eval_query(
           AND ($semantic_group_id IS NULL OR EXISTS {
                 MATCH (sg:SemanticGroup {id: $semantic_group_id})-[:containsSession*1..]->(s)
           })
-        WITH s ORDER BY s.startTime DESC
+        WITH s ORDER BY s.startTime DESC, s.sessionId
+        SKIP $offset
         LIMIT $limit
         OPTIONAL MATCH (rCost:MetricResult)-[:measures]->(s), (rCost)-[:ofMetricType]->(mCost:Metric)
             WHERE mCost.name = 'Cost'
@@ -1994,7 +1996,7 @@ def collect_page_sessions_with_stateful_eval_query(
             tokens,
             statefulEvals,
             sessionMetrics
-        ORDER BY s.startTime DESC
+        ORDER BY s.startTime DESC, s.sessionId
         """
         return stmt, {
             "application_id": application_id,
@@ -2002,6 +2004,7 @@ def collect_page_sessions_with_stateful_eval_query(
             "end_time": end_time,
             "semantic_group_id": semantic_group_id,
             "session_id": session_id,
+            "offset": offset,
             "limit": limit if limit is not None else _NO_LIMIT,
         }
 

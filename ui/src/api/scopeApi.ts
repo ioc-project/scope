@@ -4,6 +4,7 @@
  */
 
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
 import {
   ApplicationAgents,
   ApplicationMetrics,
@@ -187,7 +188,8 @@ const fetchApplicationSessionsWithStatefulEval = async (
   startTime: number | null,
   endTime: number | null,
   semanticGroupId?: string,
-  sessionId?: string
+  sessionId?: string,
+  offset: number = 0
 ): Promise<ApplicationSessions> => {
   // No bounds: the backend returns the latest sessions, whatever their date.
   const params = new URLSearchParams();
@@ -199,6 +201,8 @@ const fetchApplicationSessionsWithStatefulEval = async (
   if (sessionId) {
     params.set('session_id', sessionId);
   }
+  params.set('limit', String(SESSIONS_PAGE_SIZE));
+  params.set('offset', String(offset));
 
   const response = await fetch(
     `${OCE_API_BASE_URL}/applications/${applicationId}/sessions_with_stateful_eval?${params}`,
@@ -221,14 +225,26 @@ const fetchApplicationSessionsWithStatefulEval = async (
   return data;
 };
 
+/** Sessions are fetched page by page, newest first. */
+export const SESSIONS_PAGE_SIZE = 100;
+
+/**
+ * Sessions of an application (or of a semantic group), newest first, loaded by
+ * pages of SESSIONS_PAGE_SIZE so a big application never costs one huge query.
+ *
+ * `data` holds every page loaded so far. Use `loadMore()` for a "Load more"
+ * button, or pass `loadAll` for screens that need the complete set (statistics,
+ * outliers...): the remaining pages are then fetched one after the other.
+ */
 export const useApplicationSessionsWithStatefulEval = (
   applicationId: string,
   startTime: number | null,
   endTime: number | null,
   enabled: boolean = true,
-  semanticGroupId?: string
+  semanticGroupId?: string,
+  loadAll: boolean = false
 ) => {
-  return useQuery<ApplicationSessions>({
+  const query = useInfiniteQuery({
     queryKey: [
       'applicationSessionsWithStatefulEval',
       applicationId,
@@ -236,15 +252,48 @@ export const useApplicationSessionsWithStatefulEval = (
       endTime,
       semanticGroupId
     ],
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       fetchApplicationSessionsWithStatefulEval(
         applicationId,
         startTime,
         endTime,
-        semanticGroupId
+        semanticGroupId,
+        undefined,
+        pageParam
       ),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.hasMore
+        ? allPages.reduce((n, page) => n + page.sessionList.length, 0)
+        : undefined,
     enabled
   });
+
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  useEffect(() => {
+    if (loadAll && hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage();
+    }
+  }, [loadAll, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const data = useMemo<ApplicationSessions | undefined>(() => {
+    const pages = query.data?.pages;
+    if (!pages?.length) return undefined;
+    return {
+      ...pages[0],
+      sessionList: pages.flatMap((page) => page.sessionList),
+      hasMore: pages[pages.length - 1].hasMore ?? false
+    };
+  }, [query.data]);
+
+  return {
+    data,
+    error: query.error,
+    isLoading: query.isLoading,
+    hasMore: Boolean(hasNextPage),
+    isLoadingMore: isFetchingNextPage,
+    loadMore: () => void fetchNextPage()
+  };
 };
 
 /** One session of an application (cost, tokens, duration...), whatever its date. */

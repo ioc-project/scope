@@ -16,6 +16,7 @@ kinds exist.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 from symbolic_extractor.embeddings import EmbeddingSet
@@ -111,6 +112,7 @@ def annotate_same_claims(
     store: SymbolicSessionStore,
     comparator: ElementComparator,
     threshold: float = DEFAULT_SAME_CLAIM_THRESHOLD,
+    input_claims: Mapping[str | None, list[str] | None] | None = None,
 ) -> int:
     """Add ``same_claims`` to every claim of ``result``: the ids of the input claims of its
     LLM call whose ``same_probability`` with the claim is above ``threshold``, best first.
@@ -118,12 +120,16 @@ def annotate_same_claims(
     LLM calls whose input claims were not computed (``input_claims`` is None) are left
     untouched; the others always get the list, possibly empty. Matches are also recorded in
     ``store`` as ``same_claim`` relations (claim -> input claim). Returns the number of links.
+
+    ``input_claims`` (node id -> ids) replaces the ``input_claims`` of the nodes, for a caller that read them
+    earlier and has since added others (the claims of a brief or of a reply, which are not compared).
     """
     links = 0
     for node in result.nodes:
-        if node.input_claims is None:
+        node_inputs = node.input_claims if input_claims is None else input_claims.get(node.node_id)
+        if node_inputs is None:
             continue
-        inputs = [s.element for i in node.input_claims if (s := store.get(i)) is not None]
+        inputs = [s.element for i in node_inputs if (s := store.get(i)) is not None]
         for claim in node.symbolic_state_elements.get("claims", []):
             subject = store.get(claim["id"])
             if subject is None:

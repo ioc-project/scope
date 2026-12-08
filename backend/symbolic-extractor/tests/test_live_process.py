@@ -225,7 +225,11 @@ def test_a_failing_relation_extractor_does_not_lose_the_node(caplog):
     with caplog.at_level(logging.WARNING):
         last = extractor.live_process(L2, REQUEST, trajectory())
     assert len(last.nodes[0].symbolic_state_elements["claims"]) == 1
-    assert last.nodes[0].input_facts and "FactClaimLinker failed" in caplog.text
+    assert last.nodes[0].input_facts
+    # one warning for the step, naming the failed request; the claim has no supported_by
+    assert "1 requests failed" in caplog.text and "FactClaimLinker" in caplog.text
+    assert [f.stage for f in last.failures] == ["FactClaimLinker"]
+    assert "supported_by" not in last.nodes[0].symbolic_state_elements["claims"][0]
 
 
 def test_without_relation_extractors_nothing_is_added():

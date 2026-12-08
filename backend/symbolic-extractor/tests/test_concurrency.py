@@ -1,11 +1,14 @@
 """``LLMExecutor`` and the concurrent extraction of the extractors of one node."""
 
 import json
+import logging
 import threading
 import time
 import zlib
 
+import httpx
 import pytest
+from openai import AuthenticationError
 
 from symbolic_extractor import SymbolicExtractor
 from symbolic_extractor.concurrency import CONCURRENCY_ENV, LLMExecutor
@@ -167,7 +170,12 @@ def session():
         session_id="s1",
         agent_spans=[agent("a1", 0.5), agent("a2", 1.5), agent("a3", 3.0)],
         llm_spans=[
-            {"id": "l1", "startTime": 1.0, "prompt": otel(ROLE), "completion": "Hotel Alfama is free."},
+            {
+                "id": "l1",
+                "startTime": 1.0,
+                "prompt": otel(ROLE),
+                "completion": "Hotel Alfama is free.",
+            },
             {
                 "id": "l2",
                 "startTime": 2.0,
@@ -247,7 +255,9 @@ def test_a_pool_gives_the_same_result_as_sequential_requests():
         "constraints",
         "capabilities",
     ]  # the order of the extractors, not of the requests
-    assert concurrent.llm_usage.calls == 3 + 2 * 3  # claims of 3 calls, 3 requests for each of 2 agents
+    assert (
+        concurrent.llm_usage.calls == 3 + 2 * 3
+    )  # claims of 3 calls, 3 requests for each of 2 agents
 
 
 def test_the_extractors_of_a_node_have_their_requests_in_flight_together():
@@ -259,7 +269,12 @@ def test_the_extractors_of_a_node_have_their_requests_in_flight_together():
     try:
         node = KGNode(
             node_type="LLMCall",
-            node={"id": "l1", "startTime": 1.0, "prompt": otel(ROLE), "completion": "Hotel Alfama is free."},
+            node={
+                "id": "l1",
+                "startTime": 1.0,
+                "prompt": otel(ROLE),
+                "completion": "Hotel Alfama is free.",
+            },
         )
         result = pipeline(llm, executor).live_process(
             node, ExtractionRequest(session_id="s1"), trajectory()
@@ -268,11 +283,13 @@ def test_the_extractors_of_a_node_have_their_requests_in_flight_together():
         executor.shutdown()
 
     elements = result.nodes[0].symbolic_state_elements
-    assert [len(elements[k]) for k in ("claims", "system_tasks", "constraints", "capabilities")] == [1] * 4
+    assert [
+        len(elements[k]) for k in ("claims", "system_tasks", "constraints", "capabilities")
+    ] == [1] * 4
     assert len(llm.calls) == 4
 
 
-def test_a_failing_request_of_the_second_wave_raises_and_records_none_of_it():
+def test_a_failing_request_of_the_second_wave_is_skipped_and_reported(caplog):
     class Failing(KindLLM):
         def complete_json(self, system, user):
             if '{"capabilities"' in system:
@@ -284,10 +301,53 @@ def test_a_failing_request_of_the_second_wave_raises_and_records_none_of_it():
     try:
         node = KGNode(
             node_type="LLMCall",
-            node={"id": "l1", "startTime": 1.0, "prompt": otel(ROLE), "completion": "Hotel Alfama is free."},
+            node={
+                "id": "l1",
+                "startTime": 1.0,
+                "prompt": otel(ROLE),
+                "completion": "Hotel Alfama is free.",
+            },
         )
-        with pytest.raises(RuntimeError, match="endpoint down"):
+        with caplog.at_level(logging.WARNING):
+            result = p.live_process(node, ExtractionRequest(session_id="s1"), trajectory())
+    finally:
+        executor.shutdown()
+
+    elements = result.nodes[0].symbolic_state_elements
+    assert elements["capabilities"] == []  # the one that failed
+    assert [len(elements[k]) for k in ("claims", "system_tasks", "constraints")] == [1] * 3
+    assert {s.kind for s in p.store} == {"system_prompts", "claims", "system_tasks", "constraints"}
+    assert [(f.stage, f.node_id) for f in result.failures] == [("extract:capabilities", "l1")]
+    assert "RuntimeError: endpoint down" in result.failures[0].error
+    assert "1 requests failed" in caplog.text and "extract:capabilities" in caplog.text
+    assert result.llm_usage.calls == 3  # the failed request made no reply, the others are counted
+
+
+def test_a_refused_credential_is_not_skipped():
+    class Refused(KindLLM):
+        def complete_json(self, system, user):
+            if '{"tasks"' in system:
+                raise AuthenticationError(
+                    "bad key",
+                    response=httpx.Response(401, request=httpx.Request("POST", "http://llm")),
+                    body=None,
+                )
+            return super().complete_json(system, user)
+
+    executor = LLMExecutor(4)
+    p = pipeline(Refused(), executor)
+    try:
+        node = KGNode(
+            node_type="LLMCall",
+            node={
+                "id": "l1",
+                "startTime": 1.0,
+                "prompt": otel(ROLE),
+                "completion": "Hotel Alfama is free.",
+            },
+        )
+        with pytest.raises(AuthenticationError):
             p.live_process(node, ExtractionRequest(session_id="s1"), trajectory())
     finally:
         executor.shutdown()
-    assert [s.kind for s in p.store] == ["system_prompts"]  # the first wave was recorded, nothing after it
+    assert [s.kind for s in p.store] == ["system_prompts"]  # nothing of the second wave is recorded

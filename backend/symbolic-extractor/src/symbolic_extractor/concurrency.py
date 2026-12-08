@@ -68,7 +68,9 @@ class LLMExecutor:
         try:
             return cls(int(raw))
         except ValueError:
-            raise ValueError(f"{CONCURRENCY_ENV} must be a whole number >= 1, got {raw!r}") from None
+            raise ValueError(
+                f"{CONCURRENCY_ENV} must be a whole number >= 1, got {raw!r}"
+            ) from None
 
     def run_all(self, jobs: Sequence[Callable[[], T]]) -> list[Outcome[T]]:
         """Run every job, wait for all of them, and return one ``Outcome`` per job, in submission order.

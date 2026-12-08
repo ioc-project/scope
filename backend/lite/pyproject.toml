@@ -1,0 +1,60 @@
+#  Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+#  SPDX-License-Identifier: Apache-2.0
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ioc-scope-lite"
+version = "0.1.0"
+authors = [
+    { name = "Outshift Open", email = "oss-github@cisco.com" }
+]
+license = "Apache-2.0"
+description = "SCOPE Lite: a single host daemon that normalizes OTel sessions into a graph and runs MCE and failure-detection jobs on a thread pool"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "ioc-scope-norm[graph]",
+    "ioc-scope-api",
+    "ioc-scope-mce-client",
+    "ioc-scope-retention",
+    "cognitive-failure-worker",
+    "opentelemetry-proto>=1.20",
+    "grpcio>=1.60",
+    "openai>=1.0.0",
+    "pyyaml>=6.0.0",
+]
+
+[project.scripts]
+scope-lite = "scope_lite.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "ruff<=0.15.22",
+]
+
+[tool.uv.sources]
+ioc-scope-norm = { workspace = true }
+ioc-scope-api = { workspace = true }
+ioc-scope-mce-client = { workspace = true }
+ioc-scope-retention = { workspace = true }
+cognitive-failure-worker = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scope_lite"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+python_files = "test_*.py"

@@ -1,0 +1,41 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
+name: SCOPE Lite tests
+
+on:
+  pull_request:
+    branches:
+      - 'main'
+    paths:
+      - 'backend/lite/**'
+      - 'backend/retention/**'
+      - 'backend/norm/**'
+      - 'backend/api/scope/client/**'
+      - 'backend/pyproject.toml'
+      - '.github/workflows/lite-verify.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pytest backend/lite and backend/retention
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install
+        run: uv sync --package ioc-scope-lite --extra dev --python 3.13
+      - name: Lint
+        run: |
+          uv run --package ioc-scope-lite ruff check lite
+          uv run --package ioc-scope-retention ruff check retention
+      - name: Test
+        run: |
+          uv run --package ioc-scope-lite pytest lite -q
+          uv run --package ioc-scope-retention pytest retention -q

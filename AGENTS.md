@@ -67,6 +67,14 @@ kubectl -n scope port-forward svc/scope 8080:8080   # then open http://localhost
 - Neo4j data is persistent. If workers fail with `Neo.ClientError.Security.Unauthorized`, the
   existing volume holds an older password: supply a Secret that matches it, or reset the data.
 
+### SCOPE Lite (one machine, no containers)
+
+For a laptop or a handful of runs, `backend/lite` (with the `backend/retention` library that prunes old sessions) runs the norm, MCE and cognitive-failure workers
+in one host daemon that also receives the OTLP spans: no collector, ClickHouse or RabbitMQ, only
+Neo4j. `uv sync --package ioc-scope-lite`, then `scope-lite init` and `scope-lite run` from
+`backend/`; it listens on `127.0.0.1:4318` (HTTP) and `:4317` (gRPC) by default and `scope-lite status` shows the sessions.
+Details: [docs/tutorials/scope-lite.md](docs/tutorials/scope-lite.md).
+
 ## Send traces
 
 Follow [Instrument your app](docs/tutorials/instrument-your-app.md). Point the SDK at the collector
@@ -95,7 +103,7 @@ OTLP_HTTP_ENDPOINT=http://localhost:4318 uv run main.py 100
 
 | Path | Contents |
 |---|---|
-| `backend/` | API, normalization (`norm`), workers, MCE |
+| `backend/` | API, normalization (`norm`), workers, MCE, `lite` (single-process daemon), `retention` (graph retention library) |
 | `ui/` | The dashboard (React, Vite). Built with **yarn**: `yarn.lock` is authoritative, `package-lock.json` is out of date |
 | `deploy/` | Docker Compose stack and Helm charts |
 | `docs/`, `mkdocs.yml` | The documentation site |

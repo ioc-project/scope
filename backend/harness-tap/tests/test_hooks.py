@@ -159,3 +159,62 @@ def test_cli_hook_fails_open(cfg, monkeypatch, capsys):
     assert cli.main(["hook", "--harness", "codex"]) == 0
     assert capsys.readouterr().out == ""
     assert len(Spool(cfg).all_spans()) == 1
+
+
+SECOND_PARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+
+
+def test_resumed_turn_attaches_to_its_own_invocation_parent(cfg, clock):
+    """Each process is one invocation: a resumed session's second turn goes on the
+    trace its own TRACEPARENT names, linked to the anchor; the anchor keeps the first."""
+    base = {"session_id": "claude-s", "transcript_path": "/nope.jsonl"}
+    spans = []
+    for parent, events in (
+        (TRACEPARENT, ("SessionStart", "UserPromptSubmit", "Stop")),
+        (SECOND_PARENT, ("SessionStart", "UserPromptSubmit", "Stop")),
+    ):
+        tap = HookTap(cfg, env={**ENV, "TRACEPARENT": parent}, now_ns=clock)
+        for event in events:
+            spans += tap.handle(CLAUDE, {**base, "hook_event_name": event, "prompt": "x"})
+    (anchor,) = by_name(spans, "ioc.session")
+    first, second = by_name(spans, "invoke_agent")
+    assert (anchor.trace_id, anchor.parent_span_id) == (TRACEPARENT[3:35], TRACEPARENT[36:52])
+    assert (first.trace_id, first.parent_span_id) == (anchor.trace_id, anchor.span_id)
+    assert not first.links
+    assert (second.trace_id, second.parent_span_id) == (SECOND_PARENT[3:35], SECOND_PARENT[36:52])
+    assert second.links == [{"trace_id": anchor.trace_id, "span_id": anchor.span_id}]
+    assert second.attributes["ioc.session.anchor.span_id"] == anchor.span_id
+    # Session identity is unchanged: same native session, distinct turn IDs.
+    assert {s.attributes["session.id"] for s in (first, second)} == {"claude-s"}
+
+
+def test_codex_children_follow_their_turn_trace(cfg, clock):
+    for parent, turn in ((TRACEPARENT, "t1"), (SECOND_PARENT, "t2")):
+        tap = HookTap(cfg, env={**ENV, "TRACEPARENT": parent}, now_ns=clock)
+        spans = []
+        for payload in (
+            codex("UserPromptSubmit", turn_id=turn, prompt="p"),
+            codex("PreModelRequest", turn_id=turn),
+            codex("PreToolUse", turn_id=turn, tool_name="exec", tool_use_id=f"call-{turn}"),
+            codex("PostToolUse", turn_id=turn, tool_name="exec", tool_use_id=f"call-{turn}"),
+            codex("PostModelRequest", turn_id=turn, status="completed"),
+            codex("Stop", turn_id=turn),
+        ):
+            spans += tap.handle(CODEX, payload)
+        (turn_span,) = by_name(spans, "invoke_agent")
+        children = by_name(spans, "execute_tool") + by_name(spans, "chat")
+        assert turn_span.trace_id == parent[3:35]
+        assert children and {c.trace_id for c in children} == {turn_span.trace_id}
+
+
+def test_same_parent_on_resume_stays_on_the_anchor(cfg, clock):
+    base = {"session_id": "claude-s", "transcript_path": "/nope.jsonl"}
+    spans = []
+    for _ in range(2):
+        tap = HookTap(cfg, env={**ENV, "TRACEPARENT": TRACEPARENT}, now_ns=clock)
+        for event in ("UserPromptSubmit", "Stop"):
+            spans += tap.handle(CLAUDE, {**base, "hook_event_name": event})
+    (anchor,) = by_name(spans, "ioc.session")
+    turns = by_name(spans, "invoke_agent")
+    assert [t.parent_span_id for t in turns] == [anchor.span_id] * 2
+    assert not any(t.links for t in turns)

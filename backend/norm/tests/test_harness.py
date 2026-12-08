@@ -311,6 +311,20 @@ def test_codex_exec_native_spans_build_turn_model_and_tool_calls():
     assert counts["codex_housekeeping"] == 1 and counts["joined_codex_tool_result"] == 1
 
 
+def test_codex_prompt_log_without_turn_id_joins_the_span_turn_on_its_trace():
+    prompt = {
+        "Timestamp": "2026-01-01 02:00:00.000000000",
+        "TraceId": "trace-codex",
+        "ServiceName": "codex_exec",
+        "ResourceAttributes": {},
+        "LogAttributes": {"event.name": "codex.user_prompt", "conversation.id": "native-codex"},
+    }
+    replay = normalize_harness("test", traces=codex_spans(), logs=[prompt])
+    assert len(nodes(replay, "AgentCall")) == 1
+    counts = replay.coverage["counts"]
+    assert counts["derived_codex_turn_trace"] == 1 and "missing_codex_turn" not in counts
+
+
 def test_tap_defers_to_native_codex_and_fills_in_without_it():
     native = normalize_harness("test", traces=codex_spans() + tap_codex_spans())
     alone = normalize_harness("test", traces=codex_spans())
@@ -425,10 +439,146 @@ def test_agentbridge_hop_spans_are_bridge_evidence():
     assert "unsupported_source" not in replay.coverage["counts"]
 
 
+def _delegations(replay):
+    return {
+        (e["edge_type"], e["from_id"], e["to_id"])
+        for e in replay.edges
+        if e["edge_type"] in {"createdBy", "ownedBy"}
+    }
+
+
+def test_agentbridge_hop_is_a_task_created_by_the_caller_and_owned_by_the_callee():
+    replay = _agentbridge_replay(callee_under_receive=True)
+    (hop,) = replay.coverage["hops"]
+    (task,) = nodes(replay, "Task")
+    assert task["status"] == "complete"
+    assert task["name"] == "Delegated over agentbridge"
+    assert _delegations(replay) == {
+        ("createdBy", task["id"], hop["caller_call_id"]),
+        ("ownedBy", task["id"], hop["callee_call_id"]),
+    }
+    assert replay.coverage["counts"]["delegated_task"] == 1
+
+
+def test_trace_parent_hop_is_a_task_without_a_status():
+    claude = fixture("claude_traces")
+    codex = codex_spans(parent="claude-execution")
+    for row in codex:
+        row["TraceId"] = "trace-claude"
+    replay = normalize_harness("test", traces=[*claude, *codex])
+    (hop,) = replay.coverage["trace_hops"]
+    (task,) = nodes(replay, "Task")
+    assert "status" not in task and task["name"] == "Delegated by trace context"
+    assert ("ownedBy", task["id"], hop["callee_call_id"]) in _delegations(replay)
+
+
 def test_agentbridge_hop_without_harness_context_is_bridge_only():
-    (hop,) = _agentbridge_replay(callee_under_receive=False).coverage["hops"]
+    replay = _agentbridge_replay(callee_under_receive=False)
+    (hop,) = replay.coverage["hops"]
     assert hop["classification"] == "bridge_only"
     assert "caller_call_id" in hop and "callee_call_id" not in hop
+    # No known delegate, so no Task.
+    assert nodes(replay, "Task") == []
+
+
+def test_agentbridge_legacy_shadi_span_names_still_replay():
+    current = _agentbridge_replay(callee_under_receive=True)
+    traces = [*fixture("claude_traces"), *fixture("agentbridge_traces")]
+    for row in traces:
+        row["SpanName"] = row["SpanName"].replace("agentbridge.a2a.", "shadi.a2a.")
+    logs = fixture("codex_logs")
+    for row in logs:
+        if row["TraceId"] == "trace-codex":
+            row.update(TraceId="trace-claude", SpanId="ab-receive")
+    legacy = normalize_harness("test", traces=traces, logs=logs)
+    assert [h["classification"] for h in legacy.coverage["hops"]] == ["end_to_end"]
+    assert legacy.coverage["hops"][0].keys() == current.coverage["hops"][0].keys()
+
+
+def test_agentbridge_caller_is_the_turn_owning_the_tool_without_an_interaction_span():
+    # `claude -p` can export no claude_code.interaction span; the send's parent
+    # tool call still belongs to a derived turn.
+    traces = [
+        row for row in fixture("claude_traces") if row["SpanName"] != "claude_code.interaction"
+    ]
+    for row in traces:
+        if row["SpanName"] == "claude_code.tool":
+            row["ParentSpanId"] = ""
+    traces += fixture("agentbridge_traces")
+    logs = fixture("codex_logs")
+    for row in logs:
+        if row["TraceId"] == "trace-codex":
+            row.update(TraceId="trace-claude", SpanId="ab-receive")
+    replay = normalize_harness("test", traces=traces, logs=logs)
+    (hop,) = replay.coverage["hops"]
+    assert hop["classification"] == "end_to_end"
+    turns = {n["id"] for n in nodes(replay, "AgentCall")}
+    assert {hop["caller_call_id"], hop["callee_call_id"]} <= turns
+    assert hop["caller_call_id"] != hop["callee_call_id"]
+
+
+def _claude_receiver(*, with_model_span):
+    """A standalone `agentbridge delegate` to a Claude listener: Claude's logs carry
+    the receive span context while its model span is an unrelated root."""
+    send, receive = fixture("agentbridge_traces")
+    send.update(TraceId="trace-bridge", ParentSpanId="")
+    receive.update(TraceId="trace-bridge")
+    native = {"session.id": "native-claude", "prompt.id": "prompt-1"}
+    traces = [send, receive]
+    if with_model_span:
+        traces.append(
+            _span(
+                "claude_code.llm_request",
+                "llm-root",
+                trace="trace-other",
+                service="claude-code",
+                model="claude-example",
+                **native,
+            )
+        )
+    prompt = {
+        "Timestamp": "2026-01-01 02:00:00.000000000",
+        "TraceId": "trace-bridge",
+        "SpanId": "ab-receive",
+        "ServiceName": "claude-code",
+        "ResourceAttributes": {},
+        "LogAttributes": {"event.name": "user_prompt", **native},
+    }
+    return normalize_harness("test", traces=traces, logs=[prompt])
+
+
+def test_claude_receiver_is_linked_through_its_prompt_log_span_context():
+    for with_model_span in (True, False):
+        replay = _claude_receiver(with_model_span=with_model_span)
+        (hop,) = replay.coverage["hops"]
+        (turn,) = nodes(replay, "AgentCall")
+        # The sender is the standalone CLI, so there is no caller turn.
+        assert hop["classification"] == "bridge_only" and "caller_call_id" not in hop
+        assert hop["callee_call_id"] == turn["id"]
+        counts = replay.coverage["counts"]
+        assert counts["derived_claude_prompt_turn"] == 1
+        assert counts.get("derived_claude_log_turn", 0) == (0 if with_model_span else 1)
+
+
+def test_claude_prompt_log_outside_the_receive_is_not_a_callee():
+    # Same span ID on another trace: only exact (TraceId, SpanId) context counts.
+    send, receive = fixture("agentbridge_traces")
+    send.update(TraceId="trace-bridge", ParentSpanId="")
+    receive.update(TraceId="trace-bridge")
+    prompt = {
+        "Timestamp": "2026-01-01 02:00:00.000000000",
+        "TraceId": "trace-elsewhere",
+        "SpanId": "ab-receive",
+        "ServiceName": "claude-code",
+        "ResourceAttributes": {},
+        "LogAttributes": {
+            "event.name": "user_prompt",
+            "session.id": "native-claude",
+            "prompt.id": "prompt-1",
+        },
+    }
+    (hop,) = normalize_harness("test", traces=[send, receive], logs=[prompt]).coverage["hops"]
+    assert "callee_call_id" not in hop
 
 
 def test_agentbridge_send_without_receive_and_mixed_protocols():

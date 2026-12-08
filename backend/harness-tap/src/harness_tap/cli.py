@@ -123,8 +123,16 @@ def _install(args, cfg) -> int:
         if not args.dry_run:
             print(f"config: {config_mod.save(cfg)}")
     for harness in args.harness:
-        path = inst.install(harness, args.scope, args.dry_run, not args.no_async)
+        path = inst.install(harness, args.scope, args.dry_run, not args.no_async, home=cfg.home)
         print(f"{'would update' if args.dry_run else 'updated'} {harness} hooks: {path}")
+        other = "project" if args.scope == "user" else "user"
+        if inst.installed(harness, other):
+            print(
+                f"warning: {harness} tap hooks are also in the {other} config "
+                f"({inst.config_path(harness, other)}); both fire and export duplicate spans. "
+                f"Remove one with: harness_tap uninstall --harness {harness} --scope {other}",
+                file=sys.stderr,
+            )
     if CODEX in args.harness:
         print(
             "Codex: run /hooks once in the Codex TUI to trust the new hooks; non-interactive "
@@ -175,6 +183,7 @@ def _doctor(args, cfg) -> int:
         "hooks": {
             h: {s: inst.installed(h, s) for s in ("user", "project")} for h in (CODEX, CLAUDE)
         },
+        "overlapping_hook_installs": [h for h in (CODEX, CLAUDE) if inst.overlapping(h)],
         "codex_sessions_dir": str(codex_sessions_dir()),
         "spooled_unsent_spans": len(pending),
         "last_flush": last,

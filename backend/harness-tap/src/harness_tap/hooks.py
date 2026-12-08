@@ -92,6 +92,27 @@ def turn_span_id(harness: str, session: str, turn: str) -> str:
     return ids.span_id(harness, session, "turn", turn)
 
 
+def note_inbound(state: dict, info: dict, env: Mapping[str, str]) -> None:
+    """Record the TRACEPARENT this turn's process inherited, once per turn.
+
+    A resumed session runs in a new process with its own parent (e.g. a second
+    `agentbridge` dispatch). The anchor keeps the session's first parent; a turn
+    with a different parent goes on that parent's trace instead, so each
+    invocation stays attached to its own caller.
+    """
+    if "inbound_checked" in info:
+        return
+    info["inbound_checked"] = True
+    parent = ids.parse_traceparent(env.get("TRACEPARENT"))
+    if parent and parent != (state.get("trace_id"), state.get("parent")):
+        info["trace_id"], info["parent"] = parent
+
+
+def turn_trace_id(state: dict, turn: str) -> str:
+    """The trace a turn and everything under it is on."""
+    return state.get("turns", {}).get(turn, {}).get("trace_id") or state["trace_id"]
+
+
 def turn_span(
     cfg: Config,
     harness: str,
@@ -102,11 +123,25 @@ def turn_span(
     end_ns: int,
     source: str,
     extra: Optional[Dict[str, Any]] = None,
-    parent: str = "",
+    parent_turn: str = "",
     status: str = "unset",
     status_message: str = "",
 ) -> SpanRecord:
+    """One turn. Its parent is, in order: the turn that spawned it (`parent_turn`),
+    the TRACEPARENT its own invocation inherited when that differs from the
+    session's first one (linked back to the anchor), else the session anchor."""
     info = state.get("turns", {}).get(turn, {})
+    links: List[Dict[str, str]] = []
+    if parent_turn:
+        trace, parent = (
+            turn_trace_id(state, parent_turn),
+            turn_span_id(harness, session, parent_turn),
+        )
+    elif info.get("trace_id"):
+        trace, parent = info["trace_id"], info["parent"]
+        links = [{"trace_id": state["trace_id"], "span_id": state["anchor"]}]
+    else:
+        trace, parent = state["trace_id"], state["anchor"]
     attrs = base_attrs(harness, session, source)
     attrs.update({"gen_ai.operation.name": "invoke_agent", "ioc.turn.id": turn})
     if harness == CODEX:
@@ -121,18 +156,22 @@ def turn_span(
             env = messages(cfg, role, info[key])
             if env:
                 attrs["gen_ai.input.messages" if role == "user" else "gen_ai.output.messages"] = env
+    if links:
+        attrs["ioc.session.anchor.trace_id"] = state["trace_id"]
+        attrs["ioc.session.anchor.span_id"] = state["anchor"]
     attrs.update(extra or {})
     return SpanRecord(
         harness,
-        state["trace_id"],
+        trace,
         turn_span_id(harness, session, turn),
-        parent or state["anchor"],
+        parent,
         f"invoke_agent {harness}",
         start_ns,
         max(end_ns, start_ns),
         attrs,
         status=status,
         status_message=status_message,
+        links=links,
     )
 
 
@@ -162,7 +201,7 @@ def model_spans_from_hooks(
         spans.append(
             SpanRecord(
                 harness,
-                state["trace_id"],
+                turn_trace_id(state, turn),
                 ids.span_id(harness, session, "chat", turn, f"hook-{index}"),
                 turn_span_id(harness, session, turn),
                 f"chat {model or 'unknown'}",
@@ -241,6 +280,7 @@ class HookTap:
         turn = self._turn(harness, state, payload, opening=True)
         info = state["turns"].setdefault(turn, {})
         info.setdefault("start_ns", now)
+        note_inbound(state, info, self.env)
         info["prompt_length"] = text_length(payload.get("prompt"))
         if self.cfg.capture_content:
             info["prompt"] = payload.get("prompt")
@@ -301,7 +341,7 @@ class HookTap:
         return [
             SpanRecord(
                 harness,
-                state["trace_id"],
+                turn_trace_id(state, turn),
                 ids.span_id(harness, session, "tool", call),
                 parent,
                 f"execute_tool {name}",
@@ -375,7 +415,7 @@ class HookTap:
         return [
             SpanRecord(
                 harness,
-                state["trace_id"],
+                turn_trace_id(state, turn),
                 ids.span_id(harness, session, "subagent", agent),
                 turn_span_id(harness, session, turn),
                 f"invoke_agent {kind}",
@@ -391,6 +431,7 @@ class HookTap:
         info = state["turns"].setdefault(turn, {})
         info["end_ns"] = now
         info.setdefault("start_ns", now)
+        note_inbound(state, info, self.env)  # no UserPromptSubmit seen for this turn
         if payload.get("last_assistant_message") is not None:
             info["response_length"] = text_length(payload["last_assistant_message"])
             if self.cfg.capture_content:

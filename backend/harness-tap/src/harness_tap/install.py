@@ -45,11 +45,16 @@ CLAUDE_EVENTS = [
 TOOL_EVENTS = {"PreToolUse", "PostToolUse", "PermissionRequest"}
 
 
-def hook_command(harness: str, python: Optional[str] = None) -> str:
+def hook_command(harness: str, python: Optional[str] = None, home: Optional[Path] = None) -> str:
+    """The hook's command line. `home` pins the tap home the install configured:
+    a harness or its sandbox may not pass HARNESS_TAP_HOME to hook processes, and
+    a hook that falls back to another home exports with that home's endpoint and
+    resource tags (e.g. an earlier run's test.run.id)."""
     src = Path(__file__).resolve().parents[1]
+    pinned = f"HARNESS_TAP_HOME={shlex.quote(str(home))} " if home else ""
     return (
-        f"env PYTHONPATH={shlex.quote(str(src))} {shlex.quote(python or sys.executable)} "
-        f"{MARKER} --harness {harness}"
+        f"env {pinned}PYTHONPATH={shlex.quote(str(src))} "
+        f"{shlex.quote(python or sys.executable)} {MARKER} --harness {harness}"
     )
 
 
@@ -137,11 +142,18 @@ def install(
     dry_run: bool = False,
     use_async: bool = True,
     cwd: Optional[Path] = None,
+    home: Optional[Path] = None,
 ) -> Path:
     path = config_path(harness, scope, cwd)
-    data = merged(_load(path), harness, hook_command(harness), use_async)
+    data = merged(_load(path), harness, hook_command(harness, home=home), use_async)
     apply(path, data, dry_run)
     return path
+
+
+def overlapping(harness: str, cwd: Optional[Path] = None) -> bool:
+    """True when tap hooks for `harness` are in both the user and the project config.
+    Both fire for one event and export the same span IDs from two spools."""
+    return bool(installed(harness, "user", cwd)) and bool(installed(harness, "project", cwd))
 
 
 def uninstall(
@@ -165,4 +177,13 @@ def installed(harness: str, scope: str = "user", cwd: Optional[Path] = None) -> 
     )
 
 
-__all__ = ["CLAUDE", "CODEX", "install", "uninstall", "installed", "merged", "removed"]
+__all__ = [
+    "CLAUDE",
+    "CODEX",
+    "install",
+    "uninstall",
+    "installed",
+    "overlapping",
+    "merged",
+    "removed",
+]

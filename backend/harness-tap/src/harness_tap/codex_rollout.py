@@ -34,7 +34,14 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from . import ids
 from .config import Config
-from .hooks import CODEX, base_attrs, model_spans_from_hooks, session_context, turn_span
+from .hooks import (
+    CODEX,
+    base_attrs,
+    model_spans_from_hooks,
+    session_context,
+    turn_span,
+    turn_trace_id,
+)
 from .spans import SpanRecord, content, usage_attributes
 from .spool import Spool
 
@@ -257,11 +264,8 @@ def reconcile(
             if info.get("last_agent_message") is not None and "response_length" not in hook:
                 extra["ioc.response_length"] = len(str(info["last_agent_message"]))
             parent_turn = info.get("parent_turn_id")
-            parent = (
-                ids.span_id(CODEX, session, "turn", parent_turn)
-                if parent_turn and parent_turn in rollout.turns
-                else ""
-            )
+            if parent_turn not in rollout.turns:
+                parent_turn = ""
             aborted = info.get("aborted") or hook.get("status") == "error"
             spans.append(
                 turn_span(
@@ -274,7 +278,7 @@ def reconcile(
                     end,
                     "rollout",
                     extra,
-                    parent,
+                    parent_turn,
                     status="error" if aborted else "unset",
                     status_message=hook.get("status_message") or ("aborted" if aborted else ""),
                 )
@@ -324,7 +328,7 @@ def _model_spans(cfg, rollout, state, session, turn_id, provider) -> List[SpanRe
         spans.append(
             SpanRecord(
                 CODEX,
-                state["trace_id"],
+                turn_trace_id(state, turn_id),
                 ids.span_id(CODEX, session, "chat", turn_id, key),
                 ids.span_id(CODEX, session, "turn", turn_id),
                 f"chat {model or 'unknown'}",
@@ -365,7 +369,7 @@ def _tool_spans(cfg, rollout, state, session, turn_id) -> List[SpanRecord]:
         spans.append(
             SpanRecord(
                 CODEX,
-                state["trace_id"],
+                turn_trace_id(state, turn_id),
                 # Same derivation as the hook path, so a hooked tool is not re-emitted.
                 ids.span_id(CODEX, session, "tool", call),
                 ids.span_id(CODEX, session, "turn", turn_id),

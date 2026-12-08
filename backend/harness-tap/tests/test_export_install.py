@@ -115,3 +115,23 @@ def test_install_claude_matchers_and_files(tmp_path, monkeypatch):
     assert (settings.parent / "settings.json.harness-tap.bak").exists()
     install.uninstall("claude-code", "user")
     assert json.loads(settings.read_text()) == {"permissions": {"allow": ["Bash(ls:*)"]}}
+
+
+def test_hook_command_pins_the_installing_tap_home(tmp_path, monkeypatch):
+    home = tmp_path / "tap home"
+    command = install.hook_command("claude-code", python="/usr/bin/python3", home=home)
+    assert f"HARNESS_TAP_HOME='{home}'" in command and install.MARKER in command
+    assert "HARNESS_TAP_HOME" not in install.hook_command("claude-code", python="/usr/bin/python3")
+    # Reinstalling with another home replaces our entry, not appends a second one.
+    other = install.hook_command("claude-code", python="/usr/bin/python3", home=tmp_path / "b")
+    merged = install.merged(install.merged({}, "claude-code", command), "claude-code", other)
+    assert [len(groups) for groups in merged["hooks"].values()] == [1] * len(merged["hooks"])
+
+
+def test_overlapping_user_and_project_installs_are_reported(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    project = tmp_path / "project"
+    install.install("claude-code", "project", cwd=project)
+    assert not install.overlapping("claude-code", cwd=project)
+    install.install("claude-code", "user", cwd=project)
+    assert install.overlapping("claude-code", cwd=project)

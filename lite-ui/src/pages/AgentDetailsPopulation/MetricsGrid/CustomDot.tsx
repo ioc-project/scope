@@ -17,7 +17,14 @@ interface ClickableDotProps {
   r?: number;
 }
 
-export const ClickableDot: React.FC<ClickableDotProps> = ({ cx, cy, payload, fill = 'red', r = 5, agentId }) => {
+export const ClickableDot: React.FC<ClickableDotProps> = ({
+  cx,
+  cy,
+  payload,
+  fill = 'red',
+  r = 5,
+  agentId
+}) => {
   const navigate = useNavigate();
 
   if (cx === undefined || cy === undefined) return null;

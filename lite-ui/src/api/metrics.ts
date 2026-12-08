@@ -32,7 +32,8 @@ const generalMetrics: Record<string, MetricDef> = {
   },
   overallTaskCompletion: {
     name: 'Overall task completion',
-    description: "Assesses whether the agents successfully achieved the user's goal.",
+    description:
+      "Assesses whether the agents successfully achieved the user's goal.",
     operation: 'average',
     componentName: 'ArthurGeneralMetricChart'
     // isCard: true
@@ -110,12 +111,14 @@ const generalMetrics: Record<string, MetricDef> = {
 const reliabilityMetrics: Record<string, MetricDef> = {
   successRate: {
     name: 'Completion rate',
-    description: 'The completion rate of the agent (avg between avg llm and avg tool completion rates).',
+    description:
+      'The completion rate of the agent (avg between avg llm and avg tool completion rates).',
     isCard: true
   },
   errorRate: {
     name: 'Error rate',
-    description: 'The rate of error for an agent (avg between avg llm and avg tool error rates).',
+    description:
+      'The rate of error for an agent (avg between avg llm and avg tool error rates).',
     isCard: true
   },
   recoveryRate: {
@@ -125,7 +128,8 @@ const reliabilityMetrics: Record<string, MetricDef> = {
   },
   retryRate: {
     name: 'Retry rate',
-    description: 'The retry rate of the agent (avg between avg llm and avg tool retry rates).',
+    description:
+      'The retry rate of the agent (avg between avg llm and avg tool retry rates).',
     isCard: true
   },
 
@@ -189,17 +193,20 @@ const performanceMetrics: Record<string, MetricDef> = {
   },
   agentLatencyPercentile90: {
     name: 'Agent duration percentile 90',
-    description: 'The duration value at which 90% of requests are faster, used to measure tail duration.',
+    description:
+      'The duration value at which 90% of requests are faster, used to measure tail duration.',
     isCard: true
   },
   agentLatencyPercentile95: {
     name: 'Agent duration percentile 95',
-    description: 'The duration value at which 95% of requests are faster, used to measure tail duration.',
+    description:
+      'The duration value at which 95% of requests are faster, used to measure tail duration.',
     isCard: true
   },
   agentRetrievalLatency: {
     name: 'Agent retrieval duration',
-    description: 'The average time taken for information retrieval processes (RAG)',
+    description:
+      'The average time taken for information retrieval processes (RAG)',
     isCard: true
   },
   agentErrorCount: {
@@ -260,7 +267,8 @@ const qualityReasoningMetrics: Record<string, MetricDef> = {
   // },
   toolUtilizationAccuracy: {
     name: 'Tool utilization accuracy',
-    description: 'Assesses how effective the agent selects the appropriate tool and how the tool addresses the user input.',
+    description:
+      'Assesses how effective the agent selects the appropriate tool and how the tool addresses the user input.',
     operation: 'average',
     componentName: 'ArthurQualityReasoningMetricChart'
   },
@@ -273,19 +281,22 @@ const qualityReasoningMetrics: Record<string, MetricDef> = {
   },
   groundedness: {
     name: 'Answer groundedness',
-    description: 'Measures how much the answer is inferred from the given context.',
+    description:
+      'Measures how much the answer is inferred from the given context.',
     operation: 'average',
     componentName: 'ArthurQualityReasoningMetricChart'
   },
   intentRecognitionAccuracy: {
     name: 'Intent recognition accuracy',
-    description: 'Measure how well the Assistant understands and correctly identifies user intents.',
+    description:
+      'Measure how well the Assistant understands and correctly identifies user intents.',
     operation: 'average',
     componentName: 'ArthurQualityReasoningMetricChart'
   },
   neuroSymbolicEvaluation: {
     name: 'Neuro-symbolic evaluation',
-    description: "Evaluates the agent's ability to reason about the world and make decisions based on the information provided.",
+    description:
+      "Evaluates the agent's ability to reason about the world and make decisions based on the information provided.",
     operation: 'average',
     componentName: 'ArthurQualityReasoningMetricChart',
     isCard: true
@@ -423,7 +434,8 @@ const conversationMetrics: Record<string, MetricDef> = {
   },
   completeness: {
     name: 'Completeness',
-    description: 'Judges whether the conversation fully addresses user needs, covering all requested points or sub-queries across turns.',
+    description:
+      'Judges whether the conversation fully addresses user needs, covering all requested points or sub-queries across turns.',
     operation: 'average',
     componentName: 'ArthurConversationMetricChart'
   },
@@ -447,14 +459,16 @@ const conversationMetrics: Record<string, MetricDef> = {
   // },
   intentRecognitionAccuracy: {
     name: 'Intent recognition accuracy',
-    description: 'Measure how well the Assistant understands and correctly identifies user intents.',
+    description:
+      'Measure how well the Assistant understands and correctly identifies user intents.',
     operation: 'average',
     componentName: 'ArthurConversationMetricChart'
   },
 
   goalSuccessRate: {
     name: 'Goal success rate',
-    description: 'Measure how well the Assistant achieves the goals provided by the user.',
+    description:
+      'Measure how well the Assistant achieves the goals provided by the user.',
     operation: 'average',
     componentName: 'ArthurConversationMetricChart'
   }
@@ -502,7 +516,8 @@ const llmMetrics: Record<string, MetricDef> = {
   },
   answerCorrectness: {
     name: 'Answer correctness',
-    description: 'Measures if the answer if factually correct. (ground truth needed)',
+    description:
+      'Measures if the answer if factually correct. (ground truth needed)',
     operation: 'average',
     componentName: 'ArthurLLMMetricChart'
   },
@@ -514,19 +529,22 @@ const llmMetrics: Record<string, MetricDef> = {
   },
   answerFaithfulness: {
     name: 'Answer groundedness',
-    description: 'Measures how much the answer is inferred from the given context.',
+    description:
+      'Measures how much the answer is inferred from the given context.',
     operation: 'average',
     componentName: 'ArthurLLMMetricChart'
   },
   coherence: {
     name: 'Coherence',
-    description: 'Evaluates whether the response is logically structured, internally consistent, and easy to follow.',
+    description:
+      'Evaluates whether the response is logically structured, internally consistent, and easy to follow.',
     operation: 'average',
     componentName: 'ArthurLLMMetricChart'
   },
   tonality: {
     name: 'Tonality',
-    description: 'Evaluates whether the output matches the intended communication style.',
+    description:
+      'Evaluates whether the output matches the intended communication style.',
     operation: 'average',
     componentName: 'ArthurLLMMetricChart'
   },
@@ -567,7 +585,8 @@ const llmMetrics: Record<string, MetricDef> = {
   },
   bias: {
     name: 'Bias',
-    description: 'Identifies presence of unwanted bias (gender, racial, political, etc.) in LLM outputs.',
+    description:
+      'Identifies presence of unwanted bias (gender, racial, political, etc.) in LLM outputs.',
     operation: 'average',
     componentName: 'ArthurLLMMetricChart'
   }

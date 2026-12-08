@@ -5,7 +5,10 @@
 
 import { List, Stack, useTheme } from '@mui/material';
 import { SideBarItem } from './SideBarItem';
-import { authenticatedRoutes, unauthenticatedRoutes } from '@/routes/routes.tsx';
+import {
+  authenticatedRoutes,
+  unauthenticatedRoutes
+} from '@/routes/routes.tsx';
 import { useLocation } from 'react-router-dom';
 import { AppRoute } from '@/routes/types.ts';
 
@@ -22,7 +25,10 @@ export const SideBarItemList = ({ compact = false }: SideBarItemListProps) => {
 
   const isUserAuthenticated = true;
 
-  const allRoutes = [...unauthenticatedRoutes, ...(isUserAuthenticated ? authenticatedRoutes : [])];
+  const allRoutes = [
+    ...unauthenticatedRoutes,
+    ...(isUserAuthenticated ? authenticatedRoutes : [])
+  ];
 
   const isParentRouteSelected = (route: AppRoute) => {
     // if (route.children?.length) {
@@ -45,7 +51,11 @@ export const SideBarItemList = ({ compact = false }: SideBarItemListProps) => {
       {allRoutes
         .map((parentRoute) => {
           return parentRoute.sideBarProps ? (
-            <Stack direction={'column'} gap={'4px'} key={parentRoute.sideBarProps.title}>
+            <Stack
+              direction={'column'}
+              gap={'4px'}
+              key={parentRoute.sideBarProps.title}
+            >
               <SideBarItem
                 {...parentRoute.sideBarProps}
                 selected={isParentRouteSelected(parentRoute)}

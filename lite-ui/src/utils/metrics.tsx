@@ -259,7 +259,7 @@ export const formatMetricValue = (value: number, unit: Unit) => {
     case Unit.Dollar:
       formattedValue = `${formatTwoDecimals(Number(value))}${unitSuffix[unit]}`;
       break;
-    case Unit.Percentage:
+    case Unit.Percentage: {
       const tmpMetricValue = Number(value) * 100;
       if (tmpMetricValue === 100) {
         formattedValue = '100%';
@@ -269,6 +269,7 @@ export const formatMetricValue = (value: number, unit: Unit) => {
         formattedValue = `${formatTwoDecimals(tmpMetricValue)}%`;
       }
       break;
+    }
     default:
       formattedValue = `${formatTwoDecimals(value)} ${unitSuffix[unit]}`;
       break;
@@ -299,7 +300,7 @@ export const formatMetricValueLineChartTooltip = (
     case Unit.Dollar:
       formattedValue = `${formatTwoDecimals(Number(value))}${unitSuffix[unit]}`;
       break;
-    case Unit.Percentage:
+    case Unit.Percentage: {
       const tmpMetricValue = Number(value);
       if (tmpMetricValue === 100) {
         formattedValue = '100%';
@@ -309,6 +310,7 @@ export const formatMetricValueLineChartTooltip = (
         formattedValue = `${formatTwoDecimals(tmpMetricValue)}%`;
       }
       break;
+    }
     default:
       formattedValue = `${formatTwoDecimals(value)} ${unitSuffix[unit]}`;
       break;

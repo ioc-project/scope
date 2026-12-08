@@ -32,7 +32,10 @@ export const capitalizeFirstLetter = (str: string) => {
   return str.charAt(0).toUpperCase() + str.slice(1);
 };
 
-export const formatDurationMs = (milliseconds?: number | null, options?: { fractionDigits?: number }) => {
+export const formatDurationMs = (
+  milliseconds?: number | null,
+  options?: { fractionDigits?: number }
+) => {
   const valueMs = typeof milliseconds === 'number' ? milliseconds : 0;
   if (valueMs < 1000) {
     return `${Math.round(valueMs)}ms`;
@@ -56,4 +59,5 @@ export const formatDurationMs = (milliseconds?: number | null, options?: { fract
   return `${Math.round(valueMs)}ms`;
 };
 
-export const formatTwoDecimals = (v?: number): string => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(2) : '');
+export const formatTwoDecimals = (v?: number): string =>
+  typeof v === 'number' && Number.isFinite(v) ? v.toFixed(2) : '';

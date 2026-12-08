@@ -31,4 +31,3 @@ export const useThemeStore = create<ThemeStore>((set) => ({
   themeMode: 'dark',
   setThemeMode: (themeMode: ThemeMode) => set({ themeMode })
 }));
-

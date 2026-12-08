@@ -5,6 +5,13 @@
 
 import { StaticTopologyTool } from '@/types/scope.type';
 
-export const isToolDataArray = (data: string | StaticTopologyTool[]): data is StaticTopologyTool[] => {
-  return Array.isArray(data) && data.length > 0 && typeof data[0] === 'object' && 'isTool' in data[0];
+export const isToolDataArray = (
+  data: string | StaticTopologyTool[]
+): data is StaticTopologyTool[] => {
+  return (
+    Array.isArray(data) &&
+    data.length > 0 &&
+    typeof data[0] === 'object' &&
+    'isTool' in data[0]
+  );
 };

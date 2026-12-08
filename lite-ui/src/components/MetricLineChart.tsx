@@ -22,7 +22,16 @@ interface MetricLineChartProps {
   unit?: Unit;
 }
 
-export const MetricLineChart = ({ data, metricKey, chartSuffix = '', agentId, metricName, yAxisProps, lineColor, unit }: MetricLineChartProps) => {
+export const MetricLineChart = ({
+  data,
+  metricKey,
+  chartSuffix = '',
+  agentId,
+  metricName,
+  yAxisProps,
+  lineColor,
+  unit
+}: MetricLineChartProps) => {
   const valueFormatter = (v: number | undefined) => {
     if (!v) return '';
     return formatMetricValue(v, unit ?? Unit.Scalar);
@@ -46,7 +55,13 @@ export const MetricLineChart = ({ data, metricKey, chartSuffix = '', agentId, me
     },
     gridProps: { strokeDasharray: '4 4' },
     // subject: 'No. events per 5m',
-    customTooltip: <CustomChartTooltip suffix={chartSuffix} metricName={metricName} unit={unit} />
+    customTooltip: (
+      <CustomChartTooltip
+        suffix={chartSuffix}
+        metricName={metricName}
+        unit={unit}
+      />
+    )
   };
 
   return <LineChart {...lineChartProps} />;

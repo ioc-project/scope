@@ -23,7 +23,9 @@ const formatISODate = (isoDate: string, fmt: string): string => {
 
 type ExtraTooltipProps = { suffix?: string; metricName?: string; unit?: Unit };
 
-const CustomChartTooltip: React.FC<TooltipProps<number, string> & ExtraTooltipProps> = ({ active, payload, label, suffix, metricName, unit }) => {
+const CustomChartTooltip: React.FC<
+  TooltipProps<number, string> & ExtraTooltipProps
+> = ({ active, payload, label, suffix, metricName, unit }) => {
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [tooltipWidth, setTooltipWidth] = useState(0);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -48,11 +50,17 @@ const CustomChartTooltip: React.FC<TooltipProps<number, string> & ExtraTooltipPr
 
   if (!active || !payload || payload.length === 0) return null;
 
-  const placeLeft = position.x + tooltipWidth + TOOLTIP_MARGIN > window.innerWidth;
+  const placeLeft =
+    position.x + tooltipWidth + TOOLTIP_MARGIN > window.innerWidth;
 
-  const leftPos = placeLeft ? position.x - tooltipWidth - TOOLTIP_MARGIN : position.x + TOOLTIP_MARGIN;
+  const leftPos = placeLeft
+    ? position.x - tooltipWidth - TOOLTIP_MARGIN
+    : position.x + TOOLTIP_MARGIN;
 
-  const formattedLabel = typeof label === 'string' ? formatISODate(label, 'yyyy-MM-dd HH:mm:ss') : String(label ?? '');
+  const formattedLabel =
+    typeof label === 'string'
+      ? formatISODate(label, 'yyyy-MM-dd HH:mm:ss')
+      : String(label ?? '');
 
   return ReactDOM.createPortal(
     <>
@@ -78,7 +86,10 @@ const CustomChartTooltip: React.FC<TooltipProps<number, string> & ExtraTooltipPr
         {payload.map((entry, index) => {
           if (!entry.value) return null;
 
-          const formattedValue = formatMetricValueLineChartTooltip(entry.value, unit ?? Unit.Scalar);
+          const formattedValue = formatMetricValueLineChartTooltip(
+            entry.value,
+            unit ?? Unit.Scalar
+          );
 
           return (
             <Typography key={index} variant="body2" noWrap={false}>
@@ -107,13 +118,22 @@ const CustomChartTooltip: React.FC<TooltipProps<number, string> & ExtraTooltipPr
           color: theme.palette.vars.baseTextStrong
         })}
       >
-        <Typography variant="caption" sx={(theme) => ({ mb: 0.5, color: theme.palette.vars.baseTextStrong })}>
+        <Typography
+          variant="caption"
+          sx={(theme) => ({
+            mb: 0.5,
+            color: theme.palette.vars.baseTextStrong
+          })}
+        >
           {formattedLabel}
         </Typography>
         {payload.map((entry, index) => {
           if (!entry.value) return null;
 
-          const formattedValue = formatMetricValueLineChartTooltip(entry.value, unit ?? Unit.Scalar);
+          const formattedValue = formatMetricValueLineChartTooltip(
+            entry.value,
+            unit ?? Unit.Scalar
+          );
 
           return (
             <Typography key={index} variant="body2" noWrap={false}>

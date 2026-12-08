@@ -3,7 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { QueryClient, QueryClientProvider as TanStackQueryClientProvider } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider as TanStackQueryClientProvider
+} from '@tanstack/react-query';
 import { ReactNode } from 'react';
 
 const queryClient = new QueryClient({
@@ -21,7 +24,11 @@ interface QueryClientProviderProps {
 }
 
 export const QueryClientProvider = ({ children }: QueryClientProviderProps) => {
-  return <TanStackQueryClientProvider client={queryClient}>{children}</TanStackQueryClientProvider>;
+  return (
+    <TanStackQueryClientProvider client={queryClient}>
+      {children}
+    </TanStackQueryClientProvider>
+  );
 };
 
 export { queryClient };

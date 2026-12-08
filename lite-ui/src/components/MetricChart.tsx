@@ -8,13 +8,22 @@ import type { YAxisProps } from 'recharts';
 import { useTheme, SxProps } from '@mui/material';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import InfoOutlineIcon from '@mui/icons-material/InfoOutline';
-import { formatDurationMs, formatTwoDecimals, getDisplayedResultsCount, getDisplayedResultsCountDollar } from '@/utils';
+import {
+  formatDurationMs,
+  formatTwoDecimals,
+  getDisplayedResultsCount,
+  getDisplayedResultsCountDollar
+} from '@/utils';
 import MetricLineChart from '@/components/MetricLineChart';
 import MetricScatterChart from '@/components/MetricScatterChart';
 import { TimelineData, Unit } from '@/types/scope.type';
 import { Operation } from '@/api/metrics';
 import { CustomTooltip } from './CustomTooltip';
-import { formatMetricValue, getResultCount, getScoreColor } from '@/utils/metrics';
+import {
+  formatMetricValue,
+  getResultCount,
+  getScoreColor
+} from '@/utils/metrics';
 import { unitSuffix } from '@/common/constants';
 
 export interface MetricChartProps {
@@ -30,7 +39,15 @@ export interface MetricChartProps {
   chartType?: 'line' | 'scatter';
 }
 
-export const MetricChart = ({ data, metricKey, metricDef, chartSuffix, operation, containerSx, chartType = 'line' }: MetricChartProps) => {
+export const MetricChart = ({
+  data,
+  metricKey,
+  metricDef,
+  chartSuffix,
+  operation,
+  containerSx,
+  chartType = 'line'
+}: MetricChartProps) => {
   const theme = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [chartHeight, setChartHeight] = useState<number>(150);
@@ -50,14 +67,19 @@ export const MetricChart = ({ data, metricKey, metricDef, chartSuffix, operation
         tickMargin: 8
       }
     : {
-        domain: ([, dataMax]: [number, number]) => [0, dataMax > 0 ? dataMax : 1],
+        domain: ([, dataMax]: [number, number]) => [
+          0,
+          dataMax > 0 ? dataMax : 1
+        ],
         width: yAxisWidth,
         tickMargin: 8
       };
 
   const chartData = data.map((item) => ({
     date: item.timestamp,
-    [metricKey]: isPercentage ? Math.round(item.value.value * 100) : item.value.value
+    [metricKey]: isPercentage
+      ? Math.round(item.value.value * 100)
+      : item.value.value
   }));
 
   // Measure container height and compute the chart area height below the header
@@ -76,7 +98,10 @@ export const MetricChart = ({ data, metricKey, metricDef, chartSuffix, operation
     return () => ro.disconnect();
   }, []);
 
-  const resultCount = useMemo(() => getResultCount(data, operation), [data, operation]);
+  const resultCount = useMemo(
+    () => getResultCount(data, operation),
+    [data, operation]
+  );
 
   const getLineColor = () => {
     if (unit === Unit.Percentage) {
@@ -100,11 +125,22 @@ export const MetricChart = ({ data, metricKey, metricDef, chartSuffix, operation
       ref={containerRef}
     >
       <Stack direction={'column'} sx={{ marginLeft: '8px' }}>
-        <Stack direction={'row'} alignItems={'center'} sx={{ margin: '16px 0 0 0' }} gap={'8px'}>
+        <Stack
+          direction={'row'}
+          alignItems={'center'}
+          sx={{ margin: '16px 0 0 0' }}
+          gap={'8px'}
+        >
           <Typography variant={'captionSemibold'}>{metricDef.name}</Typography>
           {metricDef.description && (
-            <CustomTooltip title={metricDef.description} placement={'top'} sx={{ maxWidth: '500px' }}>
-              <InfoOutlineIcon sx={{ width: '16px', height: '16px', cursor: 'pointer' }} />
+            <CustomTooltip
+              title={metricDef.description}
+              placement={'top'}
+              sx={{ maxWidth: '500px' }}
+            >
+              <InfoOutlineIcon
+                sx={{ width: '16px', height: '16px', cursor: 'pointer' }}
+              />
             </CustomTooltip>
           )}
         </Stack>

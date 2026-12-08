@@ -31,9 +31,14 @@ export interface StateMachineResponse {
   [key: string]: unknown;
 }
 
-const fetchStateMachine = async (sessionId: string, levels: string[]): Promise<StateMachineResponse> => {
+const fetchStateMachine = async (
+  sessionId: string,
+  levels: string[]
+): Promise<StateMachineResponse> => {
   const levelParam = levels.join(',');
-  const response = await fetch(`${OCE_API_BASE_URL}/sessions/${sessionId}/timeline?level=${levelParam}`);
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/sessions/${sessionId}/timeline?level=${levelParam}`
+  );
 
   if (!response.ok) {
     throw new Error(`Failed to fetch state machine: ${response.statusText}`);
@@ -127,7 +132,10 @@ export interface AgentNetworkParams {
   includeInactive?: boolean;
 }
 
-const fetchAgentNetwork = async (sessionId: string, params?: AgentNetworkParams): Promise<AgentNetworkResponse> => {
+const fetchAgentNetwork = async (
+  sessionId: string,
+  params?: AgentNetworkParams
+): Promise<AgentNetworkResponse> => {
   const searchParams = new URLSearchParams();
 
   if (params?.expectedAgents && params.expectedAgents.length > 0) {
@@ -150,7 +158,10 @@ const fetchAgentNetwork = async (sessionId: string, params?: AgentNetworkParams)
   return response.json();
 };
 
-export const useAgentNetwork = (sessionId: string, params?: AgentNetworkParams) => {
+export const useAgentNetwork = (
+  sessionId: string,
+  params?: AgentNetworkParams
+) => {
   return useQuery({
     queryKey: ['agentNetwork', sessionId, params],
     queryFn: () => fetchAgentNetwork(sessionId, params),
@@ -162,7 +173,9 @@ export interface TaskGraphResponse {
   [key: string]: unknown;
 }
 
-const fetchTaskGraph = async (sessionId: string): Promise<TaskGraphResponse> => {
+const fetchTaskGraph = async (
+  sessionId: string
+): Promise<TaskGraphResponse> => {
   const response = await fetch(`${KG_API_BASE_URL}/graph/tasks/${sessionId}`);
 
   if (!response.ok) {
@@ -279,8 +292,12 @@ export interface HierarchyResponse {
   metadata: HierarchyMetadata;
 }
 
-const fetchHierarchy = async (sessionId: string): Promise<HierarchyResponse> => {
-  const response = await fetch(`${OCE_API_BASE_URL}/sessions/${sessionId}/execution-graph`);
+const fetchHierarchy = async (
+  sessionId: string
+): Promise<HierarchyResponse> => {
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/sessions/${sessionId}/execution-graph`
+  );
   //const response = await fetch(`${KG_API_BASE_URL}/graph/hierarchy/${sessionId}`);
 
   if (!response.ok) {
@@ -337,7 +354,9 @@ export interface AgentConversationResponse {
 const fetchAgentConversation = async (
   sessionId: string
 ): Promise<AgentConversationResponse> => {
-  const response = await fetch(`${OCE_API_BASE_URL}/sessions/${sessionId}/conversation`);
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/sessions/${sessionId}/conversation`
+  );
 
   if (!response.ok) {
     throw new Error(`Failed to fetch conversation: ${response.statusText}`);

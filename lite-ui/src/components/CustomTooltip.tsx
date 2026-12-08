@@ -7,7 +7,10 @@ import { styled } from '@mui/material/styles';
 import Tooltip, { tooltipClasses, TooltipProps } from '@mui/material/Tooltip';
 
 const StyledTooltip = styled((customTooltipProps: TooltipProps) => (
-  <Tooltip {...customTooltipProps} classes={{ popper: customTooltipProps.className }}>
+  <Tooltip
+    {...customTooltipProps}
+    classes={{ popper: customTooltipProps.className }}
+  >
     {customTooltipProps.children}
   </Tooltip>
 ))({

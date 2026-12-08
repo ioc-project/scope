@@ -4,7 +4,10 @@
  */
 
 import { PageWithTitle } from '@/components';
-import { pageGradientBottomLeftSx, pageGradientContentSx } from '@/common/styles';
+import {
+  pageGradientBottomLeftSx,
+  pageGradientContentSx
+} from '@/common/styles';
 import { Box, Typography, useTheme } from '@mui/material';
 
 import { ApplicationsGridIoC } from './ApplicationsGridIoC';
@@ -16,7 +19,10 @@ const Applications = () => {
     <Box sx={pageGradientBottomLeftSx}>
       <PageWithTitle
         title={
-          <Typography variant={'h5'} sx={{ color: theme.palette.vars.interactivePrimaryDefaultDefault }}>
+          <Typography
+            variant={'h5'}
+            sx={{ color: theme.palette.vars.interactivePrimaryDefaultDefault }}
+          >
             Applications
           </Typography>
         }

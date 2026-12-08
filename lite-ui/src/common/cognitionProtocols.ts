@@ -14,11 +14,13 @@ export const COGNITION_ACCORD = 'ACCORD';
 
 export const isConcordProtocol = (
   protocol: CognitionProtocol
-): protocol is CognitionConcordProtocol => protocol.protocol === COGNITION_CONCORD;
+): protocol is CognitionConcordProtocol =>
+  protocol.protocol === COGNITION_CONCORD;
 
 export const isAccordProtocol = (
   protocol: CognitionProtocol
-): protocol is CognitionAccordProtocol => protocol.protocol === COGNITION_ACCORD;
+): protocol is CognitionAccordProtocol =>
+  protocol.protocol === COGNITION_ACCORD;
 
 // Display order of the CONCORD cost phases; unknown phases go last.
 export const CONCORD_PHASE_ORDER = [
@@ -49,7 +51,12 @@ export const isBestEffortState = (state?: string | null): boolean =>
 
 // `info` is for informational values that are neither good nor bad; `neutral`
 // (grey) is for absence of a signal.
-export type CognitionTone = 'positive' | 'warning' | 'negative' | 'info' | 'neutral';
+export type CognitionTone =
+  | 'positive'
+  | 'warning'
+  | 'negative'
+  | 'info'
+  | 'neutral';
 
 // Verdict labels are not confirmed yet: this is an extensible mapping, and any
 // label that is not listed is displayed with a neutral tone.

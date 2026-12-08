@@ -86,7 +86,8 @@ shared `norm.clickhouse` timestamp parser.
 `normalize_harness(capture_id, traces=..., logs=..., include_content=False)`
 is a separate replay API for ClickHouse exports. It returns `nodes`, `edges`,
 and a content-free `coverage` report, without invoking the IOA Observe
-heuristics. The existing `normalize(spans)` API is unchanged. For export
+heuristics. Native spans from Claude Code, Codex, and MUSE (`muse-code`) can
+be replayed together. The existing `normalize(spans)` API is unchanged. For export
 instructions, the mapping matrix, and evidence gaps, see
 [manual harness replay](../workers/norm-worker/README.md#manual-harness-replay).
 

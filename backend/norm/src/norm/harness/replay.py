@@ -20,10 +20,15 @@ from scope_ontology.models.base import KGEdge, KGNode
 
 from ..clickhouse import parse_timestamp
 
-CLAUDE, CODEX = "claude-code", "codex"
+CLAUDE, CODEX, MUSE = "claude-code", "codex", "muse-code"
 CLAUDE_SERVICES = frozenset({"claude-code", "claude_code"})
 # `codex exec` exports as codex_exec; the app server and CLI use the others.
 CODEX_SERVICES = frozenset({"codex", "codex-app-server", "codex-cli", "codex_exec", "codex-exec"})
+NATIVE_SOURCES = {
+    **dict.fromkeys(CLAUDE_SERVICES, CLAUDE),
+    **dict.fromkeys(CODEX_SERVICES, CODEX),
+    MUSE: MUSE,
+}
 # backend/harness-tap: supplementary hook and rollout evidence for either harness.
 TAP_SERVICE = "harness-tap"
 # Native Codex spans that bound one turn, most complete first.
@@ -191,12 +196,10 @@ def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signa
             harness = _text(attrs.get("ioc.agent.harness"), resource.get("ioc.agent.harness"))
             source = harness if harness in {CLAUDE, CODEX} else ""
         else:
-            source = (
-                CLAUDE if service in CLAUDE_SERVICES else CODEX if service in CODEX_SERVICES else ""
-            )
+            source = NATIVE_SOURCES.get(service, "")
         if kind == "log" and source == CLAUDE and f"claude_code.{name}" in CLAUDE_LOG_EVENTS:
             name = f"claude_code.{name}"
-        native_key = "session.id" if source == CLAUDE else "conversation.id"
+        native_key = "session.id" if source in {CLAUDE, MUSE} else "conversation.id"
         outcome = _success(attrs.get("success"))
         if outcome is None:
             outcome = _success(row.get("StatusCode"))
@@ -236,6 +239,7 @@ class Call:
     llm: bool = False
     # Other spans that record the same call (tap evidence for a native call).
     aliases: list[Signal] = field(default_factory=list)
+    derived: bool = False
 
 
 @dataclass
@@ -1001,6 +1005,111 @@ class _Replay:
         self.counts["observed_codex_llm"] += sum(c.llm for c in calls)
         return list(merged.values()), calls
 
+    def muse(self) -> tuple[list[Call], list[Call]]:
+        turns: dict[Key, list[Signal]] = defaultdict(list)
+        activity: dict[Key, list[tuple[Signal, str]]] = defaultdict(list)
+        for row in self.rows:
+            if row.source != MUSE:
+                continue
+            kind = row.name.split(" ", 1)[0]
+            if row.kind != "trace":
+                self.counts["unsupported_muse_log"] += 1
+            elif row.name in {"muse session", "diag ping"}:
+                self.counts["muse_housekeeping"] += 1
+            elif row.name != "turn" and kind not in {"chat", "execute_tool"}:
+                if row.name not in BRIDGE_SPANS:
+                    self.counts["unsupported_muse_span"] += 1
+            else:
+                scope = self.join_scope(row)
+                turn = _text(row.attrs.get("turn.id"))
+                if not scope or not turn:
+                    self.counts["missing_muse_turn_identity"] += 1
+                    continue
+                key = (*scope, turn)
+                if row.name == "turn":
+                    turns[key].append(row)
+                else:
+                    activity[key].append((row, kind))
+
+        owners: list[Call] = []
+        calls: list[Call] = []
+        for key in turns.keys() | activity.keys():
+            anchors = turns.get(key, [])
+            if len(anchors) > 1:
+                self.counts["ambiguous_muse_turn_span"] += len(anchors)
+                self.counts["unattributed_muse_call"] += len(activity.get(key, []))
+                continue
+            signals = activity.get(key, [])
+            anchor = (
+                anchors[0] if anchors else min((s for s, _ in signals), key=lambda s: s.span_key)
+            )
+            owner = Call(
+                anchor,
+                self.identity("muse-agent-call", *key),
+                agent=anchor.agent,
+                derived=not anchors,
+            )
+            if anchors:
+                self.counts["observed_muse_turn_span"] += 1
+            else:
+                # The shared turn ID identifies the turn; its calls only bound observed activity.
+                self.counts["derived_muse_turn"] += 1
+                times = [
+                    (s.time, s.time + (s.duration or 0) / 1000)
+                    for s, _ in signals
+                    if s.time is not None
+                ]
+                if times:
+                    start, end = min(t[0] for t in times), max(t[1] for t in times)
+                    owner.details.update(
+                        startTime=start, endTime=end, duration=(end - start) * 1000
+                    )
+            owners.append(owner)
+            for span, kind in signals:
+                attrs = span.attrs
+                if kind == "chat":
+                    call = Call(
+                        span,
+                        self.span_id("muse-llm-call", span),
+                        owner=owner.id,
+                        label=_label(
+                            _text(attrs.get("gen_ai.request.model"), attrs.get("muse.model"))
+                        ),
+                        provider=_label(attrs.get("gen_ai.provider.name")),
+                        llm=True,
+                        sides=(
+                            ("gen_ai.input.messages", attrs.get("gen_ai.input.messages")),
+                            ("gen_ai.output.messages", attrs.get("gen_ai.output.messages")),
+                        ),
+                    )
+                    self._usage(call, attrs)
+                    finish = attrs.get("gen_ai.response.finish_reasons")
+                    if isinstance(finish, str) and finish.startswith("["):
+                        try:
+                            finish = json.loads(finish)
+                        except json.JSONDecodeError:
+                            self.counts["invalid_muse_finish_reasons"] += 1
+                            finish = None
+                    if isinstance(finish, list):
+                        finish = finish[0] if finish else None
+                    if reason := _label(finish):
+                        call.details["finishReason"] = reason
+                    self.counts["observed_muse_llm"] += 1
+                else:
+                    call = Call(
+                        span,
+                        self.span_id("muse-tool-call", span),
+                        owner=owner.id,
+                        label=_label(attrs.get("gen_ai.tool.name")),
+                        sides=(
+                            ("arguments", attrs.get("gen_ai.tool.call.arguments")),
+                            ("output", attrs.get("gen_ai.tool.call.result")),
+                        ),
+                    )
+                    self.counts["observed_muse_tool"] += 1
+                calls.append(call)
+        return owners, calls
+
     def tap(
         self, owners: list[Call], calls: list[Call]
     ) -> tuple[list[Call], list[Call], set[Signal]]:
@@ -1285,14 +1394,16 @@ class _Replay:
             else:
                 self.counts["missing_timing"] += 1
                 sessions.setdefault(row.scope, [])
-            if row.kind == "trace" and not timing:
+            if row.kind == "trace" and not timing and not call.derived:
                 fields.update(spanId=row.span, parentSpanId=row.parent)
             outcome = (
                 row.outcome
                 if row.outcome is not None
                 else (call.enrichment.outcome if call.enrichment else None)
             )
-            if outcome is not None and (call.owner or row.name == INTERACTION):
+            if outcome is not None and (
+                call.owner or row.name == INTERACTION or (row.source == MUSE and row.name == "turn")
+            ):
                 fields["success"] = outcome
             else:
                 self.counts["missing_outcome"] += 1
@@ -1487,8 +1598,9 @@ class _Replay:
     def run(self) -> HarnessReplay:
         claude_owners, claude_calls = self.claude()
         codex_owners, codex_calls = self.codex()
-        owners = claude_owners + codex_owners
-        calls = claude_calls + codex_calls
+        muse_owners, muse_calls = self.muse()
+        owners = claude_owners + codex_owners + muse_owners
+        calls = claude_calls + codex_calls + muse_calls
         tap_owners, tap_calls, tap_used = self.tap(owners, calls)
         owners += tap_owners
         calls += tap_calls

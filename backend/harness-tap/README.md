@@ -10,6 +10,8 @@ Status: trial. Stdlib-only Python ≥ 3.9; no install step required.
 See the [Claude Code / Codex telemetry verification](./agentbridge-telemetry.md)
 for reproducible capture and replay steps, including AgentBridge v0.7.0
 compatibility gaps.
+For the current Claude Code, Codex, and MUSE status and setup, see the
+[three-harness handoff runbook](three-harness-handoff.md).
 
 ## When to use it
 
@@ -109,6 +111,37 @@ SELECT SpanName, SpanAttributes['turn.id'] AS turn, SpanAttributes['request_id']
        SpanAttributes['gen_ai.usage.input_tokens'] AS input_tokens, ParentSpanId
 FROM otel_traces WHERE ServiceName = 'harness-tap' ORDER BY Timestamp;
 ```
+
+## MUSE receiver for AgentBridge
+
+The receiver runs one `muse exec` per delegation. It requires the trace-aware
+MUSE OTLP hook at `~/.local/share/muse-otel/muse_otel_hook.py` configured for
+`UserPromptSubmit` and `Stop` in MUSE user settings. It passes AgentBridge's
+incoming `TRACEPARENT` only to that hook's per-run command as
+`MUSE_OTEL_TRACEPARENT`. It doesn't rewrite user settings or change unrelated hooks.
+
+Save this custom profile as `muse-receiver.json` in `AGENTBRIDGE_PROFILES_DIR`.
+Point `bin` at a Python environment with `ioc-harness-tap` installed:
+
+```json
+{
+  "id": "muse-receiver",
+  "bin": "/absolute/path/to/venv/bin/python",
+  "execute": {
+    "args": ["-m", "harness_tap.muse_receiver", "--", "{prompt}"]
+  },
+  "result": {"kind": "stdout"}
+}
+```
+
+In the configured AgentBridge sandbox, with `muse` on `PATH` and access to
+the hook and OTLP collector, start the listener with
+`agentbridge register --tool muse-receiver --name muse-receiver --slim-endpoint "$SLIM_ENDPOINT"`.
+For a synthetic local probe, add `--provider`, `echo`, `--preset`, `empty`,
+`--disable-shell`, and `--disable-write` before `--` in the profile's `args`.
+The profile doesn't implement AgentBridge session resume; it correlates each
+delegated turn with the caller that sent it. See [manual replay](../workers/norm-worker/README.md#manual-harness-replay)
+to verify an `end_to_end` hop.
 
 ## Not yet verified — check during the trial
 

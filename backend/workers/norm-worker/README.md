@@ -113,7 +113,58 @@ are not replay inputs and are not attributed to calls.
 | Claude Code R01 (`2.1.322`) traces | `claude_code.interaction`, `claude_code.llm_request`, `claude_code.tool`; async subagent ownership uses ancestry and `agent_id`. Tool execution and permission evidence do not create extra calls. | `gen_ai.conversation.id` is not a Claude session key; title generation and prompt suggestions are housekeeping. |
 | Claude Code `2.1.322` logs | Accepts bare and `claude_code.`-prefixed names for supported events. Unique native-session `request_id` and `tool_use_id` enrich traced calls. Observed joined USD cost is reported outside the graph. Turn I/O joins use ancestry or a unique scoped `prompt.id`. | Logs alone do not reconstruct Claude turns in this version. Redacted content and tool sizes are not I/O. Housekeeping responses (including away summaries) are not turn output. |
 | Codex Desktop R02 (`0.167.0-alpha.4.1`) logs | `conversation.id` plus `turn.id` or a unique scoped trace association; `tool_result` with `call_id` identifies a tool call. | R02 WebSocket requests and SSE completions lack a shared request key. They do not become model calls or attributed usage. Dollar cost is unknown. `/models` polling and startup/filesystem spans are not calls. |
-| Bridge spans | Exact trace ancestry can establish a bridge-only or end-to-end hop in coverage. Resource `ioc.session.id` is the explicit shared session key. | `a2a.context_id`, `a2a.task_id`, and timestamps are not delegation join keys. End-to-end propagation has only synthetic test coverage. |
+| MUSE (`muse-code`) traces | `turn`, `chat <model>`, and `execute_tool <tool>` spans join by native `session.id` and `turn.id`. A turn with call spans but no `turn` span uses the observed call time window. Model/provider, input/output/cache-read token usage, finish reason, tool name, and span status are mapped when present. | No inferred turn outcome for a derived turn. Session markers and diagnostic pings are not calls. MUSE logs are not mapped. |
+| Bridge spans | Exact trace ancestry can establish a bridge-only or end-to-end hop in coverage. Resource `ioc.session.id` is the explicit shared session key. See the [three-harness runbook](../../harness-tap/three-harness-handoff.md) for verified paths and local reproduction. | `a2a.context_id`, `a2a.task_id`, and timestamps are not delegation join keys. |
+
+#### Capturing MUSE telemetry
+
+Start a fresh session in a scratch directory with the MUSE OTLP export enabled.
+For example, prompt MUSE to create a small CSV with synthetic data, write a script
+that summarizes it, and actually run the script. Have it run one check that
+fails against a deliberately incorrect expectation, then correct the check and
+rerun it. Ask a follow-up in the same session and exit normally. This exercises
+multiple turns, model calls, file tools, and shell tool outcomes without needing
+real data. A prompt alone cannot turn on additional instrumentation.
+
+Export the run from the ClickHouse database that receives MUSE's OTLP spans.
+Replace the time bounds with the run's UTC window. This query retains
+correlation and execution metadata while excluding prompt and tool payloads:
+
+```sql
+SELECT Timestamp, TraceId, SpanId, ParentSpanId, SpanName, ServiceName,
+       ScopeName, Duration, StatusCode,
+       mapFilter((k, v) -> k IN ('service.name', 'surface', 'ioc.agent.id',
+                                 'ioc.session.id'), ResourceAttributes) AS ResourceAttributes,
+       mapFilter((k, v) -> k IN (
+           'session.id', 'turn.id', 'ioc.agent.id', 'muse.model', 'muse.turn.outcome',
+           'muse.llm.status', 'muse.llm.attempt', 'muse.tool.status',
+           'gen_ai.operation.name', 'gen_ai.request.model', 'gen_ai.provider.name',
+           'gen_ai.response.id', 'gen_ai.response.finish_reasons',
+           'gen_ai.usage.input_tokens', 'gen_ai.usage.output_tokens',
+           'gen_ai.usage.cache_read.input_tokens', 'gen_ai.usage.reasoning.output_tokens',
+           'gen_ai.tool.name', 'gen_ai.tool.call.id'
+       ), SpanAttributes) AS SpanAttributes
+FROM scope.otel_traces
+WHERE ServiceName = 'muse-code'
+  AND Timestamp >= toDateTime64('2026-01-01 10:00:00', 9, 'UTC')
+  AND Timestamp <  toDateTime64('2026-01-01 10:10:00', 9, 'UTC')
+ORDER BY Timestamp, TraceId, SpanId
+FORMAT JSONEachRow
+```
+
+For cross-harness verification, run an actual delegation over your configured
+bridge and export both sides and the bridge spans for the same window. Retain
+propagated trace IDs, parent span IDs, and any resource `ioc.session.id`.
+The [MUSE receiver profile](../../harness-tap/README.md#muse-receiver-for-agentbridge)
+forwards the bridge's incoming W3C `TRACEPARENT` as `MUSE_OTEL_TRACEPARENT`
+in the trace-aware hook's per-run command. This keeps
+it separate from the trace context MUSE generates for its own hooks. The MUSE
+`turn` span is then a child of the bridge receive span; without the explicit
+override, standalone turns remain roots.
+For content-level analysis, an approved synthetic-only capture needs the
+exporter to emit `gen_ai.input.messages`, `gen_ai.output.messages`,
+`gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result`; those fields are
+not present in the metadata-only query or recovered from absent telemetry.
 
 The test fixtures are synthetic ClickHouse rows based on the R01/R02 inventory,
 not the original capture. The next useful evidence is an active Codex CLI turn

@@ -7,16 +7,32 @@ gets evidence the harnesses' native telemetry does not carry.
 
 Status: trial. Stdlib-only Python ≥ 3.9; no install step required.
 
-## Why it exists
+See the [Claude Code / Codex telemetry verification](./agentbridge-telemetry.md)
+for reproducible capture and replay steps, including AgentBridge v0.7.0
+compatibility gaps.
 
-From the signal inventory (R01 Claude Code, R02 Codex):
+## When to use it
 
-| Gap in native telemetry | What the tap adds |
+**Optional fallback. Not part of the default setup.** With Codex CLI 0.172,
+Claude Code 2.1.333 and AgentBridge v0.7.0, native telemetry covers what the
+tap was built for. In every capture in
+[agentbridge-telemetry.md](./agentbridge-telemetry.md), replay matched each tap
+span to native evidence and used the native one (`tap_matched_native`,
+`superseded_tap_*`); the tap added no nodes or edges.
+
+| Original gap | Status with the versions above |
 |---|---|
-| Codex model calls have no request ID; `norm` produces no `LLMCall` and no tokens | `chat` spans keyed by the rollout's `response_id`, with `turn.id` and exact usage (`token_usage_record`) |
-| Codex per-request tokens have no trace context | every tap span sits in one trace per session, parented to its turn |
-| A cross-harness hop (agentbridge) cannot reach the receiving harness's spans | a session **anchor** span that is a child of an inherited `TRACEPARENT` (e.g. set by `agentbridge register`) |
-| Claude Code tool arguments absent when content capture is off | optional `full` mode with opt-in content |
+| Codex model calls had no request ID, so no `LLMCall` or tokens | Native Codex spans produce the LLM calls and usage |
+| Codex per-request tokens had no trace context | Native spans carry it |
+| A bridge hop could not reach the receiving harness | AgentBridge passes `TRACEPARENT` to Codex's native `turn/start`; for Claude, `norm` links the receive span through Claude's own prompt logs |
+| Claude Code tool arguments absent when content capture is off | Still a gap; only the opt-in `full` mode covers it |
+
+Turn it on when native telemetry is unavailable: a harness without OTLP
+configured, an exporter a sandbox blocks, or an older harness version.
+`norm` still builds turns, tool calls and LLM calls from tap spans alone.
+Install it in **one** scope only (user or project). `install` warns and
+`doctor` reports `overlapping_hook_installs` when both are present, because
+both sets of hooks fire and export the same spans twice.
 
 ## Design
 
@@ -107,7 +123,8 @@ FROM otel_traces WHERE ServiceName = 'harness-tap' ORDER BY Timestamp;
   hooked tool against the rollout).
 * **Codex matcher**: hooks are registered without a matcher (all tools). Confirm in `/hooks`.
 * **`TRACEPARENT` inheritance**: only works if the process that launches the harness
-  (e.g. `agentbridge register`) sets it; that needs a change in agntcy/shadi.
+  sets it. AgentBridge v0.7.0 includes the upstream handoff fix; the tap's
+  session anchor still uses the first parent when the session resumes.
 
 ## Next steps
 
@@ -118,7 +135,7 @@ FROM otel_traces WHERE ServiceName = 'harness-tap' ORDER BY Timestamp;
    tool call with the native ID becomes an alias, tap `chat` fills only turns without
    native model calls, and Claude tap turns are used only for sessions with no native
    Claude evidence. The tap anchor's ancestry feeds `coverage.trace_hops`.
-3. Propose the `TRACEPARENT` hand-off in `agentbridge register` upstream.
+3. Verify the `TRACEPARENT` handoff on the hosted relay with both harnesses.
 
 ## Tests
 

@@ -50,9 +50,9 @@ python scripts/generate_kg.py data/otel_traces_export.jsonl \
 
 ### Code structure
 
-`norm` is split into an OTel/`ioa_observe`-specific layer and a format-agnostic core, all under the
-single installable package `src/norm` (a second, empty `src/normalization` directory in the repo is
-unused legacy scaffolding — not part of the built package).
+`norm` has two normalization adapters, `norm.ioa_observe` and `norm.harness`, alongside a
+format-agnostic core under the single installable package `src/norm`. Both adapters use the
+shared `norm.clickhouse` timestamp parser.
 
 **`norm.ioa_observe` (OTel span → KG):**
 
@@ -65,6 +65,12 @@ unused legacy scaffolding — not part of the built package).
 | `build.py` | `build_kg(spans)` — dispatches each span to a handler by `SpanName`, then runs the post-processing heuristics |
 | `handlers/` | One handler per `SpanName` shape |
 | `heuristics/` | Best-effort post-processing passes that need the full span/KG picture |
+
+**`norm.harness` (harness telemetry → KG):**
+
+| Module | Role |
+|---|---|
+| `replay.py` | `normalize_harness()` replays harness traces and logs independently of `norm.ioa_observe` |
 
 **Format-agnostic core:**
 

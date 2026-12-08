@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from functools import partial
 from typing import Literal
 
 from pydantic import BaseModel
@@ -30,9 +31,9 @@ from pydantic import BaseModel
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, SymbolicStateElement
 from symbolic_extractor.relations.constants import CONFLICTS_WITH, DERIVED_FROM, SAME_AS
+from symbolic_extractor.relations.jobs import RelationJob, UsageMeter
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import SymbolicSessionStore
-from symbolic_extractor.usage import LLMUsage
 
 logger = logging.getLogger(__name__)
 
@@ -192,14 +193,20 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
         """The relations found, also recorded in ``store``. ``last_usage`` is the total usage.
         Claims that are not in the store are ignored. Raises ``ValueError`` when a reply has no
         list of relations (the relations of the calls already done are kept)."""
-        self.last_usage = LLMUsage()
+        return self.run_jobs(store, self.jobs(store, elements))
+
+    def jobs(
+        self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
+    ) -> list[RelationJob]:
+        """One job per LLM call (node) that has claims in ``elements``, none for a call with nothing to
+        compare. The earlier claims are the ones recorded as the input of the call when this is called."""
         by_node: dict[str, list[Claim]] = {}
         for element in elements:
             stored = store.get(element.id) if isinstance(element, Claim) else None
             if stored is not None:
                 by_node.setdefault(stored.node_id, []).append(element)
 
-        relations: list[ClaimRelation] = []
+        jobs: list[RelationJob] = []
         for node_id, new_claims in by_node.items():
             new_ids = {c.id for c in new_claims}
             earlier_claims = [
@@ -211,10 +218,22 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
             ]
             if not earlier_claims and len(new_claims) < 2:
                 continue
-            found = self.relate(new_claims, earlier_claims)
-            for relation in found:
-                self._record(store, relation)
-            relations.extend(found)
+            jobs.append(
+                RelationJob(
+                    label=f"claims of {node_id}",
+                    ask=partial(self._relate, new_claims, earlier_claims),
+                    record=self._record_all,
+                    subject_id=node_id,
+                )
+            )
+        return jobs
+
+    @classmethod
+    def _record_all(
+        cls, store: SymbolicSessionStore, relations: list[ClaimRelation]
+    ) -> list[ClaimRelation]:
+        for relation in relations:
+            cls._record(store, relation)
         return relations
 
     def relate(
@@ -224,8 +243,16 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
         request, and one more when the reply is not usable: not JSON at all (the client raises
         ``ValueError``) or JSON without a ``relations`` list (the model sometimes answers with
         something else). The usage of every request that returned is added to ``last_usage``. API
-        errors are not caught. Raises ``ValueError`` when the second reply is unusable too.
-        """
+        errors are not caught. Raises ``ValueError`` when the second reply is unusable too."""
+        return self._counted(partial(self._relate, new_claims, earlier_claims))
+
+    def _relate(
+        self,
+        new_claims: Sequence[Claim],
+        earlier_claims: Sequence[Claim],
+        meter: UsageMeter,
+    ) -> list[ClaimRelation]:
+        """``relate``, with the usage of the requests added to ``meter``."""
         prompt = render_prompt(new_claims, earlier_claims)
         for attempt in (1, 2):
             try:
@@ -233,12 +260,12 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
                     SYSTEM_PROMPT, prompt if attempt == 1 else prompt + RETRY_REMINDER
                 )
             except ValueError as exc:
-                self.last_usage = self.last_usage + usage_of(exc)
+                meter.add(usage_of(exc))
                 if attempt == 2:
                     raise
                 logger.warning("Reply is not valid JSON, asking again: %.200s", exc)
                 continue
-            self.last_usage = self.last_usage + reply.usage
+            meter.add(reply.usage)
             try:
                 return parse_relations(reply.data, new_claims, earlier_claims)
             except ValueError:

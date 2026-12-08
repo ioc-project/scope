@@ -43,6 +43,17 @@ def usage_of(exc: BaseException) -> LLMUsage:
     return getattr(exc, "usage", None) or LLMUsage()
 
 
+def is_fatal_error(exc: BaseException) -> bool:
+    """Whether ``exc`` would hit every other request too: the credentials are refused (401) or have no
+    permission for the model (403). Such an error is not skipped, it ends the extraction: carrying on would
+    only send the rest of the session's requests to be refused the same way."""
+    try:
+        from openai import AuthenticationError, PermissionDeniedError
+    except ImportError:
+        return False
+    return isinstance(exc, (AuthenticationError, PermissionDeniedError))
+
+
 @dataclass
 class TextReply:
     """Plain text returned by the LLM, with the usage of that call."""

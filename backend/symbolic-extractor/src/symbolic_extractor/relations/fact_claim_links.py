@@ -17,6 +17,7 @@ import logging
 import re
 from collections.abc import Sequence
 from enum import StrEnum
+from functools import partial
 from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -25,6 +26,7 @@ from pydantic import BaseModel, Field
 from symbolic_extractor.llm import StructuredOutputReply, TextLLMClient
 from symbolic_extractor.models import Claim, Fact, SymbolicStateElement
 from symbolic_extractor.relations.constants import CONFLICTS_WITH, SUPPORTED_BY
+from symbolic_extractor.relations.jobs import RelationJob, UsageMeter
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import ANNOUNCES, SymbolicSessionStore
 from symbolic_extractor.usage import LLMUsage
@@ -203,20 +205,43 @@ class FactClaimLinker(SemanticRelationExtractor):
         ``last_usage`` is the total usage of the call. Raises ``ValueError`` when a pair gets
         no valid answer.
         """
+        return self.run_jobs(store, self.jobs(store, elements))
+
+    def jobs(
+        self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
+    ) -> list[RelationJob]:
+        """One job per (fact, claim) pair of ``elements``, every fact against every claim. The subject of a
+        job is the claim."""
         facts = [e for e in elements if isinstance(e, Fact)]
         claims = [e for e in elements if isinstance(e, Claim)]
-        self.last_usage = LLMUsage()
-        links: list[FactClaimLink] = []
+        jobs: list[RelationJob] = []
         for fact in facts:
+            fact_text = describe_fact(fact, store)
             for claim in claims:
-                link, usage = self.link(fact, claim, store)
-                self.last_usage = self.last_usage + usage
-                links.append(link)
-                if link.relationship == FactClaimRelationship.SUPPORTS:
-                    store.link(SUPPORTED_BY, claim.id, fact.id)
-                elif link.relationship == FactClaimRelationship.REFUTES:
-                    store.link(CONFLICTS_WITH, claim.id, fact.id)
-        return links
+                jobs.append(
+                    RelationJob(
+                        label=f"fact {fact.id} and claim {claim.id}",
+                        ask=partial(self._ask_pair, fact, claim, fact_text),
+                        record=self._record_link,
+                        subject_id=claim.id,
+                    )
+                )
+        return jobs
+
+    def _ask_pair(
+        self, fact: Fact, claim: Claim, fact_text: str, meter: UsageMeter
+    ) -> FactClaimLink:
+        backed = self._derived(fact_text, claim.claim_text, meter)
+        return FactClaimLink(fact_id=fact.id, claim_id=claim.id, backed=backed)
+
+    @staticmethod
+    def _record_link(store: SymbolicSessionStore, link: FactClaimLink) -> list[FactClaimLink]:
+              
+        if link.relationship == FactClaimRelationship.SUPPORTS:
+            store.link(SUPPORTED_BY, claim.id, fact.id)
+        elif link.relationship == FactClaimRelationship.REFUTES:
+            store.link(CONFLICTS_WITH, claim.id, fact.id)
+        return [link]
 
     def supports_refutes_or_unrelated(
         self, fact_text: str, claim_text: str
@@ -230,15 +255,20 @@ class FactClaimLinker(SemanticRelationExtractor):
     def is_derived(self, fact_text: str, claim_text: str) -> tuple[bool, LLMUsage]:
         """Whether the claim is derived from the fact, retried when the reply is not YES/NO.
         Raises ``ValueError`` when no attempt gives a valid reply."""
-        usage = LLMUsage()
+        meter = UsageMeter()
+        answer = self._derived(fact_text, claim_text, meter)
+        return answer, meter.usage
+
+    def _derived(self, fact_text: str, claim_text: str, meter: UsageMeter) -> bool:
+        """``is_derived``, with the usage of the requests added to ``meter``, also when it raises."""
         prompt = render_prompt(fact_text, claim_text, self._subject)
         problem = ""
         for attempt in range(1, ATTEMPTS + 1):
             reply = self._llm.complete_text(self._system, prompt)
-            usage = usage + reply.usage
+            meter.add(reply.usage)
             answer = parse_yes_no(reply.text)
             if answer is not None:
-                return answer, usage
+                return answer
             problem = f"expected YES or NO, got {reply.text[:100]!r}"
             logger.warning("Attempt %d/%d rejected: %s", attempt, ATTEMPTS, problem)
         raise ValueError(f"No valid answer from the LLM: {problem}")

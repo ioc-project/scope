@@ -17,6 +17,11 @@ logger = logging.getLogger(__name__)
 # even when deepeval is already cached in sys.modules from a previous import.
 os.environ.setdefault("DEEPEVAL_TELEMETRY_OPT_OUT", "YES")
 
+
+class DeepEvalError(RuntimeError):
+    """DeepEval could not score a test case."""
+
+
 # Lazy loading mechanism for MCEDeepEvalAdapter to avoid top-level import of deepeval
 _AdapterClass = None
 
@@ -212,16 +217,24 @@ class DeepEvalProvider:
         )
 
     def evaluate(self, metric_name: str, context: dict[str, Any]) -> dict[str, Any]:
+        """Score ``context`` with the DeepEval metric ``metric_name``.
+
+        Raises ``DeepEvalError`` when no score could be produced (unknown metric, no test case, the judge call
+        failed): a failure is not a score. The callers turn it into a result with ``error`` set, which is reported
+        and never stored, instead of a metric of 0.0 whose reasoning is the error message.
+        """
         import time
 
         start_t = time.time()
         metric = self.get_metric(metric_name)
         if metric is None:
-            return {"score": 0.0, "reasoning": "DeepEval metric unavailable."}
+            raise DeepEvalError(f"DeepEval metric '{metric_name}' is unavailable")
 
         test_case = self.build_test_case(context)
         if test_case is None:
-            return {"score": 0.0, "reasoning": "DeepEval test case unavailable."}
+            raise DeepEvalError(
+                f"DeepEval test case for '{metric_name}' is unavailable"
+            )
 
         prep_t = time.time() - start_t
         # Run measurement (async or sync based on library support)
@@ -244,7 +257,7 @@ class DeepEvalProvider:
                 )
                 return result
         except Exception as e:
-            return {"score": 0.0, "reasoning": f"DeepEval error: {str(e)}"}
+            raise DeepEvalError(f"DeepEval error: {e}") from e
 
     def _measure_sync_wrapper(self, metric, test_case):
         """

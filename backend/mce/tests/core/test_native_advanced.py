@@ -22,7 +22,7 @@ def test_determinism_empty():
     metric = GraphDeterminismScore()
     # Should handle empty sessions gracefully
     res = metric.compute("id", context={"sessions": []})
-    assert res.value == -1  # Or whatever default for empty
+    assert res.skipped and not res.has_result  # nothing to compare: no result, not a score of -1
 
 
 def test_confidence_empty():

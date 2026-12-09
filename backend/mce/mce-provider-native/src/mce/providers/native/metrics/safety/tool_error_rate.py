@@ -32,7 +32,7 @@ class ToolErrorRate(Metric):
                 provider="Native",
                 value=0.0,
                 metric_class=self.ontology_class,
-                reasoning="No tool spans found",
+                skipped="No tool spans found",
             )
 
         total_count = len(tool_spans)

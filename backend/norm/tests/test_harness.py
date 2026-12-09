@@ -16,6 +16,89 @@ def nodes(replay, kind):
     return [n for n in replay.nodes if n["node_type"] == kind]
 
 
+def muse_span(span, name, *, session="muse-session", trace="muse-trace", **attrs):
+    return {
+        "ServiceName": "muse-code",
+        "ScopeName": "muse-otel-hook",
+        "ResourceAttributes": {"service.name": "muse-code", "ioc.session.id": "shared"},
+        "TraceId": trace,
+        "SpanId": span,
+        "SpanName": name,
+        "Timestamp": "2026-01-01 00:00:00.000000000",
+        "Duration": "10000000",
+        "SpanAttributes": {"session.id": session, "turn.id": "turn-1", **attrs},
+    }
+
+
+def test_muse_replays_observed_and_detached_turns_in_a_mixed_capture():
+    turn = muse_span("muse-turn", "turn")
+    turn["StatusCode"] = "Ok"
+    model = muse_span(
+        "muse-chat",
+        "chat muse-test",
+        **{
+            "gen_ai.request.model": "muse-test",
+            "gen_ai.provider.name": "muse",
+            "gen_ai.usage.input_tokens": "7",
+            "gen_ai.usage.output_tokens": "3",
+            "gen_ai.usage.cache_read.input_tokens": "0",
+            "gen_ai.response.finish_reasons": '["tool_calls"]',
+            "gen_ai.input.messages": "Synthetic MUSE input",
+        },
+    )
+    tool = muse_span("muse-tool", "execute_tool read_file", **{"gen_ai.tool.name": "read_file"})
+    tool["StatusCode"] = "Error"
+    # Same turn ID and shared session, but a different native session.
+    detached = muse_span("detached", "chat muse-test", session="other", trace="other")
+    traces = [*fixture("claude_traces"), turn, model, tool, detached]
+    replay = normalize_harness("test", traces=traces)
+    assert replay == normalize_harness("test", traces=reversed(traces))
+    owner = next(n for n in nodes(replay, "AgentCall") if n.get("spanId") == "muse-turn")
+    assert owner["success"] is True
+    owners = [
+        n for n in nodes(replay, "AgentCall") if n["sessionId"] == owner["sessionId"] and n != owner
+    ]
+    (derived,) = owners
+    assert "spanId" not in derived and "success" not in derived
+    assert derived["duration"] > 0
+    graph_edges = {(e["edge_type"], e["from_id"], e["to_id"]) for e in replay.edges}
+    llm = next(n for n in nodes(replay, "LLMCall") if n["spanId"] == "muse-chat")
+    assert (llm["promptTokenCount"], llm["completionTokenCount"], llm["cacheReadTokenCount"]) == (
+        7,
+        3,
+        0,
+    )
+    assert llm["finishReason"] == "tool_calls"
+    detached_llm = next(n for n in nodes(replay, "LLMCall") if n["spanId"] == "detached")
+    failed_tool = next(n for n in nodes(replay, "ToolCall") if n["spanId"] == "muse-tool")
+    assert failed_tool["success"] is False
+    assert ("hasLLMCall", owner["id"], llm["id"]) in graph_edges
+    assert ("hasLLMCall", derived["id"], detached_llm["id"]) in graph_edges
+    assert ("hasToolCall", owner["id"], failed_tool["id"]) in graph_edges
+    assert replay.coverage["counts"]["observed_claude_interaction"] > 0
+    assert "Synthetic MUSE input" not in repr(replay.nodes)
+    approved = normalize_harness("test", traces=traces, include_content=True)
+    assert "Synthetic MUSE input" in {n["content"] for n in nodes(approved, "State")}
+
+
+def test_muse_unattributable_evidence_stays_in_coverage():
+    rows = [
+        muse_span("diag", "diag ping"),
+        muse_span("turn-a", "turn"),
+        muse_span("turn-b", "turn"),
+        muse_span("call", "chat muse-test"),
+        muse_span("no-turn", "execute_tool read_file", **{"turn.id": ""}),
+    ]
+    replay = normalize_harness("test", traces=rows)
+    assert not replay.nodes and not replay.edges
+    assert replay.coverage["counts"] == {
+        "ambiguous_muse_turn_span": 2,
+        "missing_muse_turn_identity": 1,
+        "muse_housekeeping": 1,
+        "unattributed_muse_call": 1,
+    }
+
+
 def test_claude_enrichment_and_async_ancestry():
     traces, logs = fixture("claude_traces"), fixture("claude_logs")
     replay = normalize_harness("test", traces=traces, logs=logs)

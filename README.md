@@ -98,4 +98,4 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for guideli
 
 ## License
 
-Licensed under the Apache License 2.0 — see [LICENSE](LICENSE) for the full text.
+Licensed under the Apache License 2.0 — see [LICENSE](LICENSE) for the full text. See [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) for third-party attribution (the documentation theme overrides are derived from mkdocs-material, MIT).

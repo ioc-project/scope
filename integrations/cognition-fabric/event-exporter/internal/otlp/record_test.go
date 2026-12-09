@@ -73,6 +73,35 @@ func TestNormalizeDefinitionEvents(t *testing.T) {
 	}
 }
 
+func TestNormalizeLLMToolsPresented(t *testing.T) {
+	event, err := NormalizeEvent(LogRecord{
+		ServiceName: "agent-service",
+		EventName:   "llm.tools.presented",
+		LogAttributes: map[string]any{
+			"event.time": "2026-10-27T14:42:27Z", "session.id": "session-1",
+			"snapshot.version": int64(0), "llm.name": "gpt-4o", "operation.name": "responses",
+			"llm.call.id": "aabbccddeeff0011", "capability.source": "llm-presented",
+			"capability.capture.state": "complete",
+			"capability.content":       `{"tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}],"functions":[],"tool_choice":{"type":"function","name":"lookup"},"function_call":"auto","parallel_tool_calls":false}`,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event.Type != "llm.tools.presented" || event.Session.ID != "session-1" || event.Session.Sequence != 0 ||
+		event.Correlation.CallID == nil || *event.Correlation.CallID != "aabbccddeeff0011" {
+		t.Fatalf("unexpected envelope: %+v", event)
+	}
+	got, err := json.Marshal(event.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"capability":{"capture":{"state":"complete"},"content":{"function_call":"auto","functions":[],"parallel_tool_calls":false,"tool_choice":{"name":"lookup","type":"function"},"tools":[{"name":"lookup","parameters":{"type":"object"},"type":"function"}]},"source":"llm-presented"},"model":"gpt-4o","operation":"responses"}`
+	if string(got) != want {
+		t.Fatalf("event data = %s\nwant         %s", got, want)
+	}
+}
+
 func TestNormalizeDefinitionVersions(t *testing.T) {
 	tests := []struct {
 		version any

@@ -36,6 +36,12 @@ const AgentEventTypeTopologyNodeStarted AgentEventType = "topology.node.started"
 type DefinitionData struct {
 	// Capability corresponds to the JSON schema field "capability".
 	Capability DefinitionDataCapability `json:"capability"`
+
+	// Requested model, when reported for llm.tools.presented.
+	Model *string `json:"model,omitempty,omitzero"`
+
+	// Model operation, when reported for llm.tools.presented.
+	Operation *string `json:"operation,omitempty,omitzero"`
 }
 
 type DefinitionDataCapability struct {
@@ -76,6 +82,7 @@ type DefinitionDataCapabilityProvider struct {
 type DefinitionDataCapabilitySource string
 
 const DefinitionDataCapabilitySourceClientDiscovered DefinitionDataCapabilitySource = "client-discovered"
+const DefinitionDataCapabilitySourceLlmPresented DefinitionDataCapabilitySource = "llm-presented"
 const DefinitionDataCapabilitySourceServerPublished DefinitionDataCapabilitySource = "server-published"
 
 type DefinitionEvent struct {
@@ -89,6 +96,7 @@ type DefinitionEvent struct {
 type DefinitionEventType string
 
 const DefinitionEventTypeA2AAgentCard DefinitionEventType = "a2a.agent_card"
+const DefinitionEventTypeLlmToolsPresented DefinitionEventType = "llm.tools.presented"
 const DefinitionEventTypeMcpToolsDiscovered DefinitionEventType = "mcp.tools.discovered"
 const DefinitionEventTypeMcpToolsPublished DefinitionEventType = "mcp.tools.published"
 

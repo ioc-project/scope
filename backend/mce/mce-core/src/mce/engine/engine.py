@@ -435,6 +435,7 @@ class MetricEngine:
         # 6. Emit error MetricResults for metrics that produced no results at all.
         # This ensures callers always receive feedback explaining why a metric is
         # absent (scope mismatch, missing target_types, empty batches, etc.).
+        # A skipped result carries its own reason, so it needs no stub here.
         computed_ids = {r.metric_id for r in computed_results if not r.error}
         available_uris = {
             uri for t, uri in BATCH_TYPE_TO_ONTOLOGY.items() if batches.get(t)
@@ -788,7 +789,7 @@ class MetricEngine:
                         # Populate dependency context
                         # Note: Error results are skipped for dependency propagation
                         # Failed metrics won't populate context for dependent metrics
-                        if res.error:
+                        if not res.has_result:
                             continue
 
                         exec_contexts[i][f"metric:{mid}"] = res

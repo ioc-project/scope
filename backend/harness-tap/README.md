@@ -100,6 +100,8 @@ python3 -m harness_tap uninstall --harness codex claude-code
 Useful options: `--capture-content on` (prompts, responses, tool I/O; off by default),
 `--claude-mode full` (Claude tool spans from hooks; default `anchor` because Claude
 already exports tool spans natively), `--no-async` (if your Codex rejects `async: true`).
+For native harness settings and the separate replay opt-in, see
+[Opt in to conversation content](../workers/norm-worker/README.md#opt-in-to-conversation-content).
 Environment overrides: `HARNESS_TAP_HOME`, `HARNESS_TAP_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`,
 `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_RESOURCE_ATTRIBUTES`, `IOC_AGENT_ID`, `IOC_MAS_ID`,
 `IOC_SESSION_ID`, `HARNESS_TAP_CAPTURE_CONTENT`.
@@ -142,22 +144,6 @@ For a synthetic local probe, add `--provider`, `echo`, `--preset`, `empty`,
 The profile doesn't implement AgentBridge session resume; it correlates each
 delegated turn with the caller that sent it. See [manual replay](../workers/norm-worker/README.md#manual-harness-replay)
 to verify an `end_to_end` hop.
-
-## Not yet verified — check during the trial
-
-* **Codex hook payloads** (`PreModelRequest`/`PostModelRequest` `token_usage`,
-  `SubagentStart`/`SubagentStop`) follow the current Codex hooks reference; confirm your
-  Codex version fires them.
-* **Codex hook `session_id` vs rollout `session_meta.id`**: assumed equal. `doctor` lists
-  sessions by harness; a mismatch shows up as two sessions for one run.
-* **Rollout tool lines** (`function_call` / `custom_tool_call` + `*_output` by `call_id`)
-  were absent from the inspected rollouts; parsing follows public descriptions.
-* **Hook `tool_use_id` == rollout `call_id`** for Codex is assumed (it is what dedupes a
-  hooked tool against the rollout).
-* **Codex matcher**: hooks are registered without a matcher (all tools). Confirm in `/hooks`.
-* **`TRACEPARENT` inheritance**: only works if the process that launches the harness
-  sets it. AgentBridge v0.7.0 includes the upstream handoff fix; the tap's
-  session anchor still uses the first parent when the session resumes.
 
 ## Next steps
 

@@ -93,6 +93,28 @@ CLAUDE_LOG_EVENTS = {
 
 Row = dict[str, Any]
 Key = tuple[str, ...]
+Payload = tuple[str, Any]
+Sides = tuple[Payload, Payload]
+
+
+def _message_sides(attrs: Row) -> Sides:
+    return (
+        ("gen_ai.input.messages", attrs.get("gen_ai.input.messages")),
+        ("gen_ai.output.messages", attrs.get("gen_ai.output.messages")),
+    )
+
+
+def _has_payload(payload: Payload) -> bool:
+    key, value = payload
+    if isinstance(value, str):
+        return value.strip().lower() not in {
+            "",
+            "<redacted>",
+            "[redacted]",
+            "redacted",
+            "(redacted)",
+        }
+    return key.startswith("gen_ai.") and isinstance(value, list) and bool(value)
 
 
 def _id(kind: str, *parts: str) -> str:
@@ -235,11 +257,18 @@ class Call:
     provider: str = ""
     enrichment: Signal | None = None
     details: dict[str, Any] = field(default_factory=dict)
-    sides: tuple[tuple[str, Any], tuple[str, Any]] = (("", None), ("", None))
+    sides: Sides = (("", None), ("", None))
     llm: bool = False
     # Other spans that record the same call (tap evidence for a native call).
     aliases: list[Signal] = field(default_factory=list)
     derived: bool = False
+
+    def fill_sides(self, fallback: Sides) -> None:
+        initial, final = self.sides
+        self.sides = (
+            initial if _has_payload(initial) else fallback[0],
+            final if _has_payload(final) else fallback[1],
+        )
 
 
 @dataclass
@@ -438,7 +467,7 @@ class _Replay:
                 log = candidates[0]
                 self.counts[f"joined_{label}"] += 1
                 sides = list(owners[span].sides)
-                if not sides[side][1]:
+                if not _has_payload(sides[side]):
                     sides[side] = (keys[0], _text(*(log.attrs.get(k) for k in keys)))
                 owners[span].sides = (sides[0], sides[1])
                 prompt_id = _text(log.attrs.get("prompt.id"))
@@ -510,10 +539,7 @@ class _Replay:
                         )
                     ),
                     provider=_label(a.get("gen_ai.provider.name")),
-                    sides=(
-                        ("gen_ai.input.messages", a.get("gen_ai.input.messages")),
-                        ("gen_ai.output.messages", a.get("gen_ai.output.messages")),
-                    ),
+                    sides=_message_sides(a),
                 )
                 for prop, keys in {
                     "promptTokenCount": ("gen_ai.usage.input_tokens", "input_tokens"),
@@ -695,7 +721,12 @@ class _Replay:
             if anchor is None:
                 self.counts["ambiguous_codex_turn_span"] += 1
                 continue
-            owners[key] = Call(anchor, self.identity("codex-agent-call", *key), agent=anchor.agent)
+            owners[key] = Call(
+                anchor,
+                self.identity("codex-agent-call", *key),
+                agent=anchor.agent,
+                sides=_message_sides(anchor.attrs),
+            )
             used.add(anchor)
         # Tap model spans carry the response ID; native sampling spans do not.
         # Prefer native spans; tap fills turns that have none (see tap()).
@@ -716,6 +747,7 @@ class _Replay:
                     owner=owner.id,
                     label=_label(span.attrs.get("model")),
                     llm=True,
+                    sides=_message_sides(span.attrs),
                 )
                 usage = [
                     d
@@ -994,9 +1026,8 @@ class _Replay:
             if (target := merged.get(key)) is None:
                 merged[key] = owner
                 continue
-            # Keep the span's timing; take turn I/O from the logs.
-            (mine_in, mine_out), (log_in, log_out) = target.sides, owner.sides
-            target.sides = (mine_in if mine_in[1] else log_in, mine_out if mine_out[1] else log_out)
+            # Keep native span I/O when present; otherwise use the joined logs.
+            target.fill_sides(owner.sides)
             target.agent = target.agent or owner.agent
         known = {c.id for c in span_calls}
         self.counts["deduplicated_codex_log_call"] += sum(c.id in known for c in calls)
@@ -1050,6 +1081,7 @@ class _Replay:
                 derived=not anchors,
             )
             if anchors:
+                owner.sides = _message_sides(anchor.attrs)
                 self.counts["observed_muse_turn_span"] += 1
             else:
                 # The shared turn ID identifies the turn; its calls only bound observed activity.
@@ -1077,10 +1109,7 @@ class _Replay:
                         ),
                         provider=_label(attrs.get("gen_ai.provider.name")),
                         llm=True,
-                        sides=(
-                            ("gen_ai.input.messages", attrs.get("gen_ai.input.messages")),
-                            ("gen_ai.output.messages", attrs.get("gen_ai.output.messages")),
-                        ),
+                        sides=_message_sides(attrs),
                     )
                     self._usage(call, attrs)
                     finish = attrs.get("gen_ai.response.finish_reasons")
@@ -1149,11 +1178,13 @@ class _Replay:
             return "subagent" if name == "invoke_agent" and kind == "subagent" else name
 
         def register(span: Signal, call_id: str, agent: str = "") -> str:
+            sides = _message_sides(span.attrs)
             if (existing := by_id.get(call_id)) is not None:
                 existing.aliases.append(span)
+                existing.fill_sides(sides)
                 self.counts["tap_matched_native"] += 1
             else:
-                by_id[call_id] = Call(span, call_id, agent=agent or span.agent)
+                by_id[call_id] = Call(span, call_id, agent=agent or span.agent, sides=sides)
                 new_owners.append(by_id[call_id])
                 self.counts["observed_tap_agent_call"] += 1
             return call_id
@@ -1219,10 +1250,7 @@ class _Replay:
                     label=_label(a.get("gen_ai.request.model")),
                     provider=_label(a.get("gen_ai.provider.name")),
                     llm=True,
-                    sides=(
-                        ("gen_ai.input.messages", a.get("gen_ai.input.messages")),
-                        ("gen_ai.output.messages", a.get("gen_ai.output.messages")),
-                    ),
+                    sides=_message_sides(a),
                 )
                 self._usage(call, a)
             else:
@@ -1331,20 +1359,17 @@ class _Replay:
 
     def states(self, call: Call, session: str) -> None:
         initial, final = (self.identity("state", call.id, side) for side in ("initial", "final"))
-        for state, (key, value) in zip((initial, final), call.sides):
+        for state, payload in zip((initial, final), call.sides):
             content = ""
             if not self.content:
                 self.counts["payload_excluded"] += 1
-            elif isinstance(value, str) and value.strip().lower() not in {
-                "",
-                "<redacted>",
-                "[redacted]",
-                "redacted",
-                "(redacted)",
-            }:
-                content = value
-            elif key.startswith("gen_ai.") and isinstance(value, list) and value:
-                content = json.dumps(value, ensure_ascii=False, sort_keys=True)
+            elif _has_payload(payload):
+                _, value = payload
+                content = (
+                    value
+                    if isinstance(value, str)
+                    else json.dumps(value, ensure_ascii=False, sort_keys=True)
+                )
             if self.content:
                 self.counts["payload_observed" if content else "payload_missing_or_redacted"] += 1
             self.node(

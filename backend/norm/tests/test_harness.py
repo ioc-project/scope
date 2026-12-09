@@ -3,6 +3,8 @@
 from copy import deepcopy
 from pathlib import Path
 
+import pytest
+
 from norm import load_otel_export, normalize_harness
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -14,6 +16,16 @@ def fixture(name):
 
 def nodes(replay, kind):
     return [n for n in replay.nodes if n["node_type"] == kind]
+
+
+def call_io(replay, call):
+    states = {state["id"]: state["content"] for state in nodes(replay, "State")}
+    return {
+        edge["edge_type"]: states[edge["to_id"]]
+        for edge in replay.edges
+        if edge["from_id"] == call["id"]
+        and edge["edge_type"] in {"hasInitialState", "hasFinalState"}
+    }
 
 
 def muse_span(span, name, *, session="muse-session", trace="muse-trace", **attrs):
@@ -44,6 +56,7 @@ def test_muse_replays_observed_and_detached_turns_in_a_mixed_capture():
             "gen_ai.usage.cache_read.input_tokens": "0",
             "gen_ai.response.finish_reasons": '["tool_calls"]',
             "gen_ai.input.messages": "Synthetic MUSE input",
+            "gen_ai.output.messages": "Synthetic MUSE output",
         },
     )
     tool = muse_span("muse-tool", "execute_tool read_file", **{"gen_ai.tool.name": "read_file"})
@@ -78,7 +91,11 @@ def test_muse_replays_observed_and_detached_turns_in_a_mixed_capture():
     assert replay.coverage["counts"]["observed_claude_interaction"] > 0
     assert "Synthetic MUSE input" not in repr(replay.nodes)
     approved = normalize_harness("test", traces=traces, include_content=True)
-    assert "Synthetic MUSE input" in {n["content"] for n in nodes(approved, "State")}
+    assert call_io(approved, llm) == {
+        "hasInitialState": "Synthetic MUSE input",
+        "hasFinalState": "Synthetic MUSE output",
+    }
+    assert set(call_io(approved, owner).values()) == {"(no content recorded)"}
 
 
 def test_muse_unattributable_evidence_stays_in_coverage():
@@ -147,6 +164,8 @@ def test_codex_usage_and_payload_boundary():
 
 def test_claude_bare_log_names_and_housekeeping_response():
     traces, logs = fixture("claude_traces"), fixture("claude_logs")
+    traces[0]["SpanAttributes"]["user_prompt"] = "<redacted>"
+    logs[0]["LogAttributes"]["prompt"] = "Synthetic turn input"
     for row in logs:
         attrs = row["LogAttributes"]
         attrs["event.name"] = attrs["event.name"].removeprefix("claude_code.")
@@ -176,12 +195,10 @@ def test_claude_bare_log_names_and_housekeeping_response():
     assert replay.coverage["counts"]["joined_claude_tool_result"] == 1
     states = {s["id"]: s["content"] for s in nodes(replay, "State")}
     turn = next(node for node in nodes(replay, "AgentCall") if node.get("spanId") == "claude-turn")
-    (final,) = (
-        e["to_id"]
-        for e in replay.edges
-        if e["from_id"] == turn["id"] and e["edge_type"] == "hasFinalState"
-    )
-    assert states[final] == "Synthetic turn output"
+    assert call_io(replay, turn) == {
+        "hasInitialState": "Synthetic turn input",
+        "hasFinalState": "Synthetic turn output",
+    }
     assert "Synthetic background summary" not in states.values()
 
 
@@ -376,6 +393,54 @@ def tap_codex_spans():
     ]
 
 
+@pytest.mark.parametrize("source", ["codex", "codex-tap", "claude-tap", "muse"])
+def test_replay_preserves_opt_in_turn_messages(source):
+    messages = {
+        "gen_ai.input.messages": "Synthetic turn input",
+        "gen_ai.output.messages": "Synthetic turn output",
+    }
+    expected_input = messages["gen_ai.input.messages"]
+    if source == "codex":
+        traces = codex_spans()
+        traces[2]["SpanAttributes"].update(messages)
+    elif source == "codex-tap":
+        tap_turn = tap_codex_spans()[1]
+        tap_turn["SpanAttributes"].update(messages)
+        traces = codex_spans()
+        expected_input = "Synthetic turn input from native span"
+        traces[2]["SpanAttributes"].update(
+            {"gen_ai.input.messages": expected_input, "gen_ai.output.messages": "<redacted>"}
+        )
+        traces.append(tap_turn)
+    elif source == "claude-tap":
+        traces = [
+            _span(
+                "invoke_agent claude-code",
+                "tap-turn",
+                service="harness-tap",
+                **{
+                    "ioc.agent.harness": "claude-code",
+                    "session.id": "native-claude",
+                    "ioc.turn.id": "turn-1",
+                    "gen_ai.operation.name": "invoke_agent",
+                    **messages,
+                },
+            )
+        ]
+    else:
+        traces = [muse_span("muse-turn", "turn", **messages)]
+
+    default = normalize_harness("test", traces=traces)
+    assert "Synthetic turn" not in repr(default.nodes)
+    replay = normalize_harness("test", traces=traces, include_content=True)
+    assert replay.edges == default.edges
+    (turn,) = nodes(replay, "AgentCall")
+    assert call_io(replay, turn) == {
+        "hasInitialState": expected_input,
+        "hasFinalState": "Synthetic turn output",
+    }
+
+
 def test_codex_exec_native_spans_build_turn_model_and_tool_calls():
     replay = normalize_harness("test", traces=codex_spans(), logs=[codex_tool_log()])
     (turn,) = nodes(replay, "AgentCall")
@@ -394,16 +459,39 @@ def test_codex_exec_native_spans_build_turn_model_and_tool_calls():
     assert counts["codex_housekeeping"] == 1 and counts["joined_codex_tool_result"] == 1
 
 
-def test_codex_prompt_log_without_turn_id_joins_the_span_turn_on_its_trace():
+def test_codex_native_prompt_and_response_logs_join_the_span_turn():
     prompt = {
         "Timestamp": "2026-01-01 02:00:00.000000000",
         "TraceId": "trace-codex",
         "ServiceName": "codex_exec",
         "ResourceAttributes": {},
-        "LogAttributes": {"event.name": "codex.user_prompt", "conversation.id": "native-codex"},
+        "LogAttributes": {
+            "event.name": "codex.user_prompt",
+            "conversation.id": "native-codex",
+            "prompt": "Synthetic turn input",
+        },
     }
-    replay = normalize_harness("test", traces=codex_spans(), logs=[prompt])
-    assert len(nodes(replay, "AgentCall")) == 1
+    response = {
+        **prompt,
+        "Timestamp": "2026-01-01 02:00:02.000000000",
+        "LogAttributes": {
+            "event.name": "codex.agent_response",
+            "conversation.id": "native-codex",
+            "turn.id": "turn-a",
+            "response": "Synthetic turn output",
+            "response_truncated": "false",
+        },
+    }
+    replay = normalize_harness(
+        "test", traces=codex_spans(), logs=[prompt, response], include_content=True
+    )
+    (turn,) = nodes(replay, "AgentCall")
+    (model,) = nodes(replay, "LLMCall")
+    assert call_io(replay, turn) == {
+        "hasInitialState": "Synthetic turn input",
+        "hasFinalState": "Synthetic turn output",
+    }
+    assert set(call_io(replay, model).values()) == {"(no content recorded)"}
     counts = replay.coverage["counts"]
     assert counts["derived_codex_turn_trace"] == 1 and "missing_codex_turn" not in counts
 

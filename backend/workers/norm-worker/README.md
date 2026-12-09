@@ -116,6 +116,46 @@ are not replay inputs and are not attributed to calls.
 | MUSE (`muse-code`) traces | `turn`, `chat <model>`, and `execute_tool <tool>` spans join by native `session.id` and `turn.id`. A turn with call spans but no `turn` span uses the observed call time window. Model/provider, input/output/cache-read token usage, finish reason, tool name, and span status are mapped when present. | No inferred turn outcome for a derived turn. Session markers and diagnostic pings are not calls. MUSE logs are not mapped. |
 | Bridge spans | Exact trace ancestry can establish a bridge-only or end-to-end hop in coverage. Resource `ioc.session.id` is the explicit shared session key. See the [three-harness runbook](../../harness-tap/three-harness-handoff.md) for verified paths and local reproduction. | `a2a.context_id`, `a2a.task_id`, and timestamps are not delegation join keys. |
 
+#### Opt in to conversation content
+
+Content is off by default at both the harness and replay. Use an approved
+collector and a scratch session with synthetic messages. These settings go on
+the harness process (including the AgentBridge-launched process), not the
+SCOPE gateway or Helm chart:
+
+* **Claude Code:** With [enhanced telemetry](https://code.claude.com/docs/en/monitoring-usage)
+  enabled and OTLP pointed at the collector, set `OTEL_LOGS_EXPORTER=otlp`,
+  `OTEL_LOG_USER_PROMPTS=1`, and `OTEL_LOG_ASSISTANT_RESPONSES=1` before launching
+  Claude. Export `claude_code.user_prompt` and `claude_code.assistant_response`
+  logs alongside the related traces. The prompt flag can also export system
+  prompts in detailed tracing; do not enable it in a sensitive workspace.
+* **Codex:** In the effective `CODEX_HOME/config.toml`, set
+  `[otel]` → `log_user_prompt = true` and `log_agent_responses = true`.
+  Set `exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }`
+  (adjust the address) alongside your existing trace exporter. The two native
+  [log options](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/otel/README.md#agent-response-logs)
+  work in Codex CLI 0.172.0; the response event carries final answers, not
+  commentary or streaming deltas. Export `codex.user_prompt` and
+  `codex.agent_response` alongside the traces. If your version lacks native
+  response logging, [harness-tap](../../harness-tap/README.md#trial) can capture
+  turn I/O with `--capture-content on`; replay fills missing Codex turn content
+  only when the tap turn matches the native turn.
+* **MUSE:** If your external `muse_otel_hook.py` supports content capture,
+  add `"capture_content": true` to its existing configuration (typically
+  `~/.local/share/muse-otel/config.json`, or `~/.config/muse-otel/config.json`
+  when there is no colocated config). The hook emits `gen_ai.input.messages`
+  and `gen_ai.output.messages` on the `turn` span from `UserPromptSubmit` and
+  `Stop`, not from model history or tool payloads. It temporarily stores the
+  prompt in a private turn marker until the turn ends. SCOPE does not ship
+  this hook; older hooks that emit only metadata cannot capture messages.
+  Retain the two attributes when exporting approved content-bearing traces.
+
+Then preview a fresh export with `norm-worker-replay ... --include-content`
+and verify the expected synthetic text on the turn's `hasInitialState` and
+`hasFinalState` nodes. Add `--write` only if approved to store the preview in
+Neo4j. An older capture with missing or redacted messages cannot be recovered
+by enabling replay content.
+
 #### Capturing MUSE telemetry
 
 Start a fresh session in a scratch directory with the MUSE OTLP export enabled.
@@ -167,11 +207,8 @@ exporter to emit `gen_ai.input.messages`, `gen_ai.output.messages`,
 not present in the metadata-only query or recovered from absent telemetry.
 
 The test fixtures are synthetic ClickHouse rows based on the R01/R02 inventory,
-not the original capture. The next useful evidence is an active Codex CLI turn
-with matching traces and logs (including model-request IDs), a sanitized Claude
-Code run with content enabled, and a real caller/bridge/callee capture retaining
-trace ancestry and resource attributes. Muse, live ingestion, and automatic
-backfill are outside this replay path.
+not the original capture. Live harness ingestion and automatic backfill are
+outside this replay path.
 
 ### Worker mode (RabbitMQ)
 

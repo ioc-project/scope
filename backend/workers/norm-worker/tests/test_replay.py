@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from unittest.mock import Mock
 
+import pytest
 from click.testing import CliRunner
 
 from norm_worker import replay
@@ -11,14 +12,20 @@ from norm_worker import replay
 LOGS = Path(__file__).resolve().parents[3] / "norm/tests/fixtures/harness_codex_logs.jsonl"
 
 
-def test_replay_previews_without_write(monkeypatch):
+@pytest.mark.parametrize("include_content", [False, True])
+def test_replay_previews_without_write(monkeypatch, include_content):
     persist = Mock()
     monkeypatch.setattr(replay, "_persist", persist)
-    result = CliRunner().invoke(replay.main, ["--capture-id", "test", "--logs", str(LOGS)])
+    args = ["--capture-id", "test", "--logs", str(LOGS)]
+    if include_content:
+        args.append("--include-content")
+    result = CliRunner().invoke(replay.main, args)
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
     assert not data["written"] and data["nodes"] and data["edges"]
-    assert "Synthetic tool output" not in result.output
+    content = {node["content"] for node in data["nodes"] if node["node_type"] == "State"}
+    assert ("Synthetic turn input" in content) is include_content
+    assert ("Synthetic turn output" in content) is include_content
     persist.assert_not_called()
 
 

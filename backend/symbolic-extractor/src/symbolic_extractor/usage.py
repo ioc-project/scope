@@ -19,6 +19,10 @@ class LLMUsage(BaseModel):
     the one the endpoint reported but computed from the configured prices, and
     ``unpriced_calls`` those with no cost at all: when either is not 0 the total is not the
     endpoint's figure (an estimate, or a lower bound).
+
+    ``seconds`` is the time the requests waited for their reply, added up (requests that ran at the same time
+    are all counted, so it is not the wall time), and ``slowest_seconds`` the longest one. Both are 0 when the
+    client does not time its requests, and a request that ended with a transport error is not counted.
     """
 
     calls: int = 0
@@ -27,6 +31,8 @@ class LLMUsage(BaseModel):
     cost_usd: float | None = None
     estimated_cost_calls: int = 0
     unpriced_calls: int = 0
+    seconds: float = 0.0
+    slowest_seconds: float = 0.0
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -42,6 +48,8 @@ class LLMUsage(BaseModel):
             cost_usd=sum(costs) if costs else None,
             estimated_cost_calls=self.estimated_cost_calls + other.estimated_cost_calls,
             unpriced_calls=self.unpriced_calls + other.unpriced_calls,
+            seconds=self.seconds + other.seconds,
+            slowest_seconds=max(self.slowest_seconds, other.slowest_seconds),
         )
 
 

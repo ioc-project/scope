@@ -8,6 +8,8 @@ Shared by the CLI (``__main__``) and the queue worker, so both extract the same 
 
 from __future__ import annotations
 
+import os
+
 from symbolic_extractor.comparison import (
     DEFAULT_SAME_CLAIM_THRESHOLD,
     DEFAULT_SIMILARITY_THRESHOLD,
@@ -40,6 +42,24 @@ from symbolic_extractor.relations import (
     TaskRelationExtractor,
 )
 
+#: Environment variable with the maximum number of claims of one fact judged in one request (default 1: one
+#: request per fact and claim). Read by ``build_pipeline`` when ``fact_claims_per_request`` is not given.
+FACT_CLAIMS_PER_REQUEST_ENV = "SYMBOLIC_FACT_CLAIMS_PER_REQUEST"
+
+
+def fact_claims_per_request_from_env() -> int:
+    """``SYMBOLIC_FACT_CLAIMS_PER_REQUEST`` (1 when it is not set)."""
+    raw = os.getenv(FACT_CLAIMS_PER_REQUEST_ENV, "").strip()
+    if not raw:
+        return 1
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise ValueError(f"{FACT_CLAIMS_PER_REQUEST_ENV} must be a whole number >= 1, got {raw!r}")
+    return value
+
 
 def build_pipeline(
     llm: OpenAIChatClient,
@@ -49,10 +69,16 @@ def build_pipeline(
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
     match_input_facts: bool = True,
     executor: LLMExecutor | None = None,
+    fact_claims_per_request: int | None = None,
 ) -> SymbolicExtractor:
     """A ``SymbolicExtractor`` with every extractor and relation extractor. Without an ``embedder``,
     ``same_claims`` is not computed. ``executor`` (see ``concurrency``) lets the independent LLM requests
-    run at the same time; without one they are sent one after the other."""
+    run at the same time; without one they are sent one after the other. ``fact_claims_per_request`` is how
+    many claims of one fact the ``FactClaimLinker`` judges in one request (1: one request per pair; more:
+    the fact is sent once for the group, cheaper, but a harder question for a small model); not given, it is
+    read from ``SYMBOLIC_FACT_CLAIMS_PER_REQUEST`` (1 when that is not set)."""
+    if fact_claims_per_request is None:
+        fact_claims_per_request = fact_claims_per_request_from_env()
     extractors = [
         ElementExtractor(llm, ClaimExtractionPrompt()),
         ToolResultFactExtractor(),
@@ -94,7 +120,7 @@ def build_pipeline(
         # fulfils (claim -> goal). TaskClaimRelationExtractor judges, for each task, which of the
         # claims produced by it (produced_by, deterministic) fulfil it: fulfils (claim -> task).
         relation_extractors=[
-            FactClaimLinker(llm),
+            FactClaimLinker(llm, max_claims_per_request=fact_claims_per_request),
             ClaimRelationExtractor(llm),
             TaskRelationExtractor(llm),
             GoalClaimRelationExtractor(llm),

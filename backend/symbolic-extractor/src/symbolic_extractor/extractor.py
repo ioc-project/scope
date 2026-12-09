@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
@@ -18,7 +19,7 @@ from symbolic_extractor.comparison import (
     EmbeddingComparator,
     annotate_same_claims,
 )
-from symbolic_extractor.concurrency import LLMExecutor
+from symbolic_extractor.concurrency import LLMExecutor, Outcome
 from symbolic_extractor.embeddings import (
     EmbeddingPlan,
     EmbeddingSet,
@@ -311,6 +312,7 @@ class SymbolicExtractor:
             nodes=[annotated],
             llm_usage=total,
             llm_usage_by_element=by_element,
+            llm_usage_by_stage=self._extraction_stages(by_element),
             symbolic_state=trace,
         )
 
@@ -401,10 +403,15 @@ class SymbolicExtractor:
         self.capability_evaluations, self._capability_judged = [], set()
         self.argument_evaluations = []
         self._failures = []
+        started = time.perf_counter()
         # Note sorting by time simply mimics what we would have in a live processing
-        annotated = [
-            self._extract_node(node, store, trajectory) for node in data.nodes()
-        ]  # sorted by startTime
+        nodes = data.nodes()  # sorted by startTime
+        # The requests that depend on their node alone (the claims of every LLM call, the goal) are all sent
+        # now, in one wave: they are the longest ones, and nothing makes them wait for the nodes before them.
+        prefetched = self._prefetch_independent(nodes)
+        prefetch_done = time.perf_counter()
+        annotated = [self._extract_node(node, store, trajectory, prefetched) for node in nodes]
+        extraction_done = time.perf_counter()
         total, by_element = self._sum_usage(annotated)
         # Defines which claims were present in the input of each LLM call, and records them in the store.
         trace = self._track_input_claims(
@@ -428,6 +435,7 @@ class SymbolicExtractor:
             nodes=annotated,
             llm_usage=total,
             llm_usage_by_element=by_element,
+            llm_usage_by_stage=self._extraction_stages(by_element),
             symbolic_state=trace,
         )
         # Link claims that are likely to be the same as input claims, if we have an embedder and a trajectory.
@@ -451,19 +459,42 @@ class SymbolicExtractor:
         self._link_source_claims(store, trajectory)
         # The claims of a delegated agent call that travel back to its caller, as input of the caller's next call.
         self._link_replies(store, trajectory)
+        linked = time.perf_counter()
         # Semantic relations (supported_by, ...) on the claims and facts of every node.
         self._extract_relations(result, store)
         # Which capabilities of its agent support each task and each system task.
         self._evaluate_capabilities(result, store)
+        relations_done = time.perf_counter()
         # The goal and the claims of the final answer.
         self._link_answers(store, trajectory)
         # Whether those claims satisfy the goal.
         self._evaluate_goals(result, store)
         self._report_failures(result)
+        logger.info(
+            "Time of session %s: %.1f s extraction (%.1f s of it the requests sent ahead of the nodes), "
+            "%.1f s relations, %.1f s goal, %.1f s the rest",
+            data.session_id,
+            extraction_done - started,
+            prefetch_done - started,
+            relations_done - linked,
+            time.perf_counter() - relations_done,
+            linked - extraction_done,
+        )
         # Every relation is in the store now: the nodes get their annotations from it, once.
         self.annotate(result.nodes)
         result.edges = store.edges()
         result.evaluations = self._evaluations()
+        logger.info(
+            "LLM usage of session %s by stage: %s",
+            data.session_id,
+            {
+                stage: (
+                    f"{u.calls} calls, {u.total_tokens} tokens, {u.seconds:.1f} s of requests"
+                    f" (mean {u.seconds / u.calls:.1f} s, slowest {u.slowest_seconds:.1f} s)"
+                )
+                for stage, u in result.llm_usage_by_stage.items()
+            },
+        )
         return result
 
     def _evaluations(
@@ -564,11 +595,33 @@ class SymbolicExtractor:
         self.annotate_fulfils(nodes)
         self.annotate_goal_status(nodes)
 
+    def _prefetch_independent(
+        self, nodes: Sequence[KGNode]
+    ) -> dict[tuple[int, int], Outcome[tuple[list, LLMUsage]]]:
+        """Send, in one wave, the requests of the extractors that are ``independent`` (their elements depend on
+        the node alone: see ``Extractor``) for every node of the session, and return what each one gave, by
+        node and extractor, for ``_extract_node`` to record when it gets to that node. Nothing is recorded
+        here, so the result is the same as with the nodes done one by one; only the waiting is shared. An
+        error that every request would hit (``is_fatal_error``) is raised."""
+        keys: list[tuple[int, int]] = []
+        jobs: list[Callable[[], tuple[list, LLMUsage]]] = []
+        for node in nodes:
+            for extractor in self._extractors:
+                if getattr(extractor, "independent", False) and extractor.applies_to(node):
+                    keys.append((id(node), id(extractor)))
+                    jobs.append(partial(extractor.extract_with_usage, node))  # type: ignore[attr-defined]
+        outcomes = self._executor.run_all(jobs)
+        for outcome in outcomes:
+            if not outcome.ok and is_fatal_error(outcome.error):
+                raise outcome.error
+        return dict(zip(keys, outcomes))
+
     def _extract_node(
         self,
         node: KGNode,
         store: SymbolicSessionStore,
         trajectory: SessionTrajectory | None = None,
+        prefetched: Mapping[tuple[int, int], Outcome[tuple[list, LLMUsage]]] | None = None,
     ) -> AnnotatedNode:
         """Run the extractors that apply to ``node``, record their elements in ``store`` and
         return the node with its ``symbolic_state_elements`` and ``llm_usage``. An extractor that
@@ -580,7 +633,11 @@ class SymbolicExtractor:
         store (what earlier nodes and the first wave put there), never what another one of the same node
         extracts. Their elements are recorded in the order of ``self._extractors``, so the result is the
         same with any executor. One that fails is skipped (see ``_record_failure``): the node has no
-        element of its kind, the usage of its failed request is still counted, and the others are kept."""
+        element of its kind, the usage of its failed request is still counted, and the others are kept.
+
+        ``prefetched`` holds the outcomes of the requests of the independent extractors that ``process`` already
+        sent for the whole session (``_prefetch_independent``): they are used instead of sending the request
+        again, and recorded in the same place of the order."""
         applicable = [e for e in self._extractors if e.applies_to(node)]
         extracted: list[Sequence[SymbolicStateElement]] = [[] for _ in applicable]
         failed_usage: dict[int, LLMUsage] = {}
@@ -598,11 +655,26 @@ class SymbolicExtractor:
                     store.add(extractor.element_key, element, node.node_id)
             else:
                 second_wave.append(i)
-        outcomes = self._executor.run_all([partial(run, applicable[i]) for i in second_wave])
-        for outcome in outcomes:
+        ahead = {
+            i: prefetched[(id(node), id(applicable[i]))]
+            for i in second_wave
+            if prefetched and (id(node), id(applicable[i])) in prefetched
+        }
+        asked = [i for i in second_wave if i not in ahead]
+        outcomes_by_index = dict(
+            zip(asked, self._executor.run_all([partial(run, applicable[i]) for i in asked]))
+        )
+        for outcome in outcomes_by_index.values():
             if not outcome.ok and is_fatal_error(outcome.error):
                 raise outcome.error  # before anything of the wave is recorded
-        for i, outcome in zip(second_wave, outcomes):
+        ahead_usage: dict[int, LLMUsage] = {}
+        for i, outcome in ahead.items():
+            if outcome.ok:
+                ahead_usage[i] = outcome.value[1]
+                outcome = Outcome(value=outcome.value[0])
+            outcomes_by_index[i] = outcome
+        for i in second_wave:
+            outcome = outcomes_by_index[i]
             if not outcome.ok:
                 error = outcome.error
                 failed_usage[i] = usage_of(error)
@@ -619,7 +691,10 @@ class SymbolicExtractor:
         for i, (extractor, found) in enumerate(zip(applicable, extracted)):
             key = extractor.element_key
             elements[key] = [element.model_dump(mode="json") for element in found]
-            usage = failed_usage[i] if i in failed_usage else extractor.last_usage
+            if i in failed_usage:
+                usage = failed_usage[i]
+            else:
+                usage = ahead_usage[i] if i in ahead_usage else extractor.last_usage
             if usage.calls:
                 node_usage[key] = usage
         return AnnotatedNode(
@@ -638,6 +713,12 @@ class SymbolicExtractor:
                 by_element[key] = by_element.get(key, LLMUsage()) + usage
                 total = total + usage
         return total, by_element
+
+    @staticmethod
+    def _extraction_stages(by_element: Mapping[str, LLMUsage]) -> dict[str, LLMUsage]:
+        """``llm_usage_by_stage`` of the element extractors: the usage of each element kind, named like the stage
+        of an ``ExtractionFailure``."""
+        return {f"extract:{key}": usage for key, usage in by_element.items()}
 
     @staticmethod
     def _llm_inputs(llm_spans: Sequence[dict]) -> dict[str, str]:
@@ -840,15 +921,20 @@ class SymbolicExtractor:
                     pending.append(stored.element)
             if not pending:
                 continue
+            stage = type(extractor).__name__
             try:
                 evaluations = extractor.extract(store, pending)
             except Exception as exc:
                 if is_fatal_error(exc):
                     raise
-                self._record_failure(type(extractor).__name__, None, None, exc)
-                usage = usage + extractor.last_usage
-                continue
+                self._record_failure(stage, None, None, exc)
+                evaluations = None
             usage = usage + extractor.last_usage
+            if extractor.last_usage.calls:
+                by_stage = result.llm_usage_by_stage
+                by_stage[stage] = by_stage.get(stage, LLMUsage()) + extractor.last_usage
+            if evaluations is None:
+                continue
             self.goal_evaluations.extend(evaluations)
             for evaluation in evaluations:
                 logger.info(
@@ -919,7 +1005,7 @@ class SymbolicExtractor:
         no link, like the others. The requests of all the tasks are sent together (see ``_run_steps``).
         """
         steps = self._plan_capabilities(store)
-        usage = self._run_steps(steps, store)
+        usage = self._run_steps(steps, store, result.llm_usage_by_stage)
         self._add_relation_usage(result, usage)
         self.annotate_task_capabilities(result.nodes)
 
@@ -1473,7 +1559,9 @@ class SymbolicExtractor:
         has_trajectory = result.symbolic_state is not None
         usage = LLMUsage()
         for node in result.nodes:
-            usage = usage + self._extract_node_relations(node, store, has_trajectory)
+            usage = usage + self._extract_node_relations(
+                node, store, has_trajectory, result.llm_usage_by_stage
+            )
         self._add_relation_usage(result, usage)
 
     def _relate_live(
@@ -1490,7 +1578,7 @@ class SymbolicExtractor:
             for node in result.nodes:
                 steps += self._plan_node_relations(node, store, has_trajectory)
         steps += self._plan_capabilities(store)
-        self._add_relation_usage(result, self._run_steps(steps, store))
+        self._add_relation_usage(result, self._run_steps(steps, store, result.llm_usage_by_stage))
         self.annotate_task_capabilities(result.nodes)
 
     @staticmethod
@@ -1501,11 +1589,17 @@ class SymbolicExtractor:
                 result.llm_usage_by_element.get("relations", LLMUsage()) + usage
             )
 
-    def _run_steps(self, steps: Sequence[_Step], store: SymbolicSessionStore) -> LLMUsage:
+    def _run_steps(
+        self,
+        steps: Sequence[_Step],
+        store: SymbolicSessionStore,
+        by_stage: dict[str, LLMUsage] | None = None,
+    ) -> LLMUsage:
         """Run a wave: send the requests of all the steps at the same time (through the executor), then, in the
         order of the steps, record what each one gave and do its ``local`` action. The requests only read what
         the steps planned, and the recording is done here in one thread, so the result is the same with any
-        executor. Returns the usage of all the requests, the failed ones included.
+        executor. Returns the usage of all the requests, the failed ones included; with ``by_stage`` it is also
+        added there, to the entry of the stage of each step (``ExtractionResult.llm_usage_by_stage``).
 
         A request that fails is skipped (``_record_failure``), its ``failed`` hook is called and the others are
         recorded all the same. An error that every request would hit (``is_fatal_error``) is raised before
@@ -1527,8 +1621,15 @@ class SymbolicExtractor:
                 continue
             judged = next(asked)
             usage = usage + judged.usage
+            if by_stage is not None and judged.usage.calls:
+                by_stage[step.stage] = by_stage.get(step.stage, LLMUsage()) + judged.usage
             if judged.error is not None:
-                self._record_failure(step.stage, step.node_id, step.job.subject_id, judged.error)
+                self._record_failure(
+                    step.stage,
+                    step.node_id,
+                    ", ".join(step.job.subjects) or None,
+                    judged.error,
+                )
                 if step.failed is not None:
                     step.failed()
                 continue
@@ -1578,11 +1679,14 @@ class SymbolicExtractor:
         node: AnnotatedNode,
         store: SymbolicSessionStore,
         has_trajectory: bool = True,
+        by_stage: dict[str, LLMUsage] | None = None,
     ) -> LLMUsage:
         """``_extract_relations`` for one node: all its requests are sent together and recorded in order (see
-        ``_run_steps``). Returns the usage of the LLM requests made.
+        ``_run_steps``). Returns the usage of the LLM requests made, also added to ``by_stage`` when given.
         ``has_trajectory`` is whether the agent calls could be ordered (task relations need it)."""
-        return self._run_steps(self._plan_node_relations(node, store, has_trajectory), store)
+        return self._run_steps(
+            self._plan_node_relations(node, store, has_trajectory), store, by_stage
+        )
 
     def _plan_node_relations(
         self,
@@ -1672,7 +1776,15 @@ class SymbolicExtractor:
             for job in extractor.jobs(store, elements):
                 step = _Step(stage, node.node_id, job, done=partial(count, stage))
                 if isinstance(extractor, FactClaimLinker):
-                    step.failed = partial(unbacked.add, job.subject_id)
+                    step.done = partial(
+                        self._pairs_answered,
+                        node.node_id,
+                        stage,
+                        job,
+                        unbacked,
+                        partial(count, stage),
+                    )
+                    step.failed = partial(unbacked.update, job.subjects)
                 elif isinstance(extractor, ClaimRelationExtractor):
                     step.done = partial(self._gather, claim_relations, partial(count, stage))
                     step.failed = fail_claim_relations
@@ -1729,6 +1841,33 @@ class SymbolicExtractor:
     ) -> None:
         into.extend(recorded)
         count(recorded)
+
+    def _pairs_answered(
+        self,
+        node_id: str | None,
+        stage: str,
+        job: RelationJob,
+        unbacked: set[str],
+        count: Callable[[list], None],
+        links: list,
+    ) -> None:
+        """What ``_plan_node_relations`` does with what a ``FactClaimLinker`` job recorded: count it, and hold
+        against each claim of the job that got no answer (a request of several claims whose reply left it out,
+        twice) that it was not judged: no ``supported_by``, one failure each. A job of one pair always has an
+        answer here, its request raises otherwise."""
+        count(links)
+        answered = {link.claim_id for link in links}
+        for claim_id in job.subjects:
+            if claim_id not in answered:
+                unbacked.add(claim_id)
+                self._record_failure(
+                    stage,
+                    node_id,
+                    claim_id,
+                    ValueError(
+                        "no valid answer for this claim in the reply to a request of several"
+                    ),
+                )
 
     def _link_tool_arguments(self, node: AnnotatedNode, store: SymbolicSessionStore) -> None:
         """Where do the arguments of the tool call ``node`` come from among the results of the earlier tool

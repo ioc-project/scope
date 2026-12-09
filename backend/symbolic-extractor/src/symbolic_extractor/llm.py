@@ -6,7 +6,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -15,6 +18,8 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from symbolic_extractor.usage import LLMUsage, TokenPricing
+
+logger = logging.getLogger(__name__)
 
 #: Header set by a LiteLLM proxy with the cost (USD) of the call, when it knows the model price.
 LITELLM_COST_HEADER = "x-litellm-response-cost"
@@ -185,6 +190,7 @@ class OpenAIChatClient:
         options: dict[str, Any] = {}
         if json_mode:
             options["response_format"] = {"type": "json_object"}
+        started = time.perf_counter()
         raw = self._client.chat.completions.with_raw_response.create(
             model=self._model,
             temperature=self._temperature,
@@ -195,6 +201,7 @@ class OpenAIChatClient:
             **options,
         )
         response = raw.parse()
+        seconds = time.perf_counter() - started
 
         prompt_tokens = response.usage.prompt_tokens if response.usage else 0
         completion_tokens = response.usage.completion_tokens if response.usage else 0
@@ -228,6 +235,17 @@ class OpenAIChatClient:
             cost_usd=cost,
             estimated_cost_calls=1 if estimated else 0,
             unpriced_calls=1 if cost is None else 0,
+            seconds=seconds,
+            slowest_seconds=seconds,
+        )
+        logger.debug(
+            "LLM request %s: %.1f s, %d prompt + %d completion tokens (%.0f tokens/s), thread %s",
+            self._model,
+            seconds,
+            prompt_tokens,
+            completion_tokens,
+            completion_tokens / seconds if seconds > 0 else 0,
+            threading.current_thread().name,
         )
         return usage
 

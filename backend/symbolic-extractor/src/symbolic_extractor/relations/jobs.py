@@ -58,6 +58,16 @@ class RelationJob:
     #: Id of the element the judgement is about, when a failure has to be held against it (a claim whose
     #: pair of fact and claim failed, a task that could not be compared).
     subject_id: str | None = None
+    #: Ids of the elements, for a job that judges several at once (a fact against a group of claims) and
+    #: has no single ``subject_id``.
+    subject_ids: tuple[str, ...] = ()
+
+    @property
+    def subjects(self) -> tuple[str, ...]:
+        """Every element the judgement is about: ``subject_ids``, else ``subject_id`` if there is one."""
+        if self.subject_ids:
+            return self.subject_ids
+        return (self.subject_id,) if self.subject_id else ()
 
     def run(self) -> Judged:
         """Make the requests. Never raises: a failure is in ``Judged.error``."""

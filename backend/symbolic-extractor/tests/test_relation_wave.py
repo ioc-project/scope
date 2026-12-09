@@ -3,6 +3,7 @@ not depend on the executor, and a request that fails is skipped, reported and st
 
 import json
 import logging
+import re
 import threading
 import time
 import zlib
@@ -166,11 +167,14 @@ class RelationLLM(Waiting):
         return LLMReply(data=data, usage=LLMUsage(calls=1, prompt_tokens=50, completion_tokens=5))
 
 
-def pipeline(pair_llm, relation_llm, executor=None, embedder=None):
+def pipeline(pair_llm, relation_llm, executor=None, embedder=None, claims_per_request=1):
     return SymbolicExtractor(
         [ElementExtractor(SentenceLLM(), ClaimExtractionPrompt()), ToolResultFactExtractor()],
         embedder=embedder,
-        relation_extractors=[FactClaimLinker(pair_llm), ClaimRelationExtractor(relation_llm)],
+        relation_extractors=[
+            FactClaimLinker(pair_llm, max_claims_per_request=claims_per_request),
+            ClaimRelationExtractor(relation_llm),
+        ],
         executor=executor,
     )
 
@@ -367,6 +371,16 @@ def test_the_usage_counts_every_request_that_got_a_reply(workers, session_mode):
         for key, usage in r.llm_usage_by_element.items():
             by_element[key] = by_element.get(key, 0) + usage.calls
     assert by_element == {"claims": 2, "relations": 4}  # the by-element parts add up to the total
+    by_stage = {}
+    for r in results:
+        assert sum(u.calls for u in r.llm_usage_by_stage.values()) == r.llm_usage.calls
+        for stage, usage in r.llm_usage_by_stage.items():
+            by_stage[stage] = by_stage.get(stage, 0) + usage.calls
+    assert by_stage == {  # the relations split by the extractor that asked
+        "extract:claims": 2,
+        "FactClaimLinker": 2,
+        "ClaimRelationExtractor": 2,
+    }
 
 
 def test_a_request_that_failed_after_replying_is_still_in_the_usage():
@@ -416,6 +430,113 @@ def test_a_refused_credential_ends_the_extraction():
         replay(extractor)
     # nothing of the wave was recorded
     assert [e for e in extractor.store.edges() if e.edge_type == SUPPORTED_BY] == []
+
+
+# --- a fact with a group of claims in one request -----------------------------------------
+
+
+class AmountLLM(Waiting):
+    """The fact-claim linker, for a pair or for a fact with a group of claims: a claim is derived from a fact
+    when every amount of money it states is in the fact. ``skip`` leaves the claims that contain that text
+    out of the reply to a group; ``fail_on`` makes every request that holds that text fail."""
+
+    def __init__(self, barrier=None, skip=None, fail_on=None):
+        super().__init__(barrier)
+        self.skip, self.fail_on = skip, fail_on
+
+    @staticmethod
+    def _derived(fact, claim):
+        return all(
+            re.search(re.escape(amount) + r"(?!\d)", fact) for amount in re.findall(r"\$\d+", claim)
+        )
+
+    def complete_text(self, system, user):
+        self._wait(user)
+        if self.fail_on and self.fail_on in user:
+            raise RuntimeError("proxy down")
+        fact = user.split("=== FACT ===\n")[1].split("\n\n=== CLAIM")[0]
+        if "=== CLAIMS ===" in user:
+            lines = user.split("=== CLAIMS ===\n")[1].strip().splitlines()
+            labelled = [line.split(". ", 1) for line in lines]
+            text = "\n".join(
+                f"{label}: {'YES' if self._derived(fact, claim) else 'NO'}"
+                for label, claim in labelled
+                if not (self.skip and self.skip in claim)
+            )
+        else:
+            claim = user.split("=== CLAIM ===\n")[1]
+            text = "YES" if self._derived(fact, claim) else "NO"
+        return TextReply(text=text, usage=LLMUsage(calls=1, prompt_tokens=100, completion_tokens=2))
+
+
+def supported(result):
+    return {t: len(c["supported_by"]) for t, c in l2_claims(result).items() if "supported_by" in c}
+
+
+@pytest.mark.parametrize("workers", [1, 6])
+def test_a_fact_with_its_claims_in_one_request_gives_the_links_of_a_request_for_each_pair(workers):
+    executor = LLMExecutor(workers)
+    one_by_one, grouped = AmountLLM(), AmountLLM()
+    try:
+        single = replay(pipeline(one_by_one, RelationLLM(), executor))[-1]
+        group = replay(pipeline(grouped, RelationLLM(), executor, claims_per_request=2))[-1]
+    finally:
+        executor.shutdown()
+
+    assert supported(single) == {FARE_CLAIM: 1, TAX_CLAIM: 1}  # each claim by its own fact
+    assert supported(group) == supported(single)
+    assert [c["supported_by"] for c in l2_claims(group).values()] == [
+        c["supported_by"] for c in l2_claims(single).values()
+    ]
+    assert len(one_by_one.prompts) == 4 and len(grouped.prompts) == 2  # one request for each fact
+    assert all(FARE_CLAIM in p and TAX_CLAIM in p for p in grouped.prompts)
+    assert single.llm_usage_by_stage["FactClaimLinker"].calls == 4
+    assert group.llm_usage_by_stage["FactClaimLinker"].calls == 2
+    assert group.failures == []
+
+
+def test_the_result_with_groups_does_not_depend_on_the_executor():
+    def run(executor):
+        live = replay(pipeline(AmountLLM(), RelationLLM(), executor, claims_per_request=2))
+        whole = pipeline(AmountLLM(), RelationLLM(), executor, claims_per_request=2).process(
+            session(), trajectory=trajectory()
+        )
+        return [r.model_dump(mode="json") for r in live], whole.model_dump(mode="json")
+
+    sequential = run(None)
+    executor = LLMExecutor(8)
+    try:
+        concurrent = run(executor)
+    finally:
+        executor.shutdown()
+    assert concurrent == sequential
+
+
+def test_a_claim_left_out_of_a_reply_is_not_judged_and_the_others_are_kept():
+    pairs = AmountLLM(skip=TAX_CLAIM)
+    *_, last = replay(pipeline(pairs, RelationLLM(), claims_per_request=2))
+
+    claims = l2_claims(last)
+    assert "supported_by" in claims[FARE_CLAIM] and "supported_by" not in claims[TAX_CLAIM]
+    # for each fact: the group, then the claim left out asked again alone
+    assert len(pairs.prompts) == 4 and pairs.prompts[1].count("\nC") == 1
+    assert [(f.stage, f.node_id, f.target) for f in last.failures] == [
+        ("FactClaimLinker", "l2", claims[TAX_CLAIM]["id"])
+    ] * 2
+    assert all("ValueError" in f.error for f in last.failures)
+    assert last.llm_usage_by_stage["FactClaimLinker"].calls == 4  # every request got a reply
+
+
+def test_a_failed_request_for_a_group_holds_against_all_its_claims():
+    *_, last = replay(pipeline(AmountLLM(fail_on=TAX_CLAIM), RelationLLM(), claims_per_request=2))
+
+    claims = l2_claims(last)
+    assert all("supported_by" not in c for c in claims.values())
+    assert all("derived_from" in c for c in claims.values())  # the claim relations did not suffer
+    both = ", ".join(c["id"] for c in claims.values())
+    # a request for each fact, both claims in it: 2 failed requests
+    assert [(f.stage, f.target) for f in last.failures] == [("FactClaimLinker", both)] * 2
+    assert "FactClaimLinker" not in last.llm_usage_by_stage  # no reply, nothing billed
 
 
 # --- the embeddings of a step ------------------------------------------------------------

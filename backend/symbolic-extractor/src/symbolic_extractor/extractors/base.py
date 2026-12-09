@@ -15,6 +15,7 @@ An extractor is split in two:
 from __future__ import annotations
 
 import logging
+import threading
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import Any, Generic, Protocol, TypeVar
@@ -56,7 +57,12 @@ class Extractor(Protocol):
         ``extract`` must not depend on what another extractor extracts from the same node: it only
         reads ``store`` (the elements of earlier nodes) and writes nothing to it. An extractor with no LLM
         request whose elements the others read from the same node sets ``runs_first = True``: it runs
-        before them, in the caller's thread, and its elements are in the store when they start."""
+        before them, in the caller's thread, and its elements are in the store when they start.
+
+        An extractor whose elements depend on the node alone (no store, no trajectory) sets
+        ``independent = True`` and has ``extract_with_usage(node)``, which returns ``(elements, usage)``
+        without keeping anything on the extractor, so it can run for several nodes at the same time.
+        ``SymbolicExtractor.process`` then sends the requests of all the nodes together."""
         ...
 
 
@@ -74,6 +80,10 @@ class ExtractionPrompt(ABC, Generic[ItemT, ElementT]):
     #: Key of the list in the LLM reply when it is not ``element_key`` (a second prompt that extracts
     #: claims under another element key still asks for ``"claims"``).
     reply_key: str | None = None
+    #: True when the prompt is built from the node alone (``render_in_session`` is not overridden and the
+    #: prompt reads no other element of the session), so the request of a node can be sent before the
+    #: ones of the nodes that come before it.
+    independent: bool = False
 
     def applies_to(self, node: KGNode) -> bool:
         return node.node_type in self.node_types
@@ -102,25 +112,39 @@ class ElementExtractor(Generic[ItemT, ElementT]):
         self.last_usage = LLMUsage()
         #: Cumulative usage of this extractor.
         self.usage = LLMUsage()
+        self._usage_lock = threading.Lock()
 
     @property
     def element_key(self) -> str:
         return self._prompt.element_key
+
+    @property
+    def independent(self) -> bool:
+        return self._prompt.independent
 
     def applies_to(self, node: KGNode) -> bool:
         return self._prompt.applies_to(node)
 
     def extract(self, node: KGNode, store: SymbolicSessionStore | None = None) -> list[ElementT]:
         self.last_usage = LLMUsage()
+        elements, usage = self.extract_with_usage(node, store)
+        self.last_usage = usage
+        return elements
+
+    def extract_with_usage(
+        self, node: KGNode, store: SymbolicSessionStore | None = None
+    ) -> tuple[list[ElementT], LLMUsage]:
+        """``extract`` that returns the usage of its request instead of keeping it in ``last_usage``: several
+        calls can run at the same time on one extractor (only the cumulative ``usage`` is shared)."""
         user_prompt = self._prompt.render_in_session(node, store)
         if user_prompt is None:
-            return []
+            return [], LLMUsage()
 
         # Transport / API errors are not caught: a failed LLM call must not be silently
         # mistaken for "no elements found".
         reply = self._llm.complete_json(self._prompt.system_prompt, user_prompt)
-        self.last_usage = reply.usage
-        self.usage = self.usage + reply.usage
+        with self._usage_lock:
+            self.usage = self.usage + reply.usage
 
         elements: list[ElementT] = []
         for raw in self._raw_items(reply.data, node):
@@ -136,7 +160,7 @@ class ElementExtractor(Generic[ItemT, ElementT]):
                 )
                 continue
             elements.append(self._prompt.build_element(item, node))
-        return elements
+        return elements, reply.usage
 
     def _raw_items(self, reply: dict[str, Any], node: KGNode) -> list[Any]:
         items = reply.get(self._prompt.reply_key or self.element_key, [])

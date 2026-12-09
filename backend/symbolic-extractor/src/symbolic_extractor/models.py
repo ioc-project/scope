@@ -530,6 +530,12 @@ class ExtractionResult(BaseModel):
     nodes: list[AnnotatedNode] = Field(default_factory=list)
     llm_usage: LLMUsage = Field(default_factory=LLMUsage)
     llm_usage_by_element: dict[str, LLMUsage] = Field(default_factory=dict)
+    #: The same usage split by stage, with the names of ``ExtractionFailure.stage``: ``extract:<element kind>``
+    #: for each element extractor and the class name of each relation extractor (``FactClaimLinker``,
+    #: ``TaskClaimRelationExtractor``, ...), which ``llm_usage_by_element['relations']`` adds up. Requests that
+    #: failed after a reply are counted; the embeddings are not (the endpoint reports no usage). The values add
+    #: up to ``llm_usage``. ``live_process``: the stages of that step.
+    llm_usage_by_stage: dict[str, LLMUsage] = Field(default_factory=dict)
     #: The requests that failed and were skipped (an LLM error, an unusable reply). What they would have given
     #: is missing from the result: an element kind with none for that node, a relation judged without them (a
     #: claim with a failed fact comparison has no ``supported_by``). ``process``: the whole session.

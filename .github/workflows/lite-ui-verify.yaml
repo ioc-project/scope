@@ -1,0 +1,41 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
+name: SCOPE Lite UI checks
+
+on:
+  pull_request:
+    branches:
+      - 'main'
+    paths:
+      - 'lite-ui/**'
+      - '.github/workflows/lite-ui-verify.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Lint, build and test lite-ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: lite-ui
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+      - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2
+        with:
+          node-version: '20' # same major as .nvmrc (lts/iron) and the ui image
+      # yarn 4.5.0 comes from "packageManager" in package.json, through corepack.
+      - name: Enable corepack
+        run: corepack enable
+      - name: Install
+        run: yarn install --immutable
+      - name: Lint
+        run: yarn lint:check
+      - name: Build
+        run: yarn build
+      - name: Test
+        run: yarn test

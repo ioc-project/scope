@@ -23,7 +23,7 @@ func NormalizeEvent(record LogRecord) (ClientEvent, error) {
 	if eventType == "" {
 		eventType = stringAttr(attrs, "event.name", "type")
 	}
-	definition := eventType == "a2a.agent_card" || eventType == "mcp.tools.discovered" || eventType == "mcp.tools.published"
+	definition := eventType == "a2a.agent_card" || eventType == "mcp.tools.discovered" || eventType == "mcp.tools.published" || eventType == "llm.tools.presented"
 	sessionID := stringAttr(attrs, "session.id")
 	sequence, ok := positiveInteger(attribute(attrs, "snapshot.version"))
 	if definition {
@@ -85,7 +85,7 @@ func NormalizeEvent(record LogRecord) (ClientEvent, error) {
 
 	agentName := stringAttr(attrs, "agent.name", "data.agent.name")
 	switch eventType {
-	case "a2a.agent_card", "mcp.tools.discovered", "mcp.tools.published":
+	case "a2a.agent_card", "mcp.tools.discovered", "mcp.tools.published", "llm.tools.presented":
 		capability := map[string]any{}
 		optionalValue(capability, "content", attrs, "capability.content")
 		optionalString(capability, "source", attrs, "capability.source")
@@ -97,6 +97,12 @@ func NormalizeEvent(record LogRecord) (ClientEvent, error) {
 		}
 		optionalNonnegativeInteger(capability, "content_size", attrs, "capability.content.size")
 		data["capability"] = capability
+		if eventType == "llm.tools.presented" {
+			// The active span may belong to the caller, not the model request.
+			event.Correlation.CallID = stringPointer(attrs, "llm.call.id")
+			optionalString(data, "model", attrs, "llm.name")
+			optionalString(data, "operation", attrs, "operation.name")
+		}
 	case "topology.session.started", "topology.session.completed":
 	case "topology.node.started", "topology.node.completed":
 		if agentName == "" {

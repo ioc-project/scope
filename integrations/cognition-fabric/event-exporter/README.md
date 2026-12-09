@@ -273,8 +273,9 @@ rules:
   Legacy operation aliases remain supported. When content capture is disabled
   and payload attributes are absent, input/output remain omitted; existing
   trace/span, message, fork, and sequence metadata is retained.
-- Definition observations `a2a.agent_card`, `mcp.tools.discovered`, and
-  `mcp.tools.published` arrive as logs under `ioa_observe.runtime_events`.
+- Definition observations `a2a.agent_card`, `mcp.tools.discovered`,
+  `mcp.tools.published`, and `llm.tools.presented` arrive as logs under
+  `ioa_observe.runtime_events`.
   They accept `snapshot.version=0` without a session or trace/span context.
   Sessionless observations retain an empty session ID and sequence zero;
   no correlation identifiers are invented and no lifecycle counters are updated.
@@ -283,7 +284,14 @@ rules:
   and optional `content_size` (from `capability.content.size`, in bytes).
   Missing content does not discard an observation: capture states `complete`,
   `redacted`, `disabled`, `truncated`, and `unavailable` are preserved.
-- LLM events require both a call ID and a model. The exporter accepts
+- For `llm.tools.presented`, `data.capability.source` is `llm-presented`.
+  When captured, `data.capability.content` contains the tool and function
+  definitions and selection controls sent to the model. The exporter maps
+  `llm.name` to `data.model`, `operation.name` to `data.operation`, and an
+  explicit `llm.call.id` to `correlation.call_id` when present. It does not
+  infer a call ID from the span, which may belong to the caller.
+- LLM lifecycle events (`llm.started` and `llm.completed`) require both a call ID
+  and a model. The exporter accepts
   `llm.call.id` (or a valid span ID) for the call ID, and
   `gen_ai.request.model`, `gen_ai.response.model`, `llm.model`, or `data.model`
   for the model. For Observe `chat` events without an explicit model attribute,

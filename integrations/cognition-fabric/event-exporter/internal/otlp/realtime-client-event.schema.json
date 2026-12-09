@@ -62,7 +62,7 @@
       },
       "additionalProperties": false,
       "if": {
-        "properties": { "type": { "enum": ["a2a.agent_card", "mcp.tools.discovered", "mcp.tools.published"] } },
+        "properties": { "type": { "enum": ["a2a.agent_card", "mcp.tools.discovered", "mcp.tools.published", "llm.tools.presented"] } },
         "required": ["type"]
       },
       "then": {},
@@ -124,7 +124,7 @@
     "definitionEvent": {
       "type": "object",
       "properties": {
-        "type": { "enum": ["a2a.agent_card", "mcp.tools.discovered", "mcp.tools.published"] },
+        "type": { "enum": ["a2a.agent_card", "mcp.tools.discovered", "mcp.tools.published", "llm.tools.presented"] },
         "data": { "$ref": "#/$defs/definitionData" }
       }
     },
@@ -132,11 +132,13 @@
       "type": "object",
       "required": ["capability"],
       "properties": {
+        "model": { "type": "string", "minLength": 1, "description": "Requested model, when reported for llm.tools.presented." },
+        "operation": { "type": "string", "description": "Model operation, when reported for llm.tools.presented." },
         "capability": {
           "type": "object",
           "properties": {
             "content": {},
-            "source": { "enum": ["server-published", "client-discovered"] },
+            "source": { "enum": ["server-published", "client-discovered", "llm-presented"] },
             "provider": {
               "type": "object",
               "required": ["id"],

@@ -407,8 +407,9 @@ class SymbolicExtractor:
         # Note sorting by time simply mimics what we would have in a live processing
         nodes = data.nodes()  # sorted by startTime
         # The requests that depend on their node alone (the claims of every LLM call, the goal) are all sent
-        # now, in one wave: they are the longest ones, and nothing makes them wait for the nodes before them.
-        prefetched = self._prefetch_independent(nodes)
+        # now, in one wave, then the ones that only need those claims to be decided (the delegation briefs): they
+        # are the longest ones, and nothing makes them wait for the nodes before them.
+        prefetched = self._prefetch(nodes, trajectory, data.session_id)
         prefetch_done = time.perf_counter()
         annotated = [self._extract_node(node, store, trajectory, prefetched) for node in nodes]
         extraction_done = time.perf_counter()
@@ -595,26 +596,68 @@ class SymbolicExtractor:
         self.annotate_fulfils(nodes)
         self.annotate_goal_status(nodes)
 
-    def _prefetch_independent(
-        self, nodes: Sequence[KGNode]
+    def _prefetch(
+        self, nodes: Sequence[KGNode], trajectory: SessionTrajectory | None, session_id: str
     ) -> dict[tuple[int, int], Outcome[tuple[list, LLMUsage]]]:
-        """Send, in one wave, the requests of the extractors that are ``independent`` (their elements depend on
-        the node alone: see ``Extractor``) for every node of the session, and return what each one gave, by
-        node and extractor, for ``_extract_node`` to record when it gets to that node. Nothing is recorded
-        here, so the result is the same as with the nodes done one by one; only the waiting is shared. An
-        error that every request would hit (``is_fatal_error``) is raised."""
-        keys: list[tuple[int, int]] = []
-        jobs: list[Callable[[], tuple[list, LLMUsage]]] = []
+        """Send ahead of the node loop the requests that do not need what the other nodes give, and return what
+        each one gave, by node and extractor, for ``_extract_node`` to record when it gets to that node. Nothing
+        is recorded in ``self.store`` here, so the result is the same as with the nodes done one by one; only the
+        waiting is shared. An error that every request would hit (``is_fatal_error``) is raised.
+
+        Two waves:
+
+        1. the extractors that are ``independent`` (their elements depend on the node alone: see ``Extractor``)
+           for every node;
+        2. the extractors that ``plans_ahead``: ``plan(node, store, trajectory)`` decides from the elements of
+           the first wave whether a request is needed and returns it (``None``: nothing to ask, the node gets no
+           element of that kind and no usage). The decision is read from a store of its own that holds the
+           elements the first wave gave; a request that failed gave none, as when the nodes are done in order.
+           Those elements are the ones the plan reads from earlier nodes, and a later node cannot change what an
+           earlier one reads (the plans only look at what was generated before the call they are about)."""
+        outcomes = self._send_ahead(
+            [
+                (node, extractor, partial(extractor.extract_with_usage, node))  # type: ignore[attr-defined]
+                for node in nodes
+                for extractor in self._extractors
+                if getattr(extractor, "independent", False) and extractor.applies_to(node)
+            ]
+        )
+        planners = [e for e in self._extractors if getattr(e, "plans_ahead", False)]
+        if not planners or trajectory is None:
+            return outcomes
+        known = SymbolicSessionStore(session_id)
         for node in nodes:
             for extractor in self._extractors:
-                if getattr(extractor, "independent", False) and extractor.applies_to(node):
-                    keys.append((id(node), id(extractor)))
-                    jobs.append(partial(extractor.extract_with_usage, node))  # type: ignore[attr-defined]
-        outcomes = self._executor.run_all(jobs)
+                outcome = outcomes.get((id(node), id(extractor)))
+                if outcome is not None and outcome.ok and node.node_id:
+                    for element in outcome.value[0]:
+                        known.add(extractor.element_key, element, node.node_id)
+        planned: list[tuple[KGNode, Extractor, Callable[[], tuple[list, LLMUsage]]]] = []
+        for node in nodes:
+            for extractor in planners:
+                if not extractor.applies_to(node):
+                    continue
+                request = extractor.plan(node, known, trajectory)  # type: ignore[attr-defined]
+                if request is None:
+                    outcomes[(id(node), id(extractor))] = Outcome(value=([], LLMUsage()))
+                else:
+                    planned.append((node, extractor, request))
+        outcomes.update(self._send_ahead(planned))
+        return outcomes
+
+    def _send_ahead(
+        self, requests: Sequence[tuple[KGNode, Extractor, Callable[[], tuple[list, LLMUsage]]]]
+    ) -> dict[tuple[int, int], Outcome[tuple[list, LLMUsage]]]:
+        """One wave of ``_prefetch``: run the requests together, raise an error that every request would hit,
+        and return the outcomes by node and extractor."""
+        outcomes = self._executor.run_all([request for _, _, request in requests])
         for outcome in outcomes:
             if not outcome.ok and is_fatal_error(outcome.error):
                 raise outcome.error
-        return dict(zip(keys, outcomes))
+        return {
+            (id(node), id(extractor)): outcome
+            for (node, extractor, _), outcome in zip(requests, outcomes)
+        }
 
     def _extract_node(
         self,
@@ -635,9 +678,9 @@ class SymbolicExtractor:
         same with any executor. One that fails is skipped (see ``_record_failure``): the node has no
         element of its kind, the usage of its failed request is still counted, and the others are kept.
 
-        ``prefetched`` holds the outcomes of the requests of the independent extractors that ``process`` already
-        sent for the whole session (``_prefetch_independent``): they are used instead of sending the request
-        again, and recorded in the same place of the order."""
+        ``prefetched`` holds the outcomes of the requests that ``process`` already sent for the whole session
+        (``_prefetch``): they are used instead of sending the request again, and recorded in the same place of
+        the order."""
         applicable = [e for e in self._extractors if e.applies_to(node)]
         extracted: list[Sequence[SymbolicStateElement]] = [[] for _ in applicable]
         failed_usage: dict[int, LLMUsage] = {}
@@ -1528,7 +1571,7 @@ class SymbolicExtractor:
 
     def _extract_relations(self, result: ExtractionResult, store: SymbolicSessionStore) -> None:
         """Run the semantic relation extractors on each node of ``result`` (one node in live mode,
-        all of them in ``process``): on the claims generated by the node and the facts linked to
+        all of them in ``process``, in one wave): on the claims generated by the node and the facts linked to
         them (``in_context``). The usage of their LLM requests is added to ``result.llm_usage``
         (and to ``llm_usage_by_element['relations']``).
 
@@ -1557,11 +1600,15 @@ class SymbolicExtractor:
         if not self._relation_extractors:
             return
         has_trajectory = result.symbolic_state is not None
-        usage = LLMUsage()
+        # One wave for the whole session: what a node's requests read (the elements, ``input_claim``,
+        # ``announces``, ``preceded_by``, the ``same_as`` between tasks, ...) is in the store before the
+        # relations start, and no request reads a relation that another one records (``supported_by``,
+        # ``conflicts_with``, ``implements``, ...: only the ``local`` step of the same node does). So the nodes
+        # are planned first, all the requests are sent together, and the results are recorded in node order.
+        steps: list[_Step] = []
         for node in result.nodes:
-            usage = usage + self._extract_node_relations(
-                node, store, has_trajectory, result.llm_usage_by_stage
-            )
+            steps += self._plan_node_relations(node, store, has_trajectory)
+        usage = self._run_steps(steps, store, result.llm_usage_by_stage)
         self._add_relation_usage(result, usage)
 
     def _relate_live(

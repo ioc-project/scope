@@ -62,7 +62,13 @@ class Extractor(Protocol):
         An extractor whose elements depend on the node alone (no store, no trajectory) sets
         ``independent = True`` and has ``extract_with_usage(node)``, which returns ``(elements, usage)``
         without keeping anything on the extractor, so it can run for several nodes at the same time.
-        ``SymbolicExtractor.process`` then sends the requests of all the nodes together."""
+        ``SymbolicExtractor.process`` then sends the requests of all the nodes together.
+
+        An extractor whose request is independent of the other nodes but whose decision to make it reads
+        the claims of earlier nodes (``DelegationClaimExtractor``) sets ``plans_ahead = True`` and has
+        ``plan(node, store, trajectory)``, which returns the request to make (a callable that returns
+        ``(elements, usage)``) or None when there is nothing to ask. ``process`` plans them once the first
+        wave has given the claims, and sends all the requests together."""
         ...
 
 

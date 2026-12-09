@@ -42,19 +42,19 @@ installed):
 
 | Package | Path | Purpose |
 |---|---|---|
-| `mce-core` | `mce/mce-core/` | Metric/provider contracts, the metric spec registry, and `MetricEngine` — the dependency-aware scheduler and execution engine. No I/O of its own. |
-| `mce-client` | `mce/mce-client/` | The data-access layer: `MCEClient`, `MCEWorkerService`, Neo4j wiring, the `mce` CLI, and an optional FastAPI app. |
-| `mce-helper` | `mce/mce-helper/` | Minimal interfaces for third parties authoring new metric providers without depending on the full core. |
-| `mce-legacy` | `mce/mce-legacy/` | Backward-compatibility facade/CLI/adapters for the pre-v2 (telemetry-hub era) MCE API. Only loaded if installed. |
-| `mce-meta` | `mce/mce-meta/` | Metapackage (no code) that depends on every other sub-package; this is what gets published as `pip install mce`. |
-| `mce-provider-native` | `mce/mce-provider-native/` | Built-in metric implementations (quality metrics, session-level metrics, LLM-as-judge prompts). |
-| `mce-provider-sdk` | `mce/mce-provider-sdk/` | SDK-backed metrics. |
-| `mce-provider-deepeval` | `mce/mce-provider-deepeval/` | Metrics backed by the [DeepEval](https://github.com/confident-ai/deepeval) library. |
-| `mce-provider-opik` | `mce/mce-provider-opik/` | Metrics backed by [Opik](https://github.com/comet-ml/opik). |
-| `mce-provider-ragas` | `mce/mce-provider-ragas/` | Metrics backed by [Ragas](https://github.com/explodinggradients/ragas). |
+| `ioc-scope-mce-core` | `mce/mce-core/` | Metric/provider contracts, the metric spec registry, and `MetricEngine` — the dependency-aware scheduler and execution engine. No I/O of its own. |
+| `ioc-scope-mce-client` | `mce/mce-client/` | The data-access layer: `MCEClient`, `MCEWorkerService`, Neo4j wiring, the `mce` CLI, and an optional FastAPI app. |
+| `ioc-scope-mce-helper` | `mce/mce-helper/` | Minimal interfaces for third parties authoring new metric providers without depending on the full core. |
+| `ioc-scope-mce-legacy` | `mce/mce-legacy/` | Backward-compatibility facade/CLI/adapters for the pre-v2 (telemetry-hub era) MCE API. Only loaded if installed. |
+| `ioc-scope-mce` | `mce/mce-meta/` | Metapackage (no code) that depends on every other sub-package; this is what gets published as `pip install ioc-scope-mce`. |
+| `ioc-scope-mce-provider-native` | `mce/mce-provider-native/` | Built-in metric implementations (quality metrics, session-level metrics, LLM-as-judge prompts). |
+| `ioc-scope-mce-provider-sdk` | `mce/mce-provider-sdk/` | SDK-backed metrics. |
+| `ioc-scope-mce-provider-deepeval` | `mce/mce-provider-deepeval/` | Metrics backed by the [DeepEval](https://github.com/confident-ai/deepeval) library. |
+| `ioc-scope-mce-provider-opik` | `mce/mce-provider-opik/` | Metrics backed by [Opik](https://github.com/comet-ml/opik). |
+| `ioc-scope-mce-provider-ragas` | `mce/mce-provider-ragas/` | Metrics backed by [Ragas](https://github.com/explodinggradients/ragas). |
 
 Each provider is installable as an optional extra of `mce-core`, e.g. `pip install
-mce-core[deepeval]`, `[opik]`, `[ragas]`, `[llm]` (native provider), or `[all]`.
+ioc-scope-mce-core[deepeval]`, `[opik]`, `[ragas]`, `[llm]` (native provider), or `[all]`.
 
 ### Public API
 
@@ -234,4 +234,4 @@ uv run pytest tests/ -v
 
 MCE is versioned and released independently of the rest of the monorepo: pushing a `mce-v*` tag
 triggers `.github/workflows/publish-mce.yml`, which builds the `mce` metapackage with `uv build`
-and publishes it to GitHub Releases (`pip install mce==<version>`).
+and publishes it to GitHub Releases (`pip install ioc-scope-mce==<version>`).

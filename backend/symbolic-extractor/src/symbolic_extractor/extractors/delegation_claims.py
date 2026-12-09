@@ -73,7 +73,7 @@ HISTORY_MIN_WORDS = 20
 HISTORY_MIN_COVER = 0.9
 #: At most this many source claims are given to the relation extractor (the most recent ones): the
 #: prompt lists them all, and the pairs to judge grow with their number.
-MAX_SOURCE_CLAIMS = 40
+MAX_SOURCE_CLAIMS = 30
 
 SYSTEM_PROMPT = """\
 You extract CLAIMS from the brief that one agent (the caller) wrote to another agent (the receiver) \

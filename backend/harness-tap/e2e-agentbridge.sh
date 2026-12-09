@@ -140,6 +140,8 @@ step "4/8 Telemetry settings and Codex listener"
 export OTEL_EXPORTER_OTLP_ENDPOINT=$COLLECTOR OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_LOGS_EXPORTER=otlp OTEL_TRACES_EXPORTER=otlp OTEL_METRICS_EXPORTER=otlp
 export OTEL_LOG_USER_PROMPTS=0 OTEL_LOG_TOOL_DETAILS=0
+export OTEL_LOG_USER_PROMPTS=1
+export OTEL_LOG_ASSISTANT_RESPONSES=1
 export OTEL_TRACES_EXPORT_INTERVAL=1000 OTEL_LOGS_EXPORT_INTERVAL=1000 OTEL_METRIC_EXPORT_INTERVAL=1000
 # One SCOPE session per run: a label set here, not a propagated native session ID.
 # ioc.agent.id names each side, so one agent stays one Agent node across its
@@ -157,7 +159,8 @@ approval_policy = "never"
 sandbox_mode = "read-only"
 [otel]
 environment = "scope-e2e"
-log_user_prompt = false
+log_user_prompt = true
+log_agent_responses = true
 exporter = { otlp-http = { endpoint = "$COLLECTOR/v1/logs", protocol = "binary" } }
 trace_exporter = { otlp-http = { endpoint = "$COLLECTOR/v1/traces", protocol = "binary" } }
 metrics_exporter = { otlp-http = { endpoint = "$COLLECTOR/v1/metrics", protocol = "binary" } }

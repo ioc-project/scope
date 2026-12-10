@@ -97,7 +97,7 @@ ONTOLOGY_EDGES: dict[str, tuple[str, set[str], set[str]]] = {
     # here too; the extraction never makes one (the ontology shapes forbid it).
     "supported_by": ("supportedBy", _CLAIM | _FACT, _FACT | _CLAIM),
     "derived_from": ("derivedFrom", _CLAIM, _CLAIM),
-    "conflicts_with": ("conflictsWith", _CLAIM, _CLAIM),
+    "conflicts_with": ("conflictsWith", _CLAIM | _FACT, _FACT | _CLAIM),
     "same_as": ("sameAs", _CLAIM | _TASK, _CLAIM | _TASK),
     "produced_by": ("producedBy", _CLAIM, _TASK),
     "answers": ("answers", _CLAIM, _GOAL),
@@ -108,7 +108,11 @@ ONTOLOGY_EDGES: dict[str, tuple[str, set[str], set[str]]] = {
     "preceded_by": ("precededBy", _TASK, _TASK),
     "bounded_by": ("boundedBy", _GOAL | _TASK, {"Constraint"}),
     "supports": ("supports", {"AgentCapability"}, _TASK),
-    "defined_in": ("definedIn", {"Task", "AgentCapability", "Constraint"}, {"SystemPrompt"}),
+    "defined_in": (
+        "definedIn",
+        {"Task", "AgentCapability", "Constraint"},
+        {"SystemPrompt"},
+    ),
     "system_prompt_of": ("systemPromptOf", {"SystemPrompt"}, {"Agent"}),
     "input_claim": ("inputClaim", {"LLMCall"}, _CLAIM),
     "input_fact": ("inputFact", {"LLMCall"}, _FACT),
@@ -179,7 +183,9 @@ def _scalar(value: Any) -> Any:
     """A Neo4j-safe property value; maps and nested lists are stored as JSON text."""
     if isinstance(value, (str, int, float, bool)):
         return value
-    if isinstance(value, list) and all(isinstance(v, (str, int, float, bool)) for v in value):
+    if isinstance(value, list) and all(
+        isinstance(v, (str, int, float, bool)) for v in value
+    ):
         return value
     return json.dumps(value, ensure_ascii=False, default=str)
 
@@ -220,11 +226,15 @@ def to_graph(result: ExtractionResult) -> Graph:
         if annotated.node_type not in KG_LABELS:
             left_out.add(node_id)  # e.g. the synthetic Conversation
         if annotated.node_type in KG_LABELS:
-            labels[node_id] = annotated.node_type  # already in the KG: matched, not written
+            labels[node_id] = (
+                annotated.node_type
+            )  # already in the KG: matched, not written
         for kind, elements in annotated.symbolic_state_elements.items():
             label = ELEMENT_LABELS.get(kind)
             if label is None:
-                left_out.update(e["id"] for e in elements)  # no class in the ontology: not written
+                left_out.update(
+                    e["id"] for e in elements
+                )  # no class in the ontology: not written
                 continue
             for element in elements:
                 if element["id"] not in labels:
@@ -233,11 +243,17 @@ def to_graph(result: ExtractionResult) -> Graph:
                         GraphNode(label, element["id"], _props(element, label, kind))
                     )
                 relations += [
-                    (r, element["id"], element[f]) for f, r in _POINTERS.items() if element.get(f)
+                    (r, element["id"], element[f])
+                    for f, r in _POINTERS.items()
+                    if element.get(f)
                 ]
                 if kind == "system_prompts" and element.get("agent_id"):
-                    labels[element["agent_id"]] = "Agent"  # matched by name, not written
-                    relations.append(("system_prompt_of", element["id"], element["agent_id"]))
+                    labels[element["agent_id"]] = (
+                        "Agent"  # matched by name, not written
+                    )
+                    relations.append(
+                        ("system_prompt_of", element["id"], element["agent_id"])
+                    )
 
     seen: set[tuple[str, str, str]] = set()
     for relation, source, target in relations:
@@ -253,7 +269,9 @@ def to_graph(result: ExtractionResult) -> Graph:
             graph.skipped[relation] = graph.skipped.get(relation, 0) + 1
             continue
         if source not in labels or target not in labels:
-            graph.dangling.append((relation, source, target))  # an end the extraction does not have
+            graph.dangling.append(
+                (relation, source, target)
+            )  # an end the extraction does not have
             continue
         if labels[source] not in sources or labels[target] not in targets:
             graph.skipped[relation] = graph.skipped.get(relation, 0) + 1
@@ -261,5 +279,7 @@ def to_graph(result: ExtractionResult) -> Graph:
         getattr(ontology_edges, name)(
             source_id=source, target_id=target
         )  # an edge the ontology has
-        graph.edges.append(GraphEdge(name, source, labels[source], target, labels[target]))
+        graph.edges.append(
+            GraphEdge(name, source, labels[source], target, labels[target])
+        )
     return graph

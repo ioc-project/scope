@@ -18,7 +18,7 @@ from symbolic_extractor.relations.claim_claim_relations import (
     ClaimRelationExtractor,
 )
 from symbolic_extractor.relations.fact_claim_links import (
-    REFUTED_BY,
+    CONFLICTS_WITH,
     SUPPORTED_BY,
     FactClaimLink,
     FactClaimLinker,
@@ -55,7 +55,7 @@ __all__ = [
     "FULFILS",
     "FULFILS_TASK",
     "SUPPORTED_BY",
-    "REFUTED_BY",
+    "CONFLICTS_WITH",
     "SUPPORTS",
     "IMPLEMENTS",
     "ArgumentOrigin",

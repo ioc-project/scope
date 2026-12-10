@@ -35,7 +35,7 @@ ATTEMPTS = 2  # the reply must be YES or NO
 
 #: Store relation recorded by ``FactClaimLinker.extract``: claim -> fact that supports it.
 SUPPORTED_BY = "supported_by"
-REFUTED_BY = "refuted_by"
+CONFLICTS_WITH = "conflicts_with"
 
 #: Added to every prompt: how to read a fact that comes with the tool, its arguments and the reason.
 FACT_CONTEXT_NOTE = """\
@@ -222,7 +222,7 @@ class FactClaimLinker(SemanticRelationExtractor):
                 if link.relationship == FactClaimRelationship.SUPPORTS:
                     store.link(SUPPORTED_BY, claim.id, fact.id)
                 elif link.relationship == FactClaimRelationship.REFUTES:
-                    store.link(REFUTED_BY, claim.id, fact.id)
+                    store.link(CONFLICTS_WITH, claim.id, fact.id)
         return links
 
     def supports_refutes_or_unrelated(

@@ -24,9 +24,8 @@ class GraphDeterminismScore(Metric):
                 metric_id=self.metric_id,
                 resource_id=resource_id,
                 provider="Native",
-                value=-1,
                 metric_class=self.ontology_class,
-                reasoning="No session set provided for population metric.",
+                skipped="No session set provided for population metric.",
             )
 
         graphs = []

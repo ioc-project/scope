@@ -11,7 +11,7 @@ helm dependency build charts/scope
 helm upgrade -i -n scope scope charts/scope --create-namespace
 ```
 
-By default, the chart enables an internal SCOPE gateway service (`scope-gateway`) that routes:
+By default, the chart enables an internal SCOPE gateway service (`scope`) that routes:
 
 - `/` to UI
 - `/gql`, `/api/v1`, and `/api/v1alpha` to API
@@ -19,7 +19,7 @@ By default, the chart enables an internal SCOPE gateway service (`scope-gateway`
 This enables a single local port-forward workflow:
 
 ```bash
-kubectl -n scope port-forward svc/scope-gateway 8080:8080
+kubectl -n scope port-forward svc/scope 8080:8080
 ```
 
 Then open `http://localhost:8080`.

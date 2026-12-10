@@ -218,19 +218,23 @@ class TestDeepEvalProvider:
         call_kwargs = mock_tc_cls.call_args[1]
         assert isinstance(call_kwargs["retrieval_context"], list)
 
-    def test_evaluate_unavailable_metric_returns_default(self):
+    def test_evaluate_unavailable_metric_is_an_error(self):
+        from mce.providers.deepeval.provider import DeepEvalError
+
         prov = self.Provider(model="gpt-4")
         with patch.object(prov, "get_metric", return_value=None):
-            result = prov.evaluate("AnswerRelevancy", {})
-        assert result["score"] == 0.0
+            with pytest.raises(DeepEvalError, match="unavailable"):
+                prov.evaluate("AnswerRelevancy", {})
 
-    def test_evaluate_unavailable_test_case_returns_default(self):
+    def test_evaluate_unavailable_test_case_is_an_error(self):
+        from mce.providers.deepeval.provider import DeepEvalError
+
         prov = self.Provider(model="gpt-4")
         mock_metric = MagicMock()
         with patch.object(prov, "get_metric", return_value=mock_metric):
             with patch.object(prov, "build_test_case", return_value=None):
-                result = prov.evaluate("AnswerRelevancy", {})
-        assert result["score"] == 0.0
+                with pytest.raises(DeepEvalError, match="unavailable"):
+                    prov.evaluate("AnswerRelevancy", {})
 
     def test_evaluate_success(self):
         prov = self.Provider(model="gpt-4")
@@ -246,7 +250,9 @@ class TestDeepEvalProvider:
                     result = prov.evaluate("AnswerRelevancy", {})
         assert result["score"] == pytest.approx(0.9)
 
-    def test_evaluate_exception_returns_error(self):
+    def test_evaluate_exception_is_an_error_not_a_score(self):
+        from mce.providers.deepeval.provider import DeepEvalError
+
         prov = self.Provider(model="gpt-4")
         mock_metric = MagicMock()
         mock_tc = MagicMock()
@@ -255,8 +261,37 @@ class TestDeepEvalProvider:
                 with patch.object(
                     prov, "_measure_sync_wrapper", side_effect=Exception("fail")
                 ):
-                    result = prov.evaluate("AnswerRelevancy", {})
-        assert result["score"] == 0.0
+                    with pytest.raises(DeepEvalError, match="DeepEval error: fail"):
+                        prov.evaluate("AnswerRelevancy", {})
+
+    def test_a_failed_judge_call_gives_an_error_result_that_is_not_stored(self):
+        """The 401 case: the wrapper reports an error result, which the caches skip."""
+        from mce.engine.caching import KnowledgeGraphCache
+        from mce.providers.deepeval.provider import DeepEvalProvider
+        from mce.providers.deepeval.wrapper import DeepEvalMetricWrapper
+
+        provider = DeepEvalProvider.__new__(DeepEvalProvider)
+        wrapper = DeepEvalMetricWrapper(
+            "AnswerRelevancy",
+            {"requirements": {"aggregation_level": "session"}},
+            provider,
+        )
+        with (
+            patch.object(provider, "get_metric", return_value=MagicMock()),
+            patch.object(provider, "build_test_case", return_value=MagicMock()),
+            patch.object(
+                provider,
+                "_measure_sync_wrapper",
+                side_effect=Exception("Error code: 401 - invalid_api_key"),
+            ),
+        ):
+            result = wrapper.compute("s1", {"input_text": "q"})
+        assert result.error and "401" in result.error and not result.has_result
+        kg = MagicMock()
+        cache = KnowledgeGraphCache(kg)
+        cache.store(result)
+        cache.flush()
+        kg.save_metrics.assert_not_called()
 
     def test_measure_sync_wrapper(self):
         prov = self.Provider()

@@ -15,7 +15,7 @@ dependencies:
     condition: api.enabled
   - name: ioc-scope-ui
     alias: ui
-    version: 1.1.0
+    version: 1.2.0
     repository: oci://ghcr.io/ioc-project/charts
     condition: ui.enabled
   - name: opentelemetry-collector

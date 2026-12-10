@@ -55,7 +55,6 @@ __all__ = [
     "ArgumentOriginEvaluation",
     "ArgumentOriginExtractor",
     "SAME_AS",
-    "BatchFactClaimLinker",
     "CapabilityEvaluation",
     "CapabilityTaskRelationExtractor",
     "ClaimRelation",

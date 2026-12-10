@@ -4,8 +4,7 @@ For one (fact, claim) pair an LLM answers a yes/no question: does the fact suppo
 directly or with trivial reasoning? Anything else (the fact says nothing about it, contradicts
 it, or is only related to it) is "no". The reply is plain text, YES or NO, no JSON.
 
-``FactClaimLinker`` judges one pair per request. ``BatchFactClaimLinker`` judges a list of
-pairs in a single request and returns the answer of each pair by its id.
+``FactClaimLinker`` judges one pair per request.
 """
 
 from __future__ import annotations
@@ -252,106 +251,3 @@ class FactClaimPair(BaseModel):
     id: str
     fact_text: str
     claim_text: str
-
-
-class BatchResult(BaseModel):
-    """Answers of a batch: ``answers[pair id]`` is True when the claim is derived from the fact."""
-
-    answers: dict[str, bool] = Field(default_factory=dict)
-    #: Ids of the pairs that got no valid answer after the retries.
-    missing: list[str] = Field(default_factory=list)
-    usage: LLMUsage = Field(default_factory=LLMUsage)
-
-
-def render_batch_prompt(pairs: Sequence[FactClaimPair], subject: Subject = "claim") -> str:
-    """The pairs, labelled P1, P2, ... (short labels are easier to copy back than real ids)."""
-    return "\n".join(
-        f"=== PAIR P{i} ===\nFACT:\n{p.fact_text}\n\n{subject.upper()}:\n{p.claim_text}\n"
-        for i, p in enumerate(pairs, start=1)
-    )
-
-
-def parse_batch_answers(text: str, count: int) -> dict[int, bool]:
-    """``{pair number (from 1): derived}`` for the pairs answered in ``text``.
-
-    A label outside 1..``count`` is ignored. A pair answered twice with different answers is
-    left out (it is not known which one is meant); the same answer twice is fine.
-    """
-    found: dict[int, set[bool]] = {}
-    for label, word in _ANSWER_LINE.findall(text):
-        number = int(label)
-        if 1 <= number <= count:
-            found.setdefault(number, set()).add(word.lower() == "yes")
-    return {number: next(iter(answers)) for number, answers in found.items() if len(answers) == 1}
-
-
-class BatchFactClaimLinker:
-    """Infers whether claims are derived from facts, with one LLM request for a list of pairs.
-
-    The pairs are labelled P1..Pn in the prompt and the model answers one line per pair
-    (``P1: YES``), which is easier to keep stable than JSON. Pairs with no valid answer are
-    asked again, alone, up to ``ATTEMPTS`` requests in total; whatever is still unanswered is
-    reported in ``BatchResult.missing`` instead of raising, so the answered ones are kept.
-    ``subject="text"`` compares the facts with longer passages instead of claims (see
-    ``FactClaimLinker``).
-    """
-
-    def __init__(self, llm: TextLLMClient, subject: Subject = "claim") -> None:
-        self._llm = llm
-        self._subject = subject
-        self._system = BATCH_TEXT_SYSTEM_PROMPT if subject == "text" else BATCH_SYSTEM_PROMPT
-
-    def is_derived(self, pairs: Sequence[FactClaimPair]) -> BatchResult:
-        """The answer of every pair, by pair id. Raises ``ValueError`` on duplicate ids."""
-        ids = [p.id for p in pairs]
-        if len(set(ids)) != len(ids):
-            raise ValueError("pair ids must be unique")
-
-        result = BatchResult()
-        pending = list(pairs)
-        for attempt in range(1, ATTEMPTS + 1):
-            if not pending:
-                break
-            reply = self._llm.complete_text(
-                self._system, render_batch_prompt(pending, self._subject)
-            )
-            result.usage = result.usage + reply.usage
-            answered = parse_batch_answers(reply.text, len(pending))
-            for number, derived in answered.items():
-                result.answers[pending[number - 1].id] = derived
-            pending = [p for i, p in enumerate(pending, start=1) if i not in answered]
-            if pending:
-                logger.warning(
-                    "Attempt %d/%d: %d of the pairs have no valid answer",
-                    attempt,
-                    ATTEMPTS,
-                    len(pending),
-                )
-        result.missing = [p.id for p in pending]
-        result.answers = {i: result.answers[i] for i in ids if i in result.answers}  # input order
-        return result
-
-    def link(
-        self, items: Sequence[tuple[Fact, Claim]], store: SymbolicSessionStore | None = None
-    ) -> tuple[list[FactClaimLink], BatchResult]:
-        """Links for the answered (fact, claim) pairs, in order, and the batch result. With a ``store``
-        the facts are shown with the claim(s) that announced their tool call (see ``describe_fact``).
-
-        The pair id used in the result is ``"<fact id>|<claim id>"``; a pair that got no valid
-        answer has no link and is in ``BatchResult.missing``.
-        """
-        pairs = [
-            FactClaimPair(
-                id=f"{fact.id}|{claim.id}",
-                fact_text=describe_fact(fact, store),
-                claim_text=claim.claim_text,
-            )
-            for fact, claim in items
-        ]
-        result = self.is_derived(pairs)
-        links = [
-            FactClaimLink(fact_id=fact.id, claim_id=claim.id, backed=result.answers[pair.id])
-            for (fact, claim), pair in zip(items, pairs)
-            if pair.id in result.answers
-        ]
-        return links, result

@@ -146,7 +146,17 @@ def is_verbatim(snippet: str, output: str) -> bool:
 MIN_RECOVER_CHARS = 15
 
 
-_SIMPLE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", '"': '"', "'": "'", "\\": "\\", "/": "/"}
+_SIMPLE_ESCAPES = {
+    "n": "\n",
+    "t": "\t",
+    "r": "\r",
+    "b": "\b",
+    "f": "\f",
+    '"': '"',
+    "'": "'",
+    "\\": "\\",
+    "/": "/",
+}
 _HEX4 = re.compile(r"[0-9a-fA-F]{4}")
 
 

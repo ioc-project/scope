@@ -204,6 +204,7 @@ export const ApplicationDetailsCognitiveFailures = ({
   const renderPatternDetails = (pattern: CognitiveFailurePattern) => {
     const taxonomy = getCognitiveFailureTaxonomy(pattern.code);
     const level = LEVELS.find((item) => item.value === pattern.level);
+    const protocolResponse = pattern.protocolResponse;
 
     return (
       <Stack direction="column" gap="16px" sx={{ flex: 1, minWidth: 0 }}>
@@ -261,35 +262,35 @@ export const ApplicationDetailsCognitiveFailures = ({
           endTime={endTime}
           failureCode={pattern.code}
           sessionCount={pattern.impactedSessionCount}
-          traceCount={pattern.traceCount}
-          spanCount={pattern.spanCount}
         />
 
-        <Card
-          sx={{
-            width: '100%',
-            background: 'transparent',
-            border: `1px solid ${theme.palette.vars.interactivePrimaryDefaultDefault}`
-          }}
-        >
-          <Typography
-            variant="captionSemibold"
-            component="div"
-            sx={{ color: accentText, textTransform: 'uppercase' }}
+        {protocolResponse && (
+          <Card
+            sx={{
+              width: '100%',
+              background: 'transparent',
+              border: `1px solid ${theme.palette.vars.interactivePrimaryDefaultDefault}`
+            }}
           >
-            How L9 addresses it
-          </Typography>
-          <Typography
-            variant="h6"
-            sx={{ marginTop: '8px' }}
-          >{`${pattern.protocolResponse.protocol} · ${pattern.protocolResponse.title}`}</Typography>
-          <Typography
-            variant="body2"
-            sx={{ color: mutedText, marginTop: '8px' }}
-          >
-            {pattern.protocolResponse.description}
-          </Typography>
-        </Card>
+            <Typography
+              variant="captionSemibold"
+              component="div"
+              sx={{ color: accentText, textTransform: 'uppercase' }}
+            >
+              How L9 addresses it
+            </Typography>
+            <Typography
+              variant="h6"
+              sx={{ marginTop: '8px' }}
+            >{`${protocolResponse.protocol} · ${protocolResponse.title}`}</Typography>
+            <Typography
+              variant="body2"
+              sx={{ color: mutedText, marginTop: '8px' }}
+            >
+              {protocolResponse.description}
+            </Typography>
+          </Card>
+        )}
       </Stack>
     );
   };

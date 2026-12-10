@@ -709,12 +709,10 @@ export interface CognitiveFailurePattern {
   confidence: CognitiveFailureConfidence;
   agentsInvolved: number;
   totalAlerts: number;
-  /** Traces and spans of the impacted sessions */
-  traceCount: number;
-  spanCount: number;
   /** Explanation of why the failure happened (reasoning of the CognitiveFailureReport) */
   reasoning: string;
-  protocolResponse: CognitiveFailureProtocolResponse;
+  /** Absent when there is no guidance for the failure. */
+  protocolResponse?: CognitiveFailureProtocolResponse;
   /** Number of sessions impacted by the failure */
   impactedSessionCount: number;
 }
@@ -1041,6 +1039,9 @@ export interface CognitiveFailure {
   confidence: CognitiveFailureConfidence;
   // The detector's reasoning for why the failure was flagged in this session.
   reasoning: string;
+  // `detection`: the failure happened; `risk`: it could. Only the rule-based
+  // detectors set it: without it, the failure is a detection.
+  level?: 'detection' | 'risk' | null;
 }
 
 // ---------------------------------------------------------------------------

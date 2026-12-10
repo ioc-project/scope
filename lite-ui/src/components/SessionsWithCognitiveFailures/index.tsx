@@ -41,8 +41,6 @@ export interface SessionsWithCognitiveFailuresProps {
   failureCode: string;
   // Number of sessions impacted by the failure
   sessionCount: number;
-  traceCount: number;
-  spanCount: number;
 }
 
 // The sessions impacted by a cognitive failure pattern, with a summary of
@@ -53,9 +51,7 @@ export const SessionsWithCognitiveFailures = ({
   startTime,
   endTime,
   failureCode,
-  sessionCount,
-  traceCount,
-  spanCount
+  sessionCount
 }: SessionsWithCognitiveFailuresProps) => {
   const theme = useTheme();
   const { data, isLoading } = useSessionsWithCognitiveFailures(

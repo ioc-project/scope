@@ -56,7 +56,10 @@ export const AgentsTab = () => {
     applicationId ?? '',
     debouncedStartDate,
     debouncedEndDate,
-    statefulEvalEnabled
+    statefulEvalEnabled,
+    undefined,
+    // The per-agent figures cover every session of the interval.
+    true
   );
   const statefulEvalLoading = sessionsLoading;
 

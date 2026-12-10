@@ -320,6 +320,8 @@ class CollectByApplicationResponse(BaseModel):
     successRate: float = 100.0
     errorRate: float = 0.0
     sessionList: list[CollectSessionItem] = []
+    # True when more sessions exist after this page (use ``offset`` to get them).
+    hasMore: bool = False
 
 
 # ── Cognitive observability models ────────────────────────────────────────────

@@ -160,6 +160,7 @@ export interface ApplicationSessions {
   successRate: number;
   errorRate: number;
   sessionList: SessionWithStatefulEval[];
+  hasMore?: boolean;
 }
 
 export interface Span {

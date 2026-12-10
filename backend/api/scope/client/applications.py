@@ -2012,16 +2012,22 @@ def _get_application_sessions_with_stateful_eval(
     start_time: str = "",
     end_time: str = "",
     semantic_group_id: str = "",
+    limit: int | None = None,
+    session_id: str = "",
+    offset: int = 0,
 ) -> CollectByApplicationResponse:
     """Return collect-by-application data using a single query.
 
     This variant returns sessions, stateful eval, and session metrics in one
     Neo4j query without per-session metric lookups.
     """
-    start_epoch, end_epoch = parse_epoch_range(start_time, end_time)
-
-    if start_epoch > end_epoch:
-        raise ValueError("invalid time range")
+    # No bounds at all: the latest sessions whatever their date (see ``limit``).
+    if start_time or end_time:
+        start_epoch, end_epoch = parse_epoch_range(start_time, end_time)
+        if start_epoch > end_epoch:
+            raise ValueError("invalid time range")
+    else:
+        start_epoch = end_epoch = None
 
     # Session.startTime is stored in Neo4j as a float Unix epoch (seconds), so
     # the time bounds must be passed as numeric epochs — formatting them as
@@ -2033,6 +2039,10 @@ def _get_application_sessions_with_stateful_eval(
         end_time=end_epoch,
         application_id=application_id,
         semantic_group_id=semantic_group_id or None,
+        # One more than asked, to know whether there is a next page.
+        limit=limit + 1 if limit is not None else None,
+        session_id=session_id or None,
+        offset=offset,
     )
     try:
         if isinstance(sessions_stmt, tuple):
@@ -2050,6 +2060,10 @@ def _get_application_sessions_with_stateful_eval(
 
     session_list: list[CollectSessionItem] = []
     total_duration = 0.0
+
+    has_more = limit is not None and len(rows) > limit
+    if has_more:
+        rows = rows[:limit]
 
     for row in rows:
         stateful = None
@@ -2071,7 +2085,7 @@ def _get_application_sessions_with_stateful_eval(
             sessionId=str(row["sessionId"]),
             timestamp=str(row["startTime"]),
             agents=row.get("agents") or [],
-            llms=[],
+            llms=row.get("llms") or [],
             tokens=row.get("tokens") or 0,
             status=TASK_STATUS_DONE,
             cost=row.get("cost") or 0.0,
@@ -2093,6 +2107,7 @@ def _get_application_sessions_with_stateful_eval(
         successRate=100.0,
         errorRate=0.0,
         sessionList=session_list,
+        hasMore=has_more,
     )
 
 

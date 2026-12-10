@@ -11,7 +11,7 @@ import {
 } from '@/api/scopeApi';
 import { hasCognitionProtocol } from '../CognitionProtocolsSummary/utils';
 import { SessionsTable } from './SessionsTable.tsx';
-import { Stack, SxProps, useTheme } from '@mui/material';
+import { Button, Stack, SxProps, Typography, useTheme } from '@mui/material';
 import { useDebouncedValue } from '@/utils';
 import dayjs, { Dayjs } from 'dayjs';
 import { useParams } from 'react-router-dom';
@@ -74,7 +74,10 @@ export const SessionsTableWrapper = ({
   const {
     data: sessionsData,
     error: sessionsError,
-    isLoading: sessionsLoading
+    isLoading: sessionsLoading,
+    hasMore,
+    isLoadingMore,
+    loadMore
   } = useApplicationSessionsWithStatefulEval(
     applicationId ?? applicationIdFromParams ?? '',
     debouncedStartDate,
@@ -206,6 +209,16 @@ export const SessionsTableWrapper = ({
         title={title}
         showDateInterval={showDateInterval}
       />
+      {hasMore && (
+        <Stack direction="row" alignItems="center" justifyContent="center" gap="12px">
+          <Typography variant="body2">
+            Showing the latest {sessionsData?.sessionList.length} sessions
+          </Typography>
+          <Button size="small" variant="outlined" onClick={loadMore} disabled={isLoadingMore}>
+            {isLoadingMore ? 'Loading…' : 'Load more'}
+          </Button>
+        </Stack>
+      )}
     </Stack>
   );
 };

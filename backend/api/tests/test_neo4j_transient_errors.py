@@ -150,43 +150,90 @@ def test_an_error_that_is_not_transient_is_not_retried(sleeps) -> None:
     assert session.calls == 1 and not sleeps
 
 
-# ---------------------------------------------------------------- the index created by two sessions at once
+# ---------------------------------------------------------------- the unique constraint created by two sessions at once
 
 
 class FakeDb:
-    def __init__(self, index_error=None):
-        self.index_error, self.commands = index_error, []
+    def __init__(self, constraint_error=None):
+        self.constraint_error, self.commands = constraint_error, []
 
     def execute_command(self, command, params=None):
         self.commands.append(command)
-        if command.startswith("CREATE INDEX") and self.index_error:
-            raise self.index_error
+        if command.startswith("CREATE CONSTRAINT") and self.constraint_error:
+            raise self.constraint_error
 
     def execute(self, query, params=None):
         return []
 
 
 @pytest.fixture(autouse=True)
-def _forget_indexes():
-    dal._indexed_node_types.clear()
+def _forget_constraints():
+    dal._constrained_node_types.clear()
     yield
-    dal._indexed_node_types.clear()
+    dal._constrained_node_types.clear()
 
 
 KG = ([{"id": "n1", "node_type": "Session"}], [])
 
 
-def test_an_index_that_another_session_just_created_is_not_an_error() -> None:
-    db = FakeDb(index_error=_error(INDEX_EXISTS))
+def test_a_constraint_that_another_session_just_created_is_not_an_error() -> None:
+    db = FakeDb(constraint_error=_error(INDEX_EXISTS))
 
     assert dal.ingest_normalized_kg(db, *KG) is True
 
-    assert any(c.startswith("MERGE") or "MERGE" in c for c in db.commands)
-    assert "Session" in dal._indexed_node_types
+    assert any("MERGE" in c for c in db.commands)
+    assert "Session" in dal._constrained_node_types
 
 
-def test_another_error_on_the_index_still_fails() -> None:
-    db = FakeDb(index_error=_error("Neo.ClientError.Security.Forbidden"))
+def test_another_error_on_the_constraint_still_fails() -> None:
+    db = FakeDb(constraint_error=_error("Neo.ClientError.Security.Forbidden"))
 
-    with pytest.raises(DatabaseError, match="ensure index"):
+    with pytest.raises(DatabaseError, match="unique constraint"):
+        dal.ingest_normalized_kg(db, *KG)
+
+
+def test_nodes_are_merged_under_a_unique_constraint_not_a_plain_index() -> None:
+    db = FakeDb()
+
+    dal.ingest_normalized_kg(db, [{"id": "a1", "node_type": "Agent"}], [])
+
+    assert "DROP INDEX agent_id IF EXISTS" in db.commands
+    assert (
+        "CREATE CONSTRAINT agent_id_unique IF NOT EXISTS "
+        "FOR (n:Agent) REQUIRE n.id IS UNIQUE"
+    ) in db.commands
+    assert not any(c.startswith("CREATE INDEX") for c in db.commands)
+    # The constraint comes before the first write, so a concurrent MERGE cannot duplicate.
+    assert db.commands.index(
+        "CREATE CONSTRAINT agent_id_unique IF NOT EXISTS "
+        "FOR (n:Agent) REQUIRE n.id IS UNIQUE"
+    ) < next(i for i, c in enumerate(db.commands) if "MERGE" in c)
+
+
+def test_a_name_keyed_type_is_unique_on_its_name() -> None:
+    db = FakeDb()
+
+    dal.ingest_normalized_kg(db, [{"id": "l1", "node_type": "LLM", "name": "gpt"}], [])
+
+    assert (
+        "CREATE CONSTRAINT llm_name_unique IF NOT EXISTS "
+        "FOR (n:LLM) REQUIRE n.name IS UNIQUE"
+    ) in db.commands
+
+
+def test_the_constraint_is_only_ensured_once_per_node_type() -> None:
+    db = FakeDb()
+
+    dal.ingest_normalized_kg(db, *KG)
+    dal.ingest_normalized_kg(db, *KG)
+
+    assert sum(c.startswith("CREATE CONSTRAINT") for c in db.commands) == 1
+
+
+def test_existing_duplicates_give_a_clear_error() -> None:
+    db = FakeDb(
+        constraint_error=_error("Neo.ClientError.Schema.ConstraintCreationFailed")
+    )
+
+    with pytest.raises(DatabaseError, match="several 'Session' nodes"):
         dal.ingest_normalized_kg(db, *KG)

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Goal extraction. Definitions follow ``cognitive-ontology.ttl`` (mas:Goal).
 
 The ``Goal`` / ``GoalItem`` objects are defined in ``symbolic_extractor.models``.

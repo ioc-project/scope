@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Fact extraction. Definitions follow ``cognitive-ontology.ttl`` (mas:Fact).
 
 A Fact is a proposition grounded in provenance external to agent generation. Only the

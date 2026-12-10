@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Link a claim to a fact: is the claim supported by (derived from) the fact?
 
 For one (fact, claim) pair an LLM answers a yes/no question: does the fact support the claim,

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """``SystemCapabilityExtractor``: what an agent is able to do, from its system prompt (one request per agent)."""
 
 import json

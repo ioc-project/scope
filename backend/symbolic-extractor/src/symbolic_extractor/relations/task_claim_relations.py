@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Which claims fulfil a task? ``fulfils`` (claim -> task).
 
 The claims ``produced_by`` a task (see ``SymbolicExtractor._link_produced_by``) are what the agent

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """The usage report counts every request that was paid for, and says how its cost was priced."""
 
 from types import SimpleNamespace

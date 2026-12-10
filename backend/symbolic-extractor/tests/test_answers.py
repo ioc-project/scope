@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """``answers`` (Claim -> Goal): the claims of the LLM call that wrote the final answer answer the goal."""
 
 from symbolic_extractor import SymbolicExtractor

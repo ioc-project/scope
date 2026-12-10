@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """The extraction pipeline: which extractors and relation extractors run, in which order.
 
 Shared by the CLI (``__main__``) and the queue worker, so both extract the same way.

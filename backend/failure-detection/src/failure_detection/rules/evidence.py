@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """CE-1: conclusions without evidence.
 
 Each rule has a `risk` half (live: the precondition is open) and a `detect` half (final: it

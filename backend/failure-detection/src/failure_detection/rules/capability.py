@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """DC-4 CM and DE-1-MR: work given to an agent that cannot do it.
 
 They use the capabilities of the agents and the `supports` edges the extractor judged (one

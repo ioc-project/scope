@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """The enrichment of a fact: the tool, its arguments, and the claim that announced the call."""
 
 import json

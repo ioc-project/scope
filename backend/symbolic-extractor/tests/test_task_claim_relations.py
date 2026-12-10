@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """``produced_by`` (Claim -> Task) and ``TaskClaimRelationExtractor``: which claims fulfil their task."""
 
 import pytest

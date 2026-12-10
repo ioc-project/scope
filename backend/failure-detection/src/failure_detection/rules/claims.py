@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Rules about how a claim changes along its chain: CS-1 (sycophancy), DC-2 and IE-1.
 
 Certainty and assertiveness levels are placeholders until the claim force values are fixed:

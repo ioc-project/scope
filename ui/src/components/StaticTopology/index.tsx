@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { memo, useMemo } from 'react';
 import { Box, CircularProgress, Typography, useTheme } from '@mui/material';
 import { useParams } from 'react-router';
 import { GenericGraph } from '../GenericGraph/GenericGraph';
@@ -201,7 +202,16 @@ const transformTopologyToGraphData = (
   return { nodes, edges };
 };
 
-export const StaticTopology = () => {
+// Stable reference: a new layout object makes the graph re-layout on each render.
+const DAGRE_LAYOUT = {
+  type: 'dagre',
+  rankdir: 'TB',
+  nodesep: 60,
+  ranksep: 80,
+  nodeSize: 180
+} as const;
+
+const StaticTopologyComponent = () => {
   const theme = useTheme();
   const { applicationId } = useParams();
   const {
@@ -211,6 +221,87 @@ export const StaticTopology = () => {
   } = useStaticTopology(applicationId ?? '');
   const { data: agentToolsData, isLoading: agentToolsLoading } =
     useApplicationAgentTools(applicationId ?? '');
+
+  // Memoized so the 2s polling of the parent page doesn't rebuild the graph.
+  const graphData = useMemo(
+    () =>
+      topology?.nodes
+        ? transformTopologyToGraphData(topology, agentToolsData)
+        : null,
+    [topology, agentToolsData]
+  );
+
+  const { nodeProps, edgeProps } = useMemo(() => {
+    const getNodeFill = (d: any) => {
+      const nodeType = d.data?.data?.nodeType || d.data?.type;
+      if (nodeType === 'tool') {
+        return (
+          theme.palette.vars[TagBackgroundColorVariants.AccentDWeak] ||
+          theme.palette.grey[200]
+        );
+      }
+      return (
+        theme.palette.vars?.[TagBackgroundColorVariants.AccentAWeak] ||
+        theme.palette.background.paper
+      );
+    };
+
+    const getNodeStroke = (d: any) => {
+      const nodeType = d.data?.data?.nodeType || d.data?.type;
+      if (nodeType === 'tool') {
+        return (
+          theme.palette.vars[TagBackgroundColorVariants.AccentDWeak] ||
+          theme.palette.secondary.main
+        );
+      }
+      return (
+        theme.palette.vars?.[TagBackgroundColorVariants.AccentAWeak] ||
+        theme.palette.primary.main
+      );
+    };
+
+    const getEdgeLineDash = (d: any) => {
+      if (d.data?.data?.isToolEdge || d.data?.isToolEdge) {
+        return [4, 4];
+      }
+      return undefined;
+    };
+
+    const getEdgeStroke = (d: any) => {
+      if (d.data?.data?.isToolEdge || d.data?.isToolEdge) {
+        return (
+          theme.palette.vars[TagBackgroundColorVariants.AccentDWeak] ||
+          theme.palette.secondary.main
+        );
+      }
+      return (
+        theme.palette.vars?.interactivePrimaryDefaultDefault ||
+        theme.palette.primary.main
+      );
+    };
+
+    return {
+      nodeProps: {
+        style: {
+          size: [NODE_MAX_WIDTH, 60],
+          fill: getNodeFill,
+          stroke: getNodeStroke,
+          // Truncate long labels with an ellipsis on a single line
+          labelWordWrap: true,
+          labelMaxLines: 1,
+          labelMaxWidth: NODE_MAX_WIDTH - NODE_LABEL_HORIZONTAL_PADDING * 2,
+          labelPadding: [0, NODE_LABEL_HORIZONTAL_PADDING]
+        }
+      },
+      edgeProps: {
+        style: {
+          stroke: getEdgeStroke,
+          endArrowFill: getEdgeStroke,
+          lineDash: getEdgeLineDash
+        }
+      }
+    };
+  }, [theme]);
 
   if (isLoading || agentToolsLoading) {
     return (
@@ -228,7 +319,7 @@ export const StaticTopology = () => {
     );
   }
 
-  if (error || !topology || !topology.nodes) {
+  if (error || !topology || !graphData) {
     return (
       <Box
         sx={{
@@ -244,67 +335,11 @@ export const StaticTopology = () => {
     );
   }
 
-  const graphData = transformTopologyToGraphData(topology, agentToolsData);
-
-  const getNodeFill = (d: any) => {
-    const nodeType = d.data?.data?.nodeType || d.data?.type;
-    if (nodeType === 'tool') {
-      return (
-        theme.palette.vars[TagBackgroundColorVariants.AccentDWeak] ||
-        theme.palette.grey[200]
-      );
-    }
-    return (
-      theme.palette.vars?.[TagBackgroundColorVariants.AccentAWeak] ||
-      theme.palette.background.paper
-    );
-  };
-
-  const getNodeStroke = (d: any) => {
-    const nodeType = d.data?.data?.nodeType || d.data?.type;
-    if (nodeType === 'tool') {
-      return (
-        theme.palette.vars[TagBackgroundColorVariants.AccentDWeak] ||
-        theme.palette.secondary.main
-      );
-    }
-    return (
-      theme.palette.vars?.[TagBackgroundColorVariants.AccentAWeak] ||
-      theme.palette.primary.main
-    );
-  };
-
-  const getEdgeLineDash = (d: any) => {
-    if (d.data?.data?.isToolEdge || d.data?.isToolEdge) {
-      return [4, 4];
-    }
-    return undefined;
-  };
-
-  const getEdgeStroke = (d: any) => {
-    if (d.data?.data?.isToolEdge || d.data?.isToolEdge) {
-      return (
-        theme.palette.vars[TagBackgroundColorVariants.AccentDWeak] ||
-        theme.palette.secondary.main
-      );
-    }
-    return (
-      theme.palette.vars?.interactivePrimaryDefaultDefault ||
-      theme.palette.primary.main
-    );
-  };
-
   return (
     <Box sx={{ width: '100%', height: '100%', minHeight: 500 }}>
       <GenericGraph
         data={graphData as any}
-        layout={{
-          type: 'dagre',
-          rankdir: 'TB',
-          nodesep: 60,
-          ranksep: 80,
-          nodeSize: 180
-        }}
+        layout={DAGRE_LAYOUT}
         /*
         layout={{
           type: 'd3-force',
@@ -324,27 +359,12 @@ export const StaticTopology = () => {
         }}
         */
         showNodeLabelTooltip
-        nodeProps={{
-          style: {
-            size: [NODE_MAX_WIDTH, 60],
-            fill: getNodeFill,
-            stroke: getNodeStroke,
-            // Truncate long labels with an ellipsis on a single line
-            labelWordWrap: true,
-            labelMaxLines: 1,
-            labelMaxWidth: NODE_MAX_WIDTH - NODE_LABEL_HORIZONTAL_PADDING * 2,
-            labelPadding: [0, NODE_LABEL_HORIZONTAL_PADDING]
-          }
-        }}
-        edgeProps={{
-          style: {
-            stroke: getEdgeStroke,
-            endArrowFill: getEdgeStroke,
-            lineDash: getEdgeLineDash
-          }
-        }}
+        nodeProps={nodeProps}
+        edgeProps={edgeProps}
         waitForLayout
       />
     </Box>
   );
 };
+
+export const StaticTopology = memo(StaticTopologyComponent);

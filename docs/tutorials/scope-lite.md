@@ -4,7 +4,7 @@
 
 ## What it is
 
-SCOPE Lite runs the normalization, metric (MCE) and cognitive-failure workers as threads of **one
+SCOPE Lite runs the normalization, metric (MCE), cognitive-failure and cognition-protocols workers as threads of **one
 host process**. It receives OpenTelemetry spans itself, so it replaces the OTel collector, ClickHouse,
 RabbitMQ and the session-end trigger of the full deployment. The only service it needs is **Neo4j**,
 which holds the knowledge graph.
@@ -13,7 +13,8 @@ which holds the knowledge graph.
 your app ──OTLP/HTTP :4318 or gRPC :4317──► scope-lite ──► Neo4j
                               ├─ spool (per-session JSONL on disk)
                               ├─ normalize ─► MCE metrics
-                              └─ normalize ─► cognitive failures
+                              ├─ normalize ─► cognitive failures
+                              └─ normalize ─► cognition protocols
 ```
 
 Use it to try SCOPE on a laptop or to analyse a handful of agent runs. It is not a substitute for the
@@ -187,6 +188,7 @@ SCOPE Lite and can be used on its own.
 | `SCOPE_LITE_MCE_JUDGE` | `auto` | `on`, `off`, or `auto` (on when a model is configured): the metrics a judge model scores (AnswerRelevancy, GoalSuccessRate, Groundedness, ...). `off` computes only the metrics derived from the graph (Duration, Cost, ToolErrorRate, ...) and makes no model call for MCE |
 | `SCOPE_LITE_MCE_CONFIG` | `<home>/mce_config.yaml`, else the MCE default | Metrics to compute |
 | `SCOPE_LITE_FAILURES` | `auto` | `on`, `off`, or `auto` (on when a model is configured) |
+| `SCOPE_LITE_PROTOCOLS` | `on` | `on` or `off`: detect which Cognition protocols (ACCORD, CONCORD, ...) a session used and evaluate the ones it activated. Detection makes no model call; the protocols' metrics may, through the same model settings as the MCE judge metrics |
 | `SCOPE_LITE_FAILURE_CONFIG` | `<home>/cognitive_failure_config.yaml` | Cognitive failures to look for |
 | `SCOPE_LITE_RETENTION_MAX_AGE_DAYS` | unset | Remove sessions older than this (by their own end time) |
 | `SCOPE_LITE_RETENTION_MAX_SESSIONS` | unset | Keep at most this many sessions: the oldest beyond it are removed |

@@ -85,6 +85,7 @@ class LiteConfig:
     mce: str = "on"  # on | off
     mce_judge: str = "auto"  # on | off | auto: the MCE metrics a judge model scores (on when a model is configured)
     failures: str = "auto"  # on | off | auto (on when a model is configured)
+    protocols: str = "on"  # on | off: detect and evaluate the Cognition protocols (ACCORD, CONCORD, ...)
     retention_max_age_days: float | None = None  # sessions older than this leave the graph; None: no age limit
     retention_max_sessions: int | None = None  # at most this many sessions stay in the graph; None: no limit
     retention_min_sessions: int = 0  # the newest sessions that are never removed
@@ -132,6 +133,9 @@ class LiteConfig:
             return self.mce_judge == "on"
         return bool(os.getenv("OPENAI_API_KEY") or os.getenv("LLM_BASE_MODEL_URL_MCE"))
 
+    def protocols_enabled(self) -> bool:
+        return self.protocols == "on"
+
     def failures_enabled(self) -> bool:
         if self.failures != "auto":
             return self.failures == "on"
@@ -171,6 +175,7 @@ class LiteConfig:
             mce=_flag("SCOPE_LITE_MCE", "on"),
             mce_judge=_flag("SCOPE_LITE_MCE_JUDGE", "auto"),
             failures=_flag("SCOPE_LITE_FAILURES", "auto"),
+            protocols=_flag("SCOPE_LITE_PROTOCOLS", "on"),
             mce_config=path("SCOPE_LITE_MCE_CONFIG"),
             failure_config=path("SCOPE_LITE_FAILURE_CONFIG"),
         )

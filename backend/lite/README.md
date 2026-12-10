@@ -1,7 +1,7 @@
 # SCOPE Lite
 
 One host daemon instead of the Docker stack. It receives OTLP/HTTP spans, spools them per session on
-disk, normalizes a finished session into Neo4j, then runs the MCE metrics and cognitive-failure
+disk, normalizes a finished session into Neo4j, then runs the MCE metrics, the cognition-protocols detection and the cognitive-failure
 detection on a bounded thread pool. No RabbitMQ, ClickHouse or OTel collector.
 
 ```bash
@@ -30,10 +30,12 @@ Guide and settings: [docs/tutorials/scope-lite.md](../../docs/tutorials/scope-li
 | `pipeline.py`, `daemon.py` | Wiring, recovery, start/stop |
 | `cli.py`, `service.py` | `scope-lite` command, launchd/systemd units |
 
+How a session goes from spans to the graph and the analysis jobs: [docs/how-it-works.md](docs/how-it-works.md).
+
 ## Reuse, not copy
 
 The logic lives in the libraries the workers use: `norm`, `mce.client.MCEWorkerService`, and
-`cognitive_failure_worker.{agent,detector,failures}`. Lite does not import `worker_base` or RabbitMQ.
+`cognitive_failure_worker.{agent,detector,failures}`, `cognition_protocols_worker.{kg,detectors,evaluators,reports}`. Lite does not import `worker_base` or RabbitMQ.
 The glue the workers keep in their `BaseWorker` subclasses (the model call, the trajectory read and
 the report write of the failure detector, the MCE service setup) is re-implemented in `analysis.py`:
 if the workers' glue changes, check it. `data/cognitive_failure_config.yaml` is a copy of

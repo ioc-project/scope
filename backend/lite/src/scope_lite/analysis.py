@@ -1,9 +1,10 @@
 #  Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
 #  SPDX-License-Identifier: Apache-2.0
-"""The analysis jobs that follow a normalization: MCE metrics and cognitive-failure detection.
+"""The analysis jobs that follow a normalization: MCE metrics, cognitive-failure detection and cognition protocols.
 
-Both read the session from the graph the normalization just wrote and write their results back to it. The logic
-is the one of the two workers' libraries (``MCEWorkerService``, ``cognitive_failure_worker.agent``); only the
+They read the session from the graph the normalization just wrote and write their results back to it. The logic
+is the one of the workers' libraries (``MCEWorkerService``, ``cognitive_failure_worker.agent``,
+``cognition_protocols_worker``); only the
 small glue around them, which the workers keep in their ``BaseWorker`` subclasses, is here.
 """
 
@@ -222,6 +223,75 @@ class FailureDetector:
         return True
 
 
+class ProtocolRunner:
+    """Detects the Cognition protocols a session used and evaluates the ones it activated.
+
+    The steps are those of ``CognitionProtocolsWorker._process``: detect from the session's graph, record the
+    findings, then attach each activated protocol's metrics to its execution report. ``reader``, ``writer``,
+    ``detectors`` and ``evaluators`` can be given (tests); by default they are the worker's own.
+    """
+
+    def __init__(self, reader: Any = None, writer: Any = None, detectors: Any = None, evaluators: Any = None):
+        self._reader = reader
+        self._writer = writer
+        self._detectors = detectors
+        self._evaluators = evaluators
+        self._lock = threading.Lock()
+
+    def _parts(self) -> tuple[Any, Any, dict[str, Any]]:
+        with self._lock:
+            from cognition_protocols_worker import kg
+            from cognition_protocols_worker.evaluators import default_registry
+
+            if self._reader is None:
+                self._reader = kg.reader()
+            if self._writer is None:
+                self._writer = kg.writer()
+            if self._evaluators is None:
+                self._evaluators = {e.name: e for e in default_registry().evaluators()}
+            return self._reader, self._writer, self._evaluators
+
+    def run(self, session_id: str) -> bool:
+        from cognition_protocols_worker import kg
+        from cognition_protocols_worker.detectors import detect
+        from cognition_protocols_worker.reports import record_findings
+
+        reader, writer, evaluators = self._parts()
+        findings = detect(kg.fetch_session(reader, session_id), self._detectors)
+        activated = [name for name, found in findings.items() if found.activated]
+        logger.info(
+            "Session %s: protocols enabled=%s activated=%s",
+            session_id,
+            [name for name, found in findings.items() if found.enabled],
+            activated,
+        )
+        if not record_findings(writer, session_id, findings):
+            logger.warning("Session %s is not in the graph: no protocol finding written", session_id)
+            return False
+        ok = True
+        for name in activated:
+            evaluator = evaluators.get(name)
+            if evaluator is None:
+                continue
+            try:
+                evaluation = evaluator.evaluate(session_id)
+            except Exception:
+                logger.exception("Session %s: evaluating protocol %s failed", session_id, name)
+                ok = False
+                continue
+            if not writer.save_protocol_execution_metrics(session_id, name, evaluation.passed):
+                ok = False
+                continue
+            logger.info(
+                "Session %s: protocol %s: %d metric(s) stored, %d skipped",
+                session_id,
+                name,
+                len(evaluation.passed),
+                len(evaluation.failed),
+            )
+        return ok
+
+
 def preload_model_clients() -> None:
     """Import the HTTP stack of the model clients now, on the calling thread.
 
@@ -235,10 +305,15 @@ def preload_model_clients() -> None:
     import openai  # noqa: F401
 
 
-def follow_ups(config: LiteConfig, mce: MCERunner | None = None, detector: FailureDetector | None = None) -> tuple:
+def follow_ups(
+    config: LiteConfig,
+    mce: MCERunner | None = None,
+    detector: FailureDetector | None = None,
+    protocols: ProtocolRunner | None = None,
+) -> tuple:
     """The jobs that run after a session is normalized, as the pipeline wants them: ``session_id -> Job``."""
     jobs = []
-    if config.failures_enabled() or (config.mce == "on" and config.judge_enabled()):
+    if config.failures_enabled() or config.protocols_enabled() or (config.mce == "on" and config.judge_enabled()):
         preload_model_clients()
     if config.mce == "on":
         runner = mce or MCERunner(config)
@@ -252,4 +327,7 @@ def follow_ups(config: LiteConfig, mce: MCERunner | None = None, detector: Failu
             jobs.append(lambda session_id: Job("failures", session_id, partial(found.run, session_id), pool=LLM))
         else:
             logger.warning("No cognitive failure is configured: nothing will be detected")
+    if config.protocols_enabled():
+        runner_p = protocols or ProtocolRunner()
+        jobs.append(lambda session_id: Job("protocols", session_id, partial(runner_p.run, session_id), pool=LLM))
     return tuple(jobs)

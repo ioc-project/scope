@@ -21,6 +21,7 @@ dependencies = [
     "ioc-scope-mce-client",
     "ioc-scope-retention",
     "cognitive-failure-worker",
+    "cognition-protocols-worker",
     "opentelemetry-proto>=1.20",
     "grpcio>=1.60",
     "openai>=1.0.0",
@@ -42,6 +43,7 @@ ioc-scope-api = { workspace = true }
 ioc-scope-mce-client = { workspace = true }
 ioc-scope-retention = { workspace = true }
 cognitive-failure-worker = { workspace = true }
+cognition-protocols-worker = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/scope_lite"]

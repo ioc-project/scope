@@ -69,7 +69,7 @@ kubectl -n scope port-forward svc/scope 8080:8080   # then open http://localhost
 
 ### SCOPE Lite (one machine, no containers)
 
-For a laptop or a handful of runs, `backend/lite` (with the `backend/retention` library that prunes old sessions) runs the norm, MCE and cognitive-failure workers
+For a laptop or a handful of runs, `backend/lite` (with the `backend/retention` library that prunes old sessions) runs the norm, MCE, cognitive-failure and cognition-protocols workers
 in one host daemon that also receives the OTLP spans: no collector, ClickHouse or RabbitMQ, only
 Neo4j. `uv sync --package ioc-scope-lite`, then `scope-lite init` and `scope-lite run` from
 `backend/`; it listens on `127.0.0.1:4318` (HTTP) and `:4317` (gRPC) by default and `scope-lite status` shows the sessions.

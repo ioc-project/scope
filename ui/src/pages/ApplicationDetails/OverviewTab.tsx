@@ -53,7 +53,7 @@ export const OverviewTab = () => {
     data: liveSessionsData,
     error: liveSessionsError,
     isLoading: liveSessionsLoading
-  } = useLiveSessions(applicationId ?? '', liveTopologyEnabled);
+  } = useLiveSessions(applicationId ?? '', liveTopologyEnabled, false);
 
   const { llms = [] } =
     applicationList?.applications.find(

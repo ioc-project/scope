@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import {
   ExecutionTrace,
@@ -12,14 +12,11 @@ import {
 } from '@/components';
 import { ExecutionTimeline } from '@/components/ExecutionTimeline';
 import { useParams } from 'react-router';
-import { useTimeRangeStore } from '@/store';
 import {
   formatDurationMs,
-  getDisplayedResultsCount,
-  formatTwoDecimals
+  getDisplayedResultsCount
 } from '@/utils';
-import { useApplicationSessionsWithStatefulEval } from '@/api/scopeApi';
-import { Session } from '@/types/scope.type';
+import { useApplicationSession } from '@/api/scopeApi';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 
 interface OverviewTabProps {
@@ -28,44 +25,35 @@ interface OverviewTabProps {
   duration?: string | number;
 }
 
-export const OverviewTab = ({
-  costDollars = '0',
-  totalTokens = '0',
-  duration = '0'
-}: OverviewTabProps) => {
+// The props are kept for the callers but no longer used: they came from a list
+// lookup that gave fake zeros for a session outside the list.
+export const OverviewTab = (_props: OverviewTabProps) => {
   const { sessionId, applicationId } = useParams();
-  const { startDate, endDate } = useTimeRangeStore();
   const insightsEnabled = useFeatureFlag('insights');
-  const { data: collectData } = useApplicationSessionsWithStatefulEval(
+  // The session is fetched by id, not looked up in a (time-limited) list: a
+  // session outside the list used to show 0 everywhere.
+  const { data: session } = useApplicationSession(
     applicationId ?? '',
-    startDate ?? 0,
-    endDate ?? 0
+    sessionId ?? ''
   );
-  const lastSessionSignatureRef = useRef<string>('');
-  const [liveDuration, setLiveDuration] = useState<string | number>(duration);
-  const [liveCost, setLiveCost] = useState<string | number>(costDollars);
-  const [liveTokens, setLiveTokens] = useState<string | number>(totalTokens);
+
+  // "—" when the value is unknown (not computed yet / not found), never a fake 0.
+  const liveCost =
+    typeof session?.cost === 'number'
+      ? session.cost.toFixed(3)
+      : '—';
+  const liveTokens =
+    typeof session?.tokens === 'number'
+      ? getDisplayedResultsCount(session.tokens)
+      : '—';
+  const liveDuration =
+    typeof session?.duration === 'number'
+      ? formatDurationMs(session.duration)
+      : '—';
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [sessionId]);
-
-  useEffect(() => {
-    if (!collectData?.sessionList) return;
-    const currentSession = collectData.sessionList.find(
-      (s: Session) => s?.sessionId === sessionId
-    );
-    const sessionSignature = `${currentSession?.duration}:${currentSession?.tokens}:${currentSession?.cost}`;
-    if (sessionSignature === lastSessionSignatureRef.current) return;
-    if (currentSession) {
-      setLiveCost(formatTwoDecimals(currentSession.cost ?? costDollars));
-      setLiveTokens(
-        getDisplayedResultsCount(currentSession.tokens ?? totalTokens)
-      );
-      setLiveDuration(formatDurationMs(currentSession.duration ?? duration));
-      lastSessionSignatureRef.current = sessionSignature;
-    }
-  }, [collectData?.sessionList, sessionId, applicationId, startDate, endDate]);
 
   return (
     <Stack
@@ -91,12 +79,12 @@ export const OverviewTab = ({
             <Stack direction={'row'} gap={'16px'}>
               <WidgetCard
                 title={'Cost'}
-                content={<Typography variant="h5">{liveCost}$</Typography>}
+                content={<Typography variant="h5">{liveCost === '—' ? liveCost : `${liveCost}$`}</Typography>}
               />
               <WidgetCard
                 title={'Token Usage'}
                 content={
-                  <Typography variant="h5">{liveTokens} tokens</Typography>
+                  <Typography variant="h5">{liveTokens === '—' ? liveTokens : `${liveTokens} tokens`}</Typography>
                 }
               />
               <WidgetCard

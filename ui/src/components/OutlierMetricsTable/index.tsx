@@ -6,12 +6,50 @@
 import { useImpactAssessmentSession } from '@/api/scopeApi';
 import { OutlierMetric, Unit } from '@/types/scope.type';
 import { OutlierMetricsTable } from './OutlierMetricsTable';
+import { OutlierDelta } from './types';
 import { useMemo } from 'react';
 import { metricCatalog, unitSuffix } from '@/common';
 import { formatDurationMs, formatTwoDecimals } from '@/utils/stringUtils';
 import { formatMetricValue } from '@/utils/metrics';
 import { useParams } from 'react-router';
 import { useNormalBehaviourReport } from '@/api/scopeApi';
+
+const formatPercent = (value: number) =>
+  `${Math.abs(value) >= 10 ? Math.round(value) : value.toFixed(1)}%`;
+
+/**
+ * How far the value is from the expected one, as text + arrow direction + tone.
+ * - scores (percentage unit, 0..1): percentage points, since a relative % of a
+ *   score is misleading (and undefined when the expected score is 0);
+ * - other units: relative % of the expected value; when that is 0 there is no
+ *   relative change, so the absolute difference is shown instead.
+ * Higher is worse for cost, duration and counts, better for scores.
+ */
+const computeDelta = (
+  value: number,
+  expected: number,
+  unit: Unit
+): OutlierDelta | undefined => {
+  if (!Number.isFinite(value) || !Number.isFinite(expected)) return undefined;
+  const diff = value - expected;
+  const sign = diff > 0 ? '+' : diff < 0 ? '-' : '';
+  const direction = diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat';
+  const higherIsBetter = unit === Unit.Percentage;
+  const tone =
+    diff === 0 ? 'neutral' : diff > 0 === higherIsBetter ? 'good' : 'bad';
+
+  let text: string;
+  if (diff === 0) {
+    text = '0%';
+  } else if (unit === Unit.Percentage) {
+    text = `${sign}${Math.abs(diff * 100).toFixed(1)} pts`;
+  } else if (expected !== 0) {
+    text = `${sign}${formatPercent(Math.abs(diff / expected) * 100)}`;
+  } else {
+    text = `${sign}${formatMetricValue(Math.abs(diff), unit)}`;
+  }
+  return { text, direction, tone };
+};
 
 interface OutlierMetricsTableWrapperProps {
   sessionId: string;
@@ -45,46 +83,55 @@ export const OutlierMetricsTableWrapper = ({
     return map;
   }, [normalBehaviourReportData]);
 
-  const outlierMetricsData = useMemo(() => {
-    const outlierMetricsWithImpactAssessment = impactAssessmentData?.filter(
-      (item) =>
-        outlierMetrics.some((metric) => metric.metricKey === item.metric_name)
-    );
-    return outlierMetricsWithImpactAssessment?.map((item) => {
-      const metricValue =
-        outlierMetrics.find((metric) => metric.metricKey === item.metric_name)
-          ?.value?.value ?? 0;
-      const metricUnit =
-        outlierMetrics.find((metric) => metric.metricKey === item.metric_name)
-          ?.value?.unit ?? Unit.Scalar;
-      const formattedValue = formatMetricValue(metricValue, metricUnit);
+  // One row per outlier metric of the session. The impact assessment (which
+  // agent contributes most) only enriches the rows: when it is missing or does
+  // not cover a metric, the row is still shown, just without a contributor.
+  const outlierMetricsData = useMemo(
+    () =>
+      outlierMetrics.map((outlierMetric) => {
+        const metricUnit = outlierMetric.value?.unit ?? Unit.Scalar;
+        const centroid = normalBehaviourByMetric.get(outlierMetric.metricKey);
+        const agents =
+          impactAssessmentData?.find(
+            (item) => item.metric_name === outlierMetric.metricKey
+          )?.agents ?? [];
+        const rootContributorAgent = agents.length
+          ? agents.reduce((best, agent) =>
+              agent.value.value > best.value.value ? agent : best
+            ).agent_name
+          : '';
 
-      const centroid = normalBehaviourByMetric.get(item.metric_name);
-      const formattedExpectedValue =
-        centroid != null ? formatMetricValue(Number(centroid), metricUnit) : '';
-
-      const rootContributorAgent =
-        item.agents.find(
-          (agent) =>
-            agent.value.value ===
-            Math.max(...item.agents.map((agent) => agent.value.value))
-        )?.agent_name ?? '';
-
-      return {
-        metricKey: item.metric_name,
-        metricName:
-          metricCatalog[item.metric_name as keyof typeof metricCatalog].name,
-        metricValue: formattedValue,
-        expectedValue: formattedExpectedValue,
-        rootContributorAgent: rootContributorAgent
-      };
-    });
-  }, [impactAssessmentData, outlierMetrics, normalBehaviourByMetric]);
+        return {
+          metricKey: outlierMetric.metricKey,
+          metricName:
+            metricCatalog[outlierMetric.metricKey as keyof typeof metricCatalog]
+              ?.name ?? outlierMetric.metricName,
+          metricValue: formatMetricValue(
+            outlierMetric.value?.value ?? 0,
+            metricUnit
+          ),
+          delta:
+            centroid != null
+              ? computeDelta(
+                  outlierMetric.value?.value ?? 0,
+                  Number(centroid),
+                  metricUnit
+                )
+              : undefined,
+          expectedValue:
+            centroid != null
+              ? formatMetricValue(Number(centroid), metricUnit)
+              : '',
+          rootContributorAgent
+        };
+      }),
+    [impactAssessmentData, outlierMetrics, normalBehaviourByMetric]
+  );
 
   return (
     <OutlierMetricsTable
       data={outlierMetricsData ?? []}
-      isLoading={isLoadingImpactAssessment}
+      isLoading={false}
       isError={isErrorImpactAssessment}
     />
   );

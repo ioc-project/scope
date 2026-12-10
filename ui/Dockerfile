@@ -1,10 +1,12 @@
 
 # Pull base image.
-FROM node:20-alpine AS build
+# The build output (static assets) is platform-independent, so run this stage natively on the
+# builder's platform. Emulating arm64 under QEMU crashes node/yarn (illegal instruction).
+FROM --platform=$BUILDPLATFORM node:20-alpine AS build
 
-# Install packages
+# Install packages (yarn already ships with the node image; `apk add yarn` would pull in Alpine's
+# own nodejs instead)
 RUN apk add --update \
-  yarn \
   curl \
   envsubst
 

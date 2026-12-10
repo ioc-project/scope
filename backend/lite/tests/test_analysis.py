@@ -101,12 +101,13 @@ def test_follow_ups_follow_the_flags(monkeypatch, tmp_path):
     for var in ("OPENAI_API_KEY", "LLM_BASE_MODEL_URL_MCE"):
         monkeypatch.delenv(var, raising=False)
     only_mce = follow_ups(config(tmp_path))
-    assert [f("s1").name for f in only_mce] == ["mce"]
-    assert follow_ups(config(tmp_path, mce="off")) == ()
+    assert [f("s1").name for f in only_mce] == ["mce", "protocols"]
+    assert [f("s1").name for f in follow_ups(config(tmp_path, mce="off"))] == ["protocols"]
+    assert follow_ups(config(tmp_path, mce="off", protocols="off")) == ()
     monkeypatch.setenv("OPENAI_API_KEY", "k")
     both = follow_ups(config(tmp_path))
     jobs = [f("s1") for f in both]
-    assert [j.name for j in jobs] == ["mce", "failures"] and {j.pool for j in jobs} == {LLM}
+    assert [j.name for j in jobs] == ["mce", "failures", "protocols"] and {j.pool for j in jobs} == {LLM}
 
 
 # --- the metrics scored by a judge model can be left out ------------------------------------------------------------
@@ -188,9 +189,9 @@ def test_with_the_judge_the_config_is_used_as_it_is(monkeypatch, tmp_path):
 
 def test_a_config_of_judge_metrics_only_runs_no_mce_job_without_the_judge(monkeypatch, tmp_path):
     source = write_mce(tmp_path, {"Session": ["AnswerRelevancy", "GoalSuccessRate"]})
-    off = config(tmp_path, mce_judge="off", mce_config=source, failures="off")
+    off = config(tmp_path, mce_judge="off", mce_config=source, failures="off", protocols="off")
     assert follow_ups(off) == ()
-    on = config(tmp_path, mce_judge="on", mce_config=source, failures="off")
+    on = config(tmp_path, mce_judge="on", mce_config=source, failures="off", protocols="off")
     assert len(follow_ups(on)) == 1
 
 
@@ -199,8 +200,9 @@ def test_a_config_of_judge_metrics_only_runs_no_mce_job_without_the_judge(monkey
     [
         ({"failures": "on", "mce": "off"}, True),
         ({"failures": "off", "mce": "on", "mce_judge": "on"}, True),
-        ({"failures": "off", "mce": "on", "mce_judge": "off"}, False),
-        ({"failures": "off", "mce": "off"}, False),
+        ({"failures": "off", "mce": "on", "mce_judge": "off", "protocols": "off"}, False),
+        ({"failures": "off", "mce": "off", "protocols": "off"}, False),
+        ({"failures": "off", "mce": "off", "protocols": "on"}, True),  # protocol metrics may use a judge model
     ],
 )
 def test_the_model_clients_are_imported_before_any_job_thread_when_a_job_may_call_a_model(
@@ -212,3 +214,99 @@ def test_the_model_clients_are_imported_before_any_job_thread_when_a_job_may_cal
     monkeypatch.setattr(analysis, "MCERunner", lambda cfg: SimpleNamespace(has_metrics=True, run=lambda s: True))
     follow_ups(config(tmp_path, **kw))
     assert bool(calls) is preloaded
+
+
+# --- cognition protocols ---------------------------------------------------------------------------------------------
+
+
+class FakeEvaluation:
+    def __init__(self, passed, failed=()):
+        self.passed, self.failed = list(passed), list(failed)
+
+
+class FakeEvaluator:
+    def __init__(self, name, error=None):
+        self.name, self.error, self.calls = name, error, []
+
+    def evaluate(self, session_id):
+        self.calls.append(session_id)
+        if self.error:
+            raise self.error
+        return FakeEvaluation(["m1", "m2"], ["s1"])
+
+
+class FakeWriter:
+    def __init__(self, ok=True):
+        self.ok, self.saved = ok, []
+
+    def save_protocol_execution_metrics(self, session_id, protocol, passed):
+        self.saved.append((session_id, protocol, passed))
+        return self.ok
+
+
+def protocol_runner(monkeypatch, findings, recorded=True, **kw):
+    from cognition_protocols_worker import detectors, kg, reports
+
+    monkeypatch.setattr(kg, "fetch_session", lambda reader, sid: {"session": sid})
+    monkeypatch.setattr(detectors, "detect", lambda context, selected: findings)
+    monkeypatch.setattr(reports, "record_findings", lambda writer, sid, found: recorded)
+    return analysis.ProtocolRunner(reader=object(), **kw)
+
+
+def finding(name, enabled=True, activated=False):
+    from cognition_protocols_worker.detectors.base import ProtocolFinding
+
+    return ProtocolFinding(protocol=name, enabled=enabled, activated=activated)
+
+
+def test_activated_protocols_are_evaluated_and_their_metrics_stored(monkeypatch):
+    accord, concord = FakeEvaluator("accord"), FakeEvaluator("concord")
+    writer = FakeWriter()
+    runner = protocol_runner(
+        monkeypatch,
+        {"accord": finding("accord", activated=True), "concord": finding("concord")},
+        writer=writer,
+        evaluators={"accord": accord, "concord": concord},
+    )
+    assert runner.run("s1") is True
+    assert accord.calls == ["s1"] and concord.calls == []  # enabled only: not evaluated
+    assert writer.saved == [("s1", "accord", ["m1", "m2"])]
+
+
+def test_a_session_missing_from_the_graph_is_not_evaluated(monkeypatch):
+    evaluator = FakeEvaluator("accord")
+    runner = protocol_runner(
+        monkeypatch,
+        {"accord": finding("accord", activated=True)},
+        recorded=False,
+        writer=FakeWriter(),
+        evaluators={"accord": evaluator},
+    )
+    assert runner.run("s1") is False and evaluator.calls == []
+
+
+def test_a_failing_evaluator_fails_the_job_but_not_the_other_protocols(monkeypatch):
+    writer = FakeWriter()
+    runner = protocol_runner(
+        monkeypatch,
+        {"accord": finding("accord", activated=True), "concord": finding("concord", activated=True)},
+        writer=writer,
+        evaluators={"accord": FakeEvaluator("accord", error=RuntimeError("boom")), "concord": FakeEvaluator("concord")},
+    )
+    assert runner.run("s1") is False
+    assert [p for _, p, _ in writer.saved] == ["concord"]
+
+
+def test_a_failed_metrics_write_fails_the_job(monkeypatch):
+    runner = protocol_runner(
+        monkeypatch,
+        {"accord": finding("accord", activated=True)},
+        writer=FakeWriter(ok=False),
+        evaluators={"accord": FakeEvaluator("accord")},
+    )
+    assert runner.run("s1") is False
+
+
+def test_protocols_setting(tmp_path):
+    assert LiteConfig(home=tmp_path).protocols_enabled()
+    assert not LiteConfig(home=tmp_path, protocols="off").protocols_enabled()

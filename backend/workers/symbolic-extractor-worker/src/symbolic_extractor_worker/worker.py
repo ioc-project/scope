@@ -53,6 +53,9 @@ class SymbolicExtractorWorker(BaseWorker):
         self._db = None
         self._llm = None
         self._embedder = None
+        # One executor for all the sessions of the worker: its size (SYMBOLIC_LLM_CONCURRENCY) caps the
+        # LLM requests in flight. None until the first extraction (or in a test): requests are sequential.
+        self._executor = None
         self.same_claims = same_claims
 
     def _components(self):
@@ -65,10 +68,12 @@ class SymbolicExtractorWorker(BaseWorker):
             # files itself: load ours first. Variables already exported keep precedence.
             load_dotenv(find_dotenv(usecwd=True))
             from scope.dependencies import get_neo4j_connector
+            from symbolic_extractor.concurrency import LLMExecutor
             from symbolic_extractor.llm import OpenAIChatClient
 
             self._db = get_neo4j_connector()
             self._llm = OpenAIChatClient.from_env()
+            self._executor = LLMExecutor.from_env()
             if self.same_claims:
                 from symbolic_extractor.embeddings import TextEmbedder
 
@@ -76,20 +81,33 @@ class SymbolicExtractorWorker(BaseWorker):
                 self._embedder = TextEmbedder.from_env()
         return self._db, self._llm
 
+    def fetch_session(self, session_id: str):
+        """Read one session and its trajectory from the KG (through the API library): the library's
+        ``SessionData`` and ``SessionTrajectory``."""
+        from scope.client.neurosymbolic import get_symbolic_extraction_input
+        from symbolic_extractor.models import SessionData, SessionTrajectory
+
+        db, _ = self._components()
+        source = get_symbolic_extraction_input(db, session_id)
+        return (
+            SessionData.from_payload(source["session"]),
+            SessionTrajectory.model_validate(source["trajectory"]),
+        )
+
+    def new_pipeline(self, **options):
+        """A pipeline for one session (it holds the state of a session: build one per session), with the
+        worker's LLM client, embedder and executor. ``options`` are the other arguments of ``build_pipeline``
+        (``same_claim_threshold``, ``match_input_facts``, ...)."""
+        from symbolic_extractor.pipeline import build_pipeline
+
+        _, llm = self._components()
+        return build_pipeline(llm, embedder=self._embedder, executor=self._executor, **options)
+
     def extract_result(self, session_id: str):
         """Read one session from the KG (through the API library) and extract its symbolic state, without
         writing it: the library's ``ExtractionResult``."""
-        from scope.client.neurosymbolic import get_symbolic_extraction_input
-        from symbolic_extractor.models import SessionData, SessionTrajectory
-        from symbolic_extractor.pipeline import build_pipeline
-
-        db, llm = self._components()
-        source = get_symbolic_extraction_input(db, session_id)
-        data = SessionData.from_payload(source["session"])
-        trajectory = SessionTrajectory.model_validate(source["trajectory"])
-        # A pipeline holds the state of one session: build one per message.
-        pipeline = build_pipeline(llm, embedder=self._embedder)
-        return pipeline.process(data, trajectory=trajectory)
+        data, trajectory = self.fetch_session(session_id)
+        return self.new_pipeline().process(data, trajectory=trajectory)
 
     def extract(self, session_id: str) -> WriteReport:
         """Extract one session and write it to the KG (through the API library); the write report."""

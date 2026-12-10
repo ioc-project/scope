@@ -194,7 +194,7 @@ What the refresh does not cover: the relations judged when a node is processed (
 
 ### 3. Claims graph: `scripts/claims_graph.py`
 
-Builds a self-contained HTML page (standard library only) from a result file:
+Builds a self-contained HTML page (standard library only) from a result file. The result file comes from the worker CLI, `uv run symbolic-extractor-worker-cli --run-once --input msg.json --save-result DIR --html` (see the [worker README](../workers/symbolic-extractor-worker/README.md#saving-the-result-locally---save-result); `--html` runs this script for you), or from `write_json(result, ...)`:
 
 ```bash
 uv run python scripts/claims_graph.py output/<sid>.json [-o page.html] [--trajectory PATH]

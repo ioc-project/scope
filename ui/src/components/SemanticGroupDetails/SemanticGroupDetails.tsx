@@ -5,7 +5,7 @@
 
 import { Stack, Spinner, Typography, Box } from '@open-ui-kit/core';
 import { IntervalPicker, SessionsTable } from '@/components';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { OutlierSessions } from '../OutlierSessions';
 import {
   useAnomalyReport,
@@ -56,7 +56,19 @@ export const SemanticGroupDetails = ({
 }: SemanticGroupDetailsProps) => {
   const impactAssessmentEnabled = useFeatureFlag('impact_assessment');
 
-  const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
+  const store = useTimeRangeStore();
+  // Until the user picks a range, use all the sessions of the group.
+  const [customRange, setCustomRange] = useState(false);
+  const startDate = customRange ? store.startDate : null;
+  const endDate = customRange ? store.endDate : null;
+  const setStartDate = (value: number) => {
+    setCustomRange(true);
+    store.setStartDate(value);
+  };
+  const setEndDate = (value: number) => {
+    setCustomRange(true);
+    store.setEndDate(value);
+  };
   const debouncedStartDate = useDebouncedValue(startDate, 500);
   const debouncedEndDate = useDebouncedValue(endDate, 500);
 
@@ -85,7 +97,9 @@ export const SemanticGroupDetails = ({
     debouncedStartDate,
     debouncedEndDate,
     true,
-    semanticGroupId
+    semanticGroupId,
+    // Outliers and distributions need every session of the group.
+    true
   );
 
   const {
@@ -194,6 +208,38 @@ export const SemanticGroupDetails = ({
       }
     }
 
+    // Spread (standard deviation) of each metric over the sessions of the group,
+    // to tell how far from normal an outlier value really is.
+    const spreadByMetric = new Map<string, number>();
+    const metricValues = new Map<string, number[]>();
+    for (const session of statefulEvalSessionsList) {
+      for (const m of session.session_metrics ?? []) {
+        if (typeof m.value === 'number' && Number.isFinite(m.value)) {
+          metricValues.set(m.name, [...(metricValues.get(m.name) ?? []), m.value]);
+        }
+      }
+    }
+    for (const [name, values] of metricValues) {
+      const mean = values.reduce((a, b) => a + b, 0) / values.length;
+      const variance =
+        values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length;
+      spreadByMetric.set(name, Math.sqrt(variance));
+    }
+    const centroidByMetric = new Map(
+      normalBehaviourMetrics.map((m) => [m.metric, Number(m.centroid)])
+    );
+    // How anomalous a metric value is: its distance to the group's normal
+    // behaviour, in standard deviations (0 when it can't be computed).
+    const deviation = (metricKey: string, value: number): number => {
+      const centroid = centroidByMetric.get(metricKey);
+      const spread = spreadByMetric.get(metricKey);
+      if (centroid === undefined || !Number.isFinite(centroid) || !spread) {
+        return 0;
+      }
+      return Math.abs(value - centroid) / spread;
+    };
+    const scores = new Map<string, number>();
+
     const result: OutlierSession[] = [];
 
     for (const [
@@ -236,12 +282,23 @@ export const SemanticGroupDetails = ({
       }
 
       if (outlierMetrics.length > 0) {
+        // Most extreme metric of the session.
+        scores.set(
+          sessionId,
+          Math.max(...outlierMetrics.map((m) => deviation(m.metricKey, m.value.value)))
+        );
         result.push({ sessionId, metrics: outlierMetrics });
       }
     }
 
-    return result;
-  }, [anomalyReportData, statefulEvalSessionsList]);
+    // Most anomalous first; the number of anomalous metrics breaks ties (and
+    // is the whole ordering when no deviation can be computed).
+    return result.sort(
+      (a, b) =>
+        (scores.get(b.sessionId) ?? 0) - (scores.get(a.sessionId) ?? 0) ||
+        b.metrics.length - a.metrics.length
+    );
+  }, [anomalyReportData, statefulEvalSessionsList, normalBehaviourMetrics]);
 
   const sessionsWithMetric = useMemo((): SessionWithMetrics[] => {
     if (!statefulEvalSessionsList) return [];
@@ -302,8 +359,8 @@ export const SemanticGroupDetails = ({
       >
         <MetricSelectorDropdown {...metricSelector} />
         <IntervalPicker
-          startDate={startDate}
-          endDate={endDate}
+          startDate={store.startDate}
+          endDate={store.endDate}
           setStartDate={setStartDate}
           setEndDate={setEndDate}
         />

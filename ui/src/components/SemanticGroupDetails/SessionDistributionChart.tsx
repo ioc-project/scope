@@ -33,6 +33,17 @@ const POINT_RADIUS = 4;
 const HOVER_RADIUS = 6;
 const HIT_RADIUS = 12;
 
+// Vertical position of a dot: only there to spread the dots out, so it is a
+// stable pseudo-random value in [0, 1) derived from the session id (no flicker
+// between renders, and sessions ingested at the same instant don't overlap).
+const verticalJitter = (sessionId: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < sessionId.length; i++) {
+    h = Math.imul(h ^ sessionId.charCodeAt(i), 16777619);
+  }
+  return ((h >>> 0) % 10000) / 10000;
+};
+
 const formatTimestamp = (timestamp: string): string => {
   const ms = parseFloat(timestamp) * 1000;
   return new Date(ms).toLocaleString(undefined, {
@@ -211,7 +222,7 @@ export const SessionDistributionChart = ({ data, targetMetricName, outlierSessio
     const outlierSet = new Set(outlierSessionIds);
     const pts: ScatterPoint[] = data.map((session, i) => ({
       x: session.semanticGroupMetrics.find((metric) => metric.name === targetMetricName)?.value ?? 0,
-      y: parseFloat(session.timestamp) * 1000,
+      y: verticalJitter(session.sessionId),
       index: i,
       isOutlier: outlierSet.has(session.sessionId),
       session
@@ -271,7 +282,7 @@ export const SessionDistributionChart = ({ data, targetMetricName, outlierSessio
         ref={containerRef}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
-        sx={{ width: '100%', height: 140, border: '1px solid #444', borderRadius: '6px' }}
+        sx={{ width: '100%', height: 90, border: '1px solid #444', borderRadius: '6px' }}
       >
         <ResponsiveContainer width="100%" height="100%">
           <ScatterChart margin={{ top: 0, right: 12, bottom: 0, left: 12 }}>

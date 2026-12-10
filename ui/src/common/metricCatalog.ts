@@ -108,6 +108,5 @@ export const defaultSelectedMetricKeys: (keyof typeof metricCatalog)[] = [
   'Duration',
   'Cost',
   'Groundedness',
-  'ToolUtilizationAccuracy',
   'AnswerRelevancy'
 ];

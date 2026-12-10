@@ -1873,6 +1873,10 @@ def collect_page_sessions_with_stateful_eval_query_multi_query(
     )
 
 
+# Effectively unbounded, for callers that pass no ``limit``.
+_NO_LIMIT = 1_000_000
+
+
 def collect_page_sessions_with_stateful_eval_query(
     dialect: Dialect = Dialect.CLICKHOUSE,
     *,
@@ -1880,6 +1884,9 @@ def collect_page_sessions_with_stateful_eval_query(
     end_time: Optional[str] = None,
     application_id: Optional[str] = None,
     semantic_group_id: Optional[str] = None,
+    limit: Optional[int] = None,
+    session_id: Optional[str] = None,
+    offset: int = 0,
 ):
     """Build a single Neo4j query returning sessions, stateful eval, and metrics.
 
@@ -1888,6 +1895,11 @@ def collect_page_sessions_with_stateful_eval_query(
 
     When ``semantic_group_id`` is provided, only sessions that belong to the
     given ``SemanticGroup`` (keyed by its ``id`` property) are returned.
+
+    Sessions come newest first (ties by id) and can be paged with ``offset``. When ``limit`` is set only the latest ``limit``
+    sessions are enriched: the cut happens right after the session filter, before
+    the metric / call joins fan out, so the cost depends on ``limit`` and not on
+    how many sessions the application has.
     """
     # For debugging, add:
     # MATCH (s:Session) - [] -(ma:MAS) WHERE ma.id = $application_id
@@ -1912,11 +1924,15 @@ def collect_page_sessions_with_stateful_eval_query(
         stmt = """
         MATCH (s:Session)-[:executesSession]->(ma:MAS) WHERE ma.id = $application_id
         WITH DISTINCT s
-        WHERE ($start_time IS NULL OR s.startTime >= $start_time)
+        WHERE ($session_id IS NULL OR s.sessionId = $session_id)
+          AND ($start_time IS NULL OR s.startTime >= $start_time)
           AND ($end_time IS NULL OR s.startTime <= $end_time)
           AND ($semantic_group_id IS NULL OR EXISTS {
                 MATCH (sg:SemanticGroup {id: $semantic_group_id})-[:containsSession*1..]->(s)
           })
+        WITH s ORDER BY s.startTime DESC, s.sessionId
+        SKIP $offset
+        LIMIT $limit
         OPTIONAL MATCH (rCost:MetricResult)-[:measures]->(s), (rCost)-[:ofMetricType]->(mCost:Metric)
             WHERE mCost.name = 'Cost'
         WITH s, head(collect(DISTINCT rCost.result)) AS cost
@@ -1926,11 +1942,13 @@ def collect_page_sessions_with_stateful_eval_query(
         OPTIONAL MATCH (s)-[:hasMASCall]->(:MASCall)-[:hasAgentCall]->(ac:AgentCall)
         OPTIONAL MATCH (ac)-[:executesAgent]->(agentNode:Agent)
         OPTIONAL MATCH (ac)-[:hasLLMCall]->(l:LLMCall)
+        OPTIONAL MATCH (l)-[:executesLLM]->(llmNode:LLM)
         WITH
             s,
             cost,
             duration,
             [a IN collect(DISTINCT agentNode.name) WHERE a IS NOT NULL] AS agents,
+            [m IN collect(DISTINCT llmNode.name) WHERE m IS NOT NULL AND m <> ''] AS llms,
             coalesce(sum(coalesce(l.completionTokenCount, 0) + coalesce(l.promptTokenCount, 0)), 0) AS tokens
         OPTIONAL MATCH (rse:MetricResult)-[:measures]->(s), (rse)-[:ofMetricType]->(se:Metric)
             WHERE se.name IN ['TrajectoryScore','statefulEval']
@@ -1939,6 +1957,7 @@ def collect_page_sessions_with_stateful_eval_query(
             cost,
             duration,
             agents,
+            llms,
             tokens,
             [x IN collect(DISTINCT {
                 name: se.name,
@@ -1955,6 +1974,7 @@ def collect_page_sessions_with_stateful_eval_query(
             cost,
             duration,
             agents,
+            llms,
             tokens,
             statefulEvals,
             [x IN collect(DISTINCT {
@@ -1972,15 +1992,20 @@ def collect_page_sessions_with_stateful_eval_query(
             duration,
             cost,
             agents,
+            llms,
             tokens,
             statefulEvals,
             sessionMetrics
+        ORDER BY s.startTime DESC, s.sessionId
         """
         return stmt, {
             "application_id": application_id,
             "start_time": start_time,
             "end_time": end_time,
             "semantic_group_id": semantic_group_id,
+            "session_id": session_id,
+            "offset": offset,
+            "limit": limit if limit is not None else _NO_LIMIT,
         }
 
     return collect_page_sessions_with_stateful_eval_query_multi_query(

@@ -35,6 +35,7 @@ from scope_ontology.models.nodes import (
 
 from .fields import (
     _to_float,
+    get_span_application_id,
     get_span_attrs,
     get_span_session_id,
     get_span_start_time,
@@ -48,7 +49,7 @@ from .handlers import (
     handle_session_start,
     handle_tool,
 )
-from .handlers.agent import _agent_id_for
+from .handlers.agent import _agent_id_for, _ensure_mas_call
 from .heuristics import (
     assign_container_boundary_states,
     chain_agent_handoffs_fallback,
@@ -230,6 +231,10 @@ def dispatch_span(record: dict[str, Any], registry: Registry) -> None:
     )
     for cls in _CALLS:
         for call in scratch.all_of(cls):
+            if cls in (LLMCall, ToolCall) and call.sessionId:
+                application_id = get_span_application_id(record, attrs)
+                if application_id:
+                    _ensure_mas_call(registry, call.sessionId, application_id, call.startTime)
             existing = registry.find(
                 cls,
                 lambda n: (

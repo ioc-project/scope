@@ -95,7 +95,7 @@ class _BaseUncertaintyMetric(Metric, ABC):
                 provider="Native",
                 value=0.0,
                 metric_class=self.ontology_class,
-                reasoning="No logprobs found in llm_spans.",
+                skipped="No logprobs found in llm_spans.",
             )
         return MetricResult(
             metric_id=self.metric_id,

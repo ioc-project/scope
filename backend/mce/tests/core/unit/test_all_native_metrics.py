@@ -650,7 +650,7 @@ class TestGraphDeterminismScore:
         )
 
         result = GraphDeterminismScore().compute("pop1", {})
-        assert result.value == -1
+        assert result.skipped and not result.has_result
 
     def test_single_session_returns_zero(self):
         from mce.providers.native.metrics.workflow.graph_determinism_score import (

@@ -30,6 +30,7 @@ def _make_result(
     r = MagicMock(spec=MetricResult)
     r.metric_id = metric_id
     r.error = None  # no error → valid result
+    r.skipped = None
     r.to_legacy_dict.return_value = {
         "metric_id": metric_id,
         "value": value,
@@ -414,6 +415,20 @@ class TestComputeSessionResults:
         results, failed = svc._compute_session_results("sess-1")
         ids = {r.metric_id for r in results + failed}
         assert ids == {"AnswerRelevancy", "Duration", "ToolError"}
+
+    def test_skipped_results_are_neither_results_nor_failures(self, caplog):
+        svc = self._make_svc_with_engine(
+            session_results=[
+                _make_result("AnswerRelevancy"),
+                MetricResult("Duration", "s1", "Native", skipped="No tool spans found"),
+            ],
+            element_results=[],
+        )
+        with caplog.at_level("INFO"):
+            results, failed = svc._compute_session_results("sess-1")
+        assert [r.metric_id for r in results] == ["AnswerRelevancy"] and failed == []
+        assert any("Duration skipped: No tool spans found" in m for m in caplog.messages)
+        assert not [r for r in caplog.records if r.levelname == "ERROR"]
 
     def test_single_engine_call_made(self):
         """Only one compute_session call is made (recursive=True)."""

@@ -30,7 +30,7 @@ class LLMErrorRate(Metric):
                 provider="Native",
                 value=0.0,
                 metric_class=self.ontology_class,
-                reasoning="No LLM calls found",
+                skipped="No LLM calls found",
             )
 
         error_count = count_execution_errors(llm_spans)

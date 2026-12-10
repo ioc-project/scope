@@ -34,6 +34,7 @@ def _make_result(
     r = MagicMock(spec=MetricResult)
     r.metric_id = metric_id
     r.error = None  # no error → valid result
+    r.skipped = None
     r.to_legacy_dict.return_value = {
         "metric_id": metric_id,
         "value": value,

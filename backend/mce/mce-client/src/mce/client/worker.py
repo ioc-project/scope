@@ -394,6 +394,14 @@ class MCEWorkerService:
             for r in raw:
                 if r.metric_id not in self._cfg.all_metric_ids:
                     continue
+                if r.skipped is not None:
+                    logger.info(
+                        "[%s] Metric %s skipped: %s",
+                        session_id[:8],
+                        r.metric_id,
+                        r.skipped,
+                    )
+                    continue
                 if r.error is not None:
                     logger.error(
                         "[%s] Metric %s failed: %s",
@@ -537,6 +545,12 @@ class MCEWorkerService:
         for r in raw:
             if r.metric_id not in self._cfg.all_metric_ids:
                 continue  # engine-emitted stub for a metric we didn't request
+            # Nothing to measure in this session: not a failure, not a result.
+            if r.skipped is not None:
+                logger.info(
+                    "[%s] Metric %s skipped: %s", session_id[:8], r.metric_id, r.skipped
+                )
+                continue
             if r.error is not None:
                 logger.error(
                     "[%s] Metric %s failed: %s",

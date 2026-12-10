@@ -22,7 +22,7 @@ TRAJECTORY = SessionTrajectory(session_id="s1", steps=[])
 def worker(monkeypatch):
     """A worker that reads a fixed session and builds a pipeline without extractors."""
     worker = SymbolicExtractorWorker("amqp://x", "in", same_claims=False)
-    worker.fetched, worker.options = [], []
+    worker.fetched = []
 
     def fetch_session(session_id):
         worker.fetched.append(session_id)
@@ -32,8 +32,7 @@ def worker(monkeypatch):
             update={"session_id": session_id}
         )
 
-    def new_pipeline(**options):
-        worker.options.append(options)
+    def new_pipeline():
         return SymbolicExtractor()
 
     monkeypatch.setattr(worker, "fetch_session", fetch_session)
@@ -72,14 +71,6 @@ def test_a_failed_session_does_not_stop_the_others_and_is_reported(worker, tmp_p
     assert (tmp_path / "output" / "s1.json").exists()
 
 
-def test_the_pipeline_options_are_passed_on(worker, tmp_path):
-    options = {"match_input_facts": False, "same_claim_threshold": 0.5}
-
-    run_local(worker, '{"session_id": "s1"}', LocalRun(directory=tmp_path, pipeline=options))
-
-    assert worker.options == [options]
-
-
 def test_live_gives_the_same_nodes_as_the_session_run():
     request = ExtractionRequest(session_id="s1")
     whole = SymbolicExtractor().process(DATA, trajectory=TRAJECTORY)
@@ -90,7 +81,8 @@ def test_live_gives_the_same_nodes_as_the_session_run():
 
 
 def test_the_cli_saves_instead_of_writing_to_the_kg(worker, tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "_build_worker", lambda **kwargs: worker)
+    built = {}
+    monkeypatch.setattr(cli, "_build_worker", lambda **kwargs: built.update(kwargs) or worker)
     message = tmp_path / "msg.json"
     message.write_text('{"session_id": "s1"}', encoding="utf-8")
 
@@ -100,14 +92,13 @@ def test_the_cli_saves_instead_of_writing_to_the_kg(worker, tmp_path, monkeypatc
             "--run-once",
             "--input", str(message),
             "--save-result", str(tmp_path / "run"),
-            "--no-fact-match",
             "--rabbitmq-url", "amqp://x",
         ],
     )  # fmt: skip
 
     assert outcome.exit_code == 0, outcome.output
     assert (tmp_path / "run" / "output" / "s1.json").exists()
-    assert worker.options[0]["match_input_facts"] is False
+    assert built["max_inflight_messages"] == 1  # one message, no queue
 
 
 def test_run_once_without_save_result_still_needs_an_output(tmp_path):

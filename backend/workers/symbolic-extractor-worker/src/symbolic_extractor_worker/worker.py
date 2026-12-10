@@ -5,6 +5,10 @@ import asyncio
 import logging
 from typing import Optional
 
+from symbolic_extractor.comparison import (
+    DEFAULT_SAME_CLAIM_THRESHOLD,
+    DEFAULT_SIMILARITY_THRESHOLD,
+)
 from worker_base.base_worker import BaseWorker
 from worker_base.queue_message import BaseQueueMessage
 
@@ -26,6 +30,11 @@ class SymbolicExtractorWorker(BaseWorker):
     ``same_claims`` is computed with the embedding model of the environment (``EMBEDDING_MODEL_NAME``, through
     dem's ``OpenAIEmbedder``, as in scope's embedding worker) unless ``same_claims=False``; the KG has no
     relation for it, so it only shows in the extraction result.
+
+    The settings of the extraction are arguments, resolved by the CLI (option, then environment variable, then
+    default): ``llm_concurrency`` (size of the pool of LLM requests, shared by all the sessions) and the arguments
+    of ``build_pipeline`` ``fact_claims_per_request``, ``match_input_facts``, ``same_claim_threshold`` and
+    ``similarity_threshold``. The worker reads no environment variable for them.
     """
 
     def __init__(
@@ -38,6 +47,11 @@ class SymbolicExtractorWorker(BaseWorker):
         max_inflight_messages: int = 2,
         same_claims: bool = True,
         debug: bool = False,
+        llm_concurrency: int = 4,
+        fact_claims_per_request: int = 1,
+        match_input_facts: bool = True,
+        same_claim_threshold: float = DEFAULT_SAME_CLAIM_THRESHOLD,
+        similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
     ):
         super().__init__(
             rabbitmq_url=rabbitmq_url,
@@ -53,10 +67,15 @@ class SymbolicExtractorWorker(BaseWorker):
         self._db = None
         self._llm = None
         self._embedder = None
-        # One executor for all the sessions of the worker: its size (SYMBOLIC_LLM_CONCURRENCY) caps the
-        # LLM requests in flight. None until the first extraction (or in a test): requests are sequential.
+        # One executor for all the sessions of the worker: its size (llm_concurrency) caps the LLM requests in
+        # flight. None until the first extraction (or in a test): requests are sequential.
         self._executor = None
         self.same_claims = same_claims
+        self.llm_concurrency = llm_concurrency
+        self.fact_claims_per_request = fact_claims_per_request
+        self.match_input_facts = match_input_facts
+        self.same_claim_threshold = same_claim_threshold
+        self.similarity_threshold = similarity_threshold
 
     def _components(self):
         """The KG connector, the LLM client and (unless ``same_claims=False``) the embedder, built on first use
@@ -73,7 +92,8 @@ class SymbolicExtractorWorker(BaseWorker):
 
             self._db = get_neo4j_connector()
             self._llm = OpenAIChatClient.from_env()
-            self._executor = LLMExecutor.from_env()
+            self._executor = LLMExecutor(self.llm_concurrency)
+            logger.info("LLM requests in flight: at most %d", self._executor.max_workers)
             if self.same_claims:
                 from symbolic_extractor.embeddings import TextEmbedder
 
@@ -94,14 +114,21 @@ class SymbolicExtractorWorker(BaseWorker):
             SessionTrajectory.model_validate(source["trajectory"]),
         )
 
-    def new_pipeline(self, **options):
+    def new_pipeline(self):
         """A pipeline for one session (it holds the state of a session: build one per session), with the
-        worker's LLM client, embedder and executor. ``options`` are the other arguments of ``build_pipeline``
-        (``same_claim_threshold``, ``match_input_facts``, ...)."""
+        worker's LLM client, embedder, executor and settings."""
         from symbolic_extractor.pipeline import build_pipeline
 
         _, llm = self._components()
-        return build_pipeline(llm, embedder=self._embedder, executor=self._executor, **options)
+        return build_pipeline(
+            llm,
+            embedder=self._embedder,
+            executor=self._executor,
+            fact_claims_per_request=self.fact_claims_per_request,
+            match_input_facts=self.match_input_facts,
+            same_claim_threshold=self.same_claim_threshold,
+            similarity_threshold=self.similarity_threshold,
+        )
 
     def extract_result(self, session_id: str):
         """Read one session from the KG (through the API library) and extract its symbolic state, without

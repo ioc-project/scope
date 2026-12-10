@@ -14,9 +14,8 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from symbolic_extractor.extractor import SymbolicExtractor
 from symbolic_extractor.models import (
@@ -54,9 +53,6 @@ class LocalRun:
     live: bool = False
     #: Build the claims graph page next to each result.
     html: bool = False
-    #: Other arguments of ``build_pipeline`` (``same_claim_threshold``, ``similarity_threshold``,
-    #: ``match_input_facts``).
-    pipeline: dict[str, Any] = field(default_factory=dict)
 
 
 def run_live(
@@ -146,7 +142,7 @@ def extract_session(worker: SymbolicExtractorWorker, session_id: str, run: Local
     trajectory_path = write_json(trajectory, trajectory_file(run.directory / "input", session_id))
     print(f"Wrote {trajectory_path}")
 
-    pipeline = worker.new_pipeline(**run.pipeline)
+    pipeline = worker.new_pipeline()
     if run.live:
         result = run_live(pipeline, data, request, trajectory)
     else:

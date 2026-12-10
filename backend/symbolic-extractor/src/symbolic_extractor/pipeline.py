@@ -3,7 +3,7 @@
 
 """The extraction pipeline: which extractors and relation extractors run, in which order.
 
-Shared by the CLI (``__main__``) and the queue worker, so both extract the same way.
+Shared by every caller (the queue worker, its ``--save-result`` mode, the tests), so all extract the same way.
 """
 
 from __future__ import annotations

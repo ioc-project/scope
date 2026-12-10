@@ -66,7 +66,7 @@ def pipeline(monkeypatch):
     pipeline = FakePipeline()
     monkeypatch.setattr(
         "symbolic_extractor.pipeline.build_pipeline",
-        lambda llm, embedder=None, executor=None: pipeline,
+        lambda llm, embedder=None, executor=None, **settings: pipeline,
     )
     return pipeline
 
@@ -86,7 +86,9 @@ def test_the_embedder_is_given_to_the_pipeline_unless_same_claims_is_off(kg, mon
     seen = []
     monkeypatch.setattr(
         "symbolic_extractor.pipeline.build_pipeline",
-        lambda llm, embedder=None, executor=None: seen.append(embedder) or FakePipeline(),
+        lambda llm, embedder=None, executor=None, **settings: (
+            seen.append(embedder) or FakePipeline()
+        ),
     )
     for same_claims in (True, False):
         w = SymbolicExtractorWorker("amqp://x", "in", same_claims=same_claims)

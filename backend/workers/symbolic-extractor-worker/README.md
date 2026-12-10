@@ -15,7 +15,7 @@ The worker is the only place where the extraction library and the KG meet; neith
 | 5. forward the message to the output queue | the worker |
 
 `same_claims` is computed with the embedding model of the environment (`EMBEDDING_MODEL_NAME`, dem's
-`OpenAIEmbedder` as in scope's embedding worker, API only, no `torch`); `SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS=1` skips it. The KG has no
+`OpenAIEmbedder` as in scope's embedding worker, API only, no `torch`); see [Settings](#settings) to skip it. The KG has no
 relation for it, so it only shows in the extraction result. A failed extraction is logged and dropped, nothing is
 forwarded. A write with gaps (an edge towards a KG node that is not there) is logged as a warning and the message is
 still forwarded; `SymbolicExtractorWorker.extract` returns the `WriteReport`.
@@ -38,6 +38,29 @@ uv run pytest
 The LLM settings are those of the extractor: `OPENAI_API_KEY` (or `LLM_API_KEY`), `LLM_MODEL_NAME`,
 `LLM_BASE_URL` (or `OPENAI_BASE_URL`), plus `EMBEDDING_MODEL_NAME` for the embeddings.
 
+## Settings
+
+The settings of the extraction follow the convention of the other workers: an option of the CLI, then an environment
+variable when the option is not given (a container is configured with the variables), then the default. They apply to
+every mode (the queue, `--run-once`, `--save-result`).
+
+| Option | Environment variable | Meaning | Default |
+|---|---|---|---|
+| `--llm-concurrency N` | `SYMBOLIC_LLM_CONCURRENCY` | Maximum number of LLM requests in flight at the same time. The worker has one pool for all its sessions, so it caps the requests of the sessions together, whatever `--max-inflight-messages` is. The output does not depend on it, only the time | `4` (`1`: one after the other) |
+| `--fact-claims-per-request N` | `SYMBOLIC_FACT_CLAIMS_PER_REQUEST` | Maximum number of claims of one tool result judged in one request, instead of one request per claim. A larger value sends each tool result fewer times (fewer tokens and requests) but asks the model a harder question: see the library README before changing it | `1` (one request per claim) |
+| `--no-fact-match` | `SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS=false` | Every fact of the earlier tool calls of an agent call is an `input_fact`, without checking that its text occurs in the input of the LLM call. For stored inputs that are cut | the text is checked |
+| `--no-same-claims` | `SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS=1` | Skip the embedding comparison that adds `same_claims` | computed |
+| `--same-claim-threshold P` | none | Minimum probability for an input claim to be listed in `same_claims` | `0.7` |
+| `--similarity-threshold S` | none | Embedding similarity at which two claims have probability 0.5 of being the same. Lower it to accept looser paraphrases | `0.85` |
+
+A value that is not a whole number of at least 1 (or not `true`/`false` for `SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS`) is refused at
+start-up. The deployments pass them as `SYMBOLIC_*` variables: `deploy/docker-compose` takes them from its `.env`, and
+the Helm chart sets them as `workers.symbolic-extractor.llmConcurrency`, `factClaimsPerRequest` and `matchInputFacts`.
+
+A request that fails (an LLM error, an unusable reply) does not fail the session: it is skipped, the session is written
+without what that request would have given, and one `WARNING` at the end of the extraction lists the failed requests.
+Only refused credentials (401/403) fail the session.
+
 ## Saving the result locally (`--save-result`)
 
 To look at what the extraction gives for a session without touching the KG, use the `--run-once` mode with
@@ -58,20 +81,5 @@ uv run symbolic-extractor-worker-cli --run-once --input msg.json --save-result r
   on the result file). It needs a checkout of the repository.
 
 Options that only apply with `--save-result`: `--live` (replay the session node by node with `live_process`, as if it
-was in progress), `--no-fact-match` (every fact of the earlier tool calls of an agent call is an `input_fact`, without
-checking the text of the input), `--same-claim-threshold` and `--similarity-threshold` (see the Settings of the library
-README); `--no-same-claims` skips the `same_claims` embeddings in any mode. At the end of each session it prints what
-was found (claims, tasks, relations, ...) and the LLM usage. A session that fails is logged and the next one still runs;
-the command fails at the end if any did.
-
-`SYMBOLIC_LLM_CONCURRENCY` (default `1`) is the maximum number of LLM requests in flight at the same time. The worker
-has one pool for all its sessions, so it caps the requests of the sessions together, whatever
-`max_inflight_messages` is.
-
-`SYMBOLIC_FACT_CLAIMS_PER_REQUEST` (default `1`) is the maximum number of claims of one tool result judged in one
-request, instead of one request per claim. A larger value sends each tool result fewer times (fewer tokens and
-requests) but asks the model a harder question; see the library README before changing it.
-
-A request that fails (an LLM error, an unusable reply) does not fail the session: it is skipped, the session is written
-without what that request would have given, and one `WARNING` at the end of the extraction lists the failed requests.
-Only refused credentials (401/403) fail the session.
+was in progress). At the end of each session it prints what was found (claims, tasks, relations, ...) and the LLM usage.
+A session that fails is logged and the next one still runs; the command fails at the end if any did.

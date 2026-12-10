@@ -25,6 +25,8 @@ interface SessionsTablePropsWrapper {
   // Click on a Cognition protocol tag of a session.
   onProtocolClick?: (session: Session) => void;
   defaultHiddenColumns?: string[];
+  // Show every column (the "Arrange columns" menu starts with all of them ticked).
+  showAllColumns?: boolean;
   filteredSessionIds?: string[];
   title?: string;
   showDateInterval?: boolean;
@@ -60,6 +62,7 @@ export const SessionsTableWrapper = ({
   onSessionClick,
   onProtocolClick,
   defaultHiddenColumns = [],
+  showAllColumns = false,
   title,
   filteredSessionIds,
   showDateInterval = true,
@@ -206,6 +209,7 @@ export const SessionsTableWrapper = ({
         onProtocolClick={onProtocolClick}
         // onReload={() => executeQuery()}
         defaultHiddenColumns={defaultHiddenColumns}
+        showAllColumns={showAllColumns}
         title={title}
         showDateInterval={showDateInterval}
       />

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Claim extraction. Definitions follow ``cognitive-ontology.ttl`` (mas:Claim).
 
 The ``Claim`` / ``ClaimItem`` objects are defined in ``symbolic_extractor.models``.
@@ -146,7 +149,17 @@ def is_verbatim(snippet: str, output: str) -> bool:
 MIN_RECOVER_CHARS = 15
 
 
-_SIMPLE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", '"': '"', "'": "'", "\\": "\\", "/": "/"}
+_SIMPLE_ESCAPES = {
+    "n": "\n",
+    "t": "\t",
+    "r": "\r",
+    "b": "\b",
+    "f": "\f",
+    '"': '"',
+    "'": "'",
+    "\\": "\\",
+    "/": "/",
+}
 _HEX4 = re.compile(r"[0-9a-fA-F]{4}")
 
 

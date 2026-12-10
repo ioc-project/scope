@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Rules about claims that contradict each other, or contradict what an agent relies on.
 
 The `risk` of the conflict family (a pair that no later claim takes into account) is the one of

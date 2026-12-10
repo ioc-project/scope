@@ -6,6 +6,10 @@
 import { MaterialReactTable } from 'material-react-table';
 import { CreateTableInstance, EmptyState, GeneralSize, TableProps, Tag, TagBackgroundColorVariants } from '@open-ui-kit/core';
 import { useMemo } from 'react';
+import { Box } from '@mui/material';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import RemoveIcon from '@mui/icons-material/Remove';
 import { GLOBAL_BACKGROUND_COLOR } from '@/common/styles';
 import { OutlierMetricWithRootContributorAgent } from './types';
 
@@ -26,7 +30,34 @@ export const OutlierMetricsTable = ({ data, isLoading, isError }: OutlierMetrics
       },
       {
         accessorKey: 'metricValue',
-        header: 'Outlier Value'
+        header: 'Outlier Value',
+        accessorFn: ({ metricValue, delta }) => {
+          if (!delta) return metricValue;
+          const color =
+            delta.tone === 'good'
+              ? 'success.main'
+              : delta.tone === 'bad'
+                ? 'error.main'
+                : 'text.secondary';
+          const Arrow =
+            delta.direction === 'up'
+              ? ArrowUpwardIcon
+              : delta.direction === 'down'
+                ? ArrowDownwardIcon
+                : RemoveIcon;
+          return (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span>{metricValue}</span>
+              <Box
+                sx={{ display: 'flex', alignItems: 'center', gap: '2px', color }}
+                title="Difference with the expected value"
+              >
+                <Arrow sx={{ fontSize: 14 }} />
+                <span>{delta.text}</span>
+              </Box>
+            </Box>
+          );
+        }
       },
       {
         accessorKey: 'expectedValue',
@@ -36,6 +67,7 @@ export const OutlierMetricsTable = ({ data, isLoading, isError }: OutlierMetrics
         accessorKey: 'rootContributorAgent',
         header: 'Root Contributor Agent',
         accessorFn: ({ rootContributorAgent }) => {
+          if (!rootContributorAgent) return '—';
           return (
             <Tag color={TagBackgroundColorVariants.AccentFWeak} size={GeneralSize.Medium}>
               {rootContributorAgent}

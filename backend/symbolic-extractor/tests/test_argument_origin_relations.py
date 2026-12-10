@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """``ArgumentOriginExtractor``: which claims the arguments of a tool call come from (``argument_from``)."""
 
 import pytest

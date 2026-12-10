@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Primitives about the flow of the agents: who passed control to whom, and what travelled."""
 
 from __future__ import annotations

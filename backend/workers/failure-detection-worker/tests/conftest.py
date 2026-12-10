@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """The session of a small trip planner, as ``get_failure_detection_input`` returns it, and a fake API library."""
 
 from __future__ import annotations

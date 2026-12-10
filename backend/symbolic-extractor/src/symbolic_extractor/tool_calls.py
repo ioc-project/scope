@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Tool calls an LLM asked for, and the ToolCall nodes that ran them.
 
 An LLM output in the OTel message format lists the tool calls it requests as ``tool_call`` parts:

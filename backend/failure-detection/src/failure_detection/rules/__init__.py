@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Rules: one function each, registered with @rule. Add a rule by writing one in a module here."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Which earlier tool results a tool result was obtained with: ``supported_by`` (Fact -> Fact), the same
 relation as the one between a claim and the fact that backs it. Deterministic: text matching and timestamps,
 no LLM.

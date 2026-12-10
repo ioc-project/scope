@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Live tests: call the real LLM configured in ``.env``. Run with ``pytest --live``."""
 
 from __future__ import annotations

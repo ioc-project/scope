@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Link a task to the capabilities that support it: ``supports`` (AgentCapability -> Task).
 
 An ``AgentCapability`` says what an agent is able to do (read from its system prompt). A task is the work the

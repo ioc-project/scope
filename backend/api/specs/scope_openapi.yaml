@@ -2665,6 +2665,30 @@ paths:
           type: string
           default: ''
           title: Semantic Group Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: session_id
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+          title: Session Id
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
       responses:
         '200':
           description: Successful Response
@@ -4454,6 +4478,11 @@ components:
           type: array
           title: Sessionlist
           default: []
+        hasMore:
+          type: boolean
+          title: Hasmore
+          description: True when more sessions exist after this page.
+          default: false
       type: object
       title: CollectByApplicationResponse
       description: Response body for ``collect_by_application``.

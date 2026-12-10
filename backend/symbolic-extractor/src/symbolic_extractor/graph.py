@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """An extraction result as the nodes and edges of the neurosymbolic layer: symbolic state elements as nodes, linked to the original nodes of the execution KG.
 
 Two steps:

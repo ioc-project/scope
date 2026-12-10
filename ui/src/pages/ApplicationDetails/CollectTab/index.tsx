@@ -17,7 +17,7 @@ import { Spinner, Tabs, Tab } from '@open-ui-kit/core';
 import { Box, Stack, Typography, useTheme } from '@mui/material';
 import { TabPanel } from '@/components/TabPanel';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { useEffect, type SyntheticEvent } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
 import type { Session } from '@/types/scope.type';
 import type { LiveSession } from '@/types/scopeApi.type';
 import { useTimeRangeStore } from '@/store';
@@ -37,7 +37,20 @@ export const COLLECT_TAB_NAMES = ['completed', 'live-sessions'] as const;
 
 const CollectTab = () => {
   const theme = useTheme();
-  const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
+  const store = useTimeRangeStore();
+  // Until the user picks a range, show the latest sessions whatever their date
+  // (the backend caps and orders them) instead of a fixed 30-day window.
+  const [customRange, setCustomRange] = useState(false);
+  const startDate = customRange ? store.startDate : null;
+  const endDate = customRange ? store.endDate : null;
+  const setStartDate = (value: number) => {
+    setCustomRange(true);
+    store.setStartDate(value);
+  };
+  const setEndDate = (value: number) => {
+    setCustomRange(true);
+    store.setEndDate(value);
+  };
   const navigate = useNavigate();
   const { applicationId, sessionId, liveSessionId } = useParams();
   const location = useLocation();
@@ -185,12 +198,17 @@ const CollectTab = () => {
               sx={{ height: '100%', width: '100%', paddingTop: '24px' }}
             >
               <IntervalPicker
-                startDate={startDate}
-                endDate={endDate}
+                startDate={store.startDate}
+                endDate={store.endDate}
                 setStartDate={setStartDate}
                 setEndDate={setEndDate}
               />
               <Stack direction="row" gap={'8px'} alignItems={'center'}>
+                {!customRange && (
+                  <Typography variant={'body2Semibold'}>
+                    Latest sessions (any date)
+                  </Typography>
+                )}
                 <Typography variant={'body2Semibold'}>
                   {startDate
                     ? format(
@@ -199,7 +217,9 @@ const CollectTab = () => {
                       )
                     : ''}
                 </Typography>
-                <Typography variant={'body2Semibold'}>-</Typography>
+                {customRange && (
+                  <Typography variant={'body2Semibold'}>-</Typography>
+                )}
                 <Typography variant={'body2Semibold'}>
                   {endDate
                     ? format(

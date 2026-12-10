@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 import json
 
 import pytest
@@ -214,7 +217,9 @@ def test_recover_verbatim_keeps_an_exact_snippet_and_refuses_short_or_unknown_on
 
 def test_recover_verbatim_reads_json_escapes_as_the_characters_they_stand_for():
     # Output holding escaped text: literal \n and \" (as in a message nested in a JSON string).
-    escaped = r"Done.\nThe order has been submitted with the following details:\n- Request: REQ0010286"
+    escaped = (
+        r"Done.\nThe order has been submitted with the following details:\n- Request: REQ0010286"
+    )
     snippet = "The order has been submitted with the following details:\n- Request: REQ0010286"
     assert recover_verbatim(snippet, escaped) == (
         r"The order has been submitted with the following details:\n- Request: REQ0010286"

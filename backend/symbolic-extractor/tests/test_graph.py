@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """The graph of the neurosymbolic layer: result -> labelled nodes and edges."""
 
 from __future__ import annotations

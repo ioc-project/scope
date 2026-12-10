@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Relations from a task to what it serves: ``implements`` (task -> task) and ``achieves``
 (task -> goal).
 

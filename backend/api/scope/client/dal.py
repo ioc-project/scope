@@ -31,12 +31,12 @@ logger = logging.getLogger(__name__)
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _JSON_PREFIX = "__json__:"
 _SCALAR_TYPES = (str, int, float, bool)
-# node_types whose `.id` index ingest_normalized_kg has already ensured exists
-# in this process. CREATE INDEX IF NOT EXISTS is idempotent but still a round
-# trip to the DB on every single call; since a worker process calls this once
+# node_types whose unique constraint ingest_normalized_kg has already ensured
+# exists in this process. CREATE CONSTRAINT IF NOT EXISTS is idempotent but still a
+# round trip to the DB on every single call; since a worker process calls this once
 # per session for its process's whole lifetime, this guard turns ~15-20
 # no-op schema checks per ingest into a one-time cost per node_type.
-_indexed_node_types: Set[str] = set()
+_constrained_node_types: Set[str] = set()
 # Node types that carry a unique constraint on `name` and must be merged on that key.
 _NAME_KEYED_NODE_TYPES = frozenset({"LLM"})
 
@@ -528,8 +528,46 @@ def _neo4j_props(values: Dict[str, Any]) -> Dict[str, Any]:
     return props
 
 
-# Neo4j's answer when an index that is being created already exists.
-_INDEX_ALREADY_EXISTS = "Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists"
+# Neo4j's answer when a constraint (or index) that is being created already exists.
+_SCHEMA_RULE_ALREADY_EXISTS = "Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists"
+# Neo4j's answer when a unique constraint cannot be created because the data already
+# holds duplicates.
+_CONSTRAINT_CREATION_FAILED = "Neo.ClientError.Schema.ConstraintCreationFailed"
+
+
+def _ensure_unique_constraint(db: Connector, node_type: str, key: str) -> None:
+    """Make ``(:node_type).key`` unique, so that ``MERGE`` on it is atomic.
+
+    ``MERGE`` alone is not safe under concurrency: when several sessions are ingested at
+    once, each can find no node and create its own, which gives duplicates (and edges
+    that are multiplied by the number of copies, since an edge ``MATCH`` finds them all).
+    A unique constraint makes the second writer wait for the first, then match its node.
+    The constraint also creates the index that the ``MERGE`` needs.
+    """
+    try:
+        # Before it had a constraint, the key had a plain index of this name, and Neo4j
+        # refuses a constraint on a key that already has an index. Dropping is a no-op
+        # once it is gone (the constraint below has another name).
+        db.execute_command(f"DROP INDEX {str.lower(node_type)}_id IF EXISTS")
+        db.execute_command(
+            f"CREATE CONSTRAINT {str.lower(node_type)}_{key}_unique IF NOT EXISTS "
+            f"FOR (n:{node_type}) REQUIRE n.{key} IS UNIQUE"
+        )
+    except Exception as exc:
+        code = getattr(exc, "code", "")
+        # Two sessions can create the same constraint at once on a new database: the
+        # loser is told that it already exists, which is what it wanted.
+        if code == _SCHEMA_RULE_ALREADY_EXISTS:
+            return
+        if code == _CONSTRAINT_CREATION_FAILED:
+            raise DatabaseError(
+                f"Cannot make '{node_type}.{key}' unique: the graph already holds "
+                f"several '{node_type}' nodes with the same {key}. Merge or delete the "
+                "duplicates, then try again."
+            ) from exc
+        raise DatabaseError(
+            f"Failed to ensure unique constraint for '{node_type}': {exc}"
+        ) from exc
 
 
 def ingest_normalized_kg(
@@ -585,20 +623,10 @@ def ingest_normalized_kg(
         nodes_by_type.setdefault(node_type, []).append(row)
 
     for node_type, rows in nodes_by_type.items():
-        if node_type not in _indexed_node_types:
-            try:
-                db.execute_command(
-                    f"CREATE INDEX {str.lower(node_type)}_id IF NOT EXISTS "
-                    f"FOR (n:{node_type}) ON (n.id)"
-                )
-            except Exception as exc:
-                # Two sessions can create the same index at once on a new database: the
-                # loser is told that it already exists, which is what it wanted.
-                if getattr(exc, "code", "") != _INDEX_ALREADY_EXISTS:
-                    raise DatabaseError(
-                        f"Failed to ensure index for '{node_type}': {exc}"
-                    ) from exc
-            _indexed_node_types.add(node_type)
+        key = "name" if node_type in _NAME_KEYED_NODE_TYPES else "id"
+        if node_type not in _constrained_node_types:
+            _ensure_unique_constraint(db, node_type, key)
+            _constrained_node_types.add(node_type)
 
         if node_type in _NAME_KEYED_NODE_TYPES:
             # These types have a unique constraint on `name`; merge on that key.

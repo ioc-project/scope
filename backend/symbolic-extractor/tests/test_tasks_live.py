@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Live test: whether the real LLM fills ``acceptance_criteria`` of a task only when the input
 states conditions for the deliverable. Only the presence is checked, never the wording.
 

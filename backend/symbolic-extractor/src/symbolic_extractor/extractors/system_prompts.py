@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """System prompt of each agent, read from the input of its LLM calls. No LLM is involved.
 
 The system prompt is not a node of the KG: the normalisation folds it into the input of every

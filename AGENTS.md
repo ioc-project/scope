@@ -52,7 +52,7 @@ Run from `deploy/k8s`. Needs Helm 3, `kubectl`, and a GHCR image pull secret (a 
 ```bash
 helm dependency build charts/scope
 helm upgrade -i -n scope scope charts/scope --create-namespace
-kubectl -n scope port-forward svc/scope-gateway 8080:8080   # then open http://localhost:8080
+kubectl -n scope port-forward svc/scope 8080:8080   # then open http://localhost:8080
 ```
 
 - The LLM credentials, ClickHouse, RabbitMQ and Neo4j each take an inline value or an existing

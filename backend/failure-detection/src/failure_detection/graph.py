@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """The graph the detectors read: elements by id and typed edges, followed both ways."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """The detectors read the neurosymbolic ontology: its labels, relations and properties."""
 
 from conftest import NODES

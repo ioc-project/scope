@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """The symbolic state of a session, as rows, turned into a failure_detection ``Delta``.
 
 No knowledge-graph access: the rows are what ``scope.client.neurosymbolic.get_symbolic_state`` returns

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Constraints: one class, two origins. ``user`` (from the request of the session, linked to the goal) and
 ``system`` (from the system prompt of each agent, once per agent, linked to the tasks of the agent)."""
 

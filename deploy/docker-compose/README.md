@@ -57,6 +57,52 @@ Point your instrumented application at the collector, for example
 `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`. When a session ends, the `session-end-trigger`
 publishes it to the `norm` worker (in the `ingestion` service) and the pipeline takes over.
 
+### Pilot: build the knowledge graph while a session is running
+
+The optional Compose overlay adds a second collector destination for traces and logs. ClickHouse
+still receives both signals; the realtime worker also writes recognized telemetry to Neo4j
+without waiting for `session.end`. The pilot disables the API cache so Inspect can show updates.
+
+From this directory, use a **separate Compose project** and start only the listed services. Do
+not start the session-end trigger, ingestion or analysis workers in this project: the completion
+policy is not part of the pilot, and the batch worker must not write to the same graph.
+
+```bash
+export LLM_MODEL_NAME=unused EMBEDDING_MODEL_NAME=unused  # required for Compose parsing only
+export SCOPE_PORT=18080 OTLP_GRPC_PORT=14317 OTLP_HTTP_PORT=14318
+export CLICKHOUSE_HTTP_PORT=18123 CLICKHOUSE_NATIVE_PORT=19000
+export NEO4J_HTTP_PORT=17474 NEO4J_BOLT_PORT=17687
+docker compose -p scope-rt-pilot -f docker-compose.yml -f docker-compose.realtime.yml \
+  up -d --build gateway clickhouse-setup
+```
+
+From `examples/currency-demo` in another terminal, run the Observe-instrumented demo but keep
+the session open after its agent and tool spans finish:
+
+```bash
+OBSERVE_LOGGING_ENABLED=true OTLP_HTTP_ENDPOINT=http://localhost:14318 uv run python - <<'PY'
+import os
+
+from main import Observe, run, session_start
+
+Observe.init("currency-demo", api_endpoint=os.environ["OTLP_HTTP_ENDPOINT"])
+with session_start():
+    print(run(100), flush=True)
+    print("Session is open. Check SCOPE Inspect, then press Enter to end it.", flush=True)
+    with open("/dev/tty") as terminal:
+        terminal.readline()
+PY
+```
+
+At <http://localhost:18080>, open **Applications → currency-demo → Inspect** before pressing
+Enter. After the collector exports its batch, verify that the session and its agent/tool calls
+are visible. End the session and verify that the same session updates. This demo sends both
+lifecycle log events and completed child spans before session completion. The existing session
+list's status is not a readiness indicator; it can say `done` while the session is still open.
+
+To stop the pilot, run `docker compose -p scope-rt-pilot -f docker-compose.yml -f
+docker-compose.realtime.yml down` from this directory. Its data volumes are retained.
+
 ## Configuration
 
 - `.env`: image tag, LLM settings, credentials, published ports and UI feature flags (see

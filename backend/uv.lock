@@ -39,6 +39,7 @@ members = [
     "mce-worker",
     "norm-worker",
     "normal-behaviour-worker",
+    "rt-norm-worker",
     "semantic-analysis-worker",
     "stateful-eval-worker",
     "stateful-evals",
@@ -4356,6 +4357,32 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/31/9c/ba5a9569d719bfdd6ce863df4133ac6a1658cf1b07cc3534c31db729fbbc/rpds_py-2026.9.1-cp313-cp313-win_amd64.whl", hash = "sha256:3e93b2cd69a9830be33e03945cd7cda940a0a8bfcfbff41d6144f0cb0d3d8bd9", size = 222409, upload-time = "2026-10-04T16:29:58.049Z" },
     { url = "https://files.pythonhosted.org/packages/35/72/f28ca566f6c23c35bbf7445f65eb0364577b25a026305995e24f78b83d94/rpds_py-2026.9.1-cp313-cp313-win_arm64.whl", hash = "sha256:d151e148117294133bf8af7eeace085e7e87432db15ab6adf640330298a47f6f", size = 217681, upload-time = "2026-10-04T16:29:59.449Z" },
 ]
+
+[[package]]
+name = "rt-norm-worker"
+version = "1.0.0"
+source = { editable = "workers/rt-norm-worker" }
+dependencies = [
+    { name = "click" },
+    { name = "ioc-scope-api" },
+    { name = "ioc-scope-norm" },
+    { name = "pyyaml" },
+]
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.0.0" },
+    { name = "ioc-scope-api", editable = "api" },
+    { name = "ioc-scope-norm", editable = "norm" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "ruamel-yaml"

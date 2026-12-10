@@ -11,7 +11,7 @@ import pytest
 from openai import AuthenticationError
 
 from symbolic_extractor import SymbolicExtractor
-from symbolic_extractor.concurrency import CONCURRENCY_ENV, LLMExecutor
+from symbolic_extractor.concurrency import LLMExecutor
 from symbolic_extractor.extractors import (
     AgentSystemPromptExtractor,
     ClaimExtractionPrompt,
@@ -118,17 +118,9 @@ def test_the_number_of_jobs_in_flight_is_capped_by_the_pool():
     assert 2 <= state["max"] <= 3
 
 
-def test_the_size_comes_from_the_environment_and_defaults_to_sequential(monkeypatch):
-    monkeypatch.delenv(CONCURRENCY_ENV, raising=False)
-    assert LLMExecutor.from_env().max_workers == 1
-    monkeypatch.setenv(CONCURRENCY_ENV, " 4 ")
-    executor = LLMExecutor.from_env()
-    assert executor.max_workers == 4
-    executor.shutdown()
-    for bad in ("many", "0", "-2"):
-        monkeypatch.setenv(CONCURRENCY_ENV, bad)
-        with pytest.raises(ValueError):
-            LLMExecutor.from_env()
+def test_the_size_is_checked():
+    with pytest.raises(ValueError, match="at least 1"):
+        LLMExecutor(0)
 
 
 # --- the extractors of one node -----------------------------------------------------------

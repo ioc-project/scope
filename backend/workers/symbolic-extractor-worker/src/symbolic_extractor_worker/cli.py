@@ -13,9 +13,14 @@ load_dotenv(dotenv_path=os.path.abspath(os.path.join(_here, "..", "..", ".env"))
 
 import asyncio  # noqa: E402
 import logging  # noqa: E402
+from pathlib import Path  # noqa: E402
 from typing import Optional  # noqa: E402
 
 import click  # noqa: E402
+from symbolic_extractor.comparison import (  # noqa: E402
+    DEFAULT_SAME_CLAIM_THRESHOLD,
+    DEFAULT_SIMILARITY_THRESHOLD,
+)
 from worker_base.base_worker import BaseWorker  # noqa: E402
 from worker_base.utils import (  # noqa: E402
     configure_worker_logging,
@@ -91,6 +96,48 @@ def _build_worker(
 @click.option("--run-once", is_flag=True, default=False, help="Single message mode (Argo)")
 @click.option("--input", type=str, default=None, help="Input message file for --run-once")
 @click.option("--output", type=str, default=None, help="Output file for --run-once")
+@click.option(
+    "--save-result",
+    type=click.Path(file_okay=False),
+    default=None,
+    help="With --run-once: do not write to the KG, save the extraction result of each session of --input as "
+    "DIR/output/<session_id>.json (and its trajectory as DIR/input/trajectory_<session_id>.json) instead; "
+    "--output is not used",
+)
+@click.option(
+    "--html",
+    is_flag=True,
+    default=False,
+    help="With --save-result: also build the claims graph page (symbolic-extractor/scripts/claims_graph.py), "
+    "DIR/output/<session_id>_claims.html",
+)
+@click.option(
+    "--live",
+    is_flag=True,
+    default=False,
+    help="With --save-result: replay each session node by node with live_process, as if it was in progress",
+)
+@click.option(
+    "--no-fact-match",
+    is_flag=True,
+    default=False,
+    help="With --save-result: every fact of the earlier tool calls of an agent call is an input_fact, without "
+    "checking that its text occurs in the input of the LLM call",
+)
+@click.option(
+    "--same-claim-threshold",
+    type=float,
+    default=DEFAULT_SAME_CLAIM_THRESHOLD,
+    show_default=True,
+    help="With --save-result: minimum probability for an input claim to be listed in same_claims",
+)
+@click.option(
+    "--similarity-threshold",
+    type=float,
+    default=DEFAULT_SIMILARITY_THRESHOLD,
+    show_default=True,
+    help="With --save-result: embedding similarity at which two claims have probability 0.5 of being the same",
+)
 @click.option("--test", is_flag=True, default=False, help="Print 'I'm Alive' and exit")
 def main(
     rabbitmq_url: Optional[str],
@@ -104,6 +151,12 @@ def main(
     run_once: bool,
     input: Optional[str],
     output: Optional[str],
+    save_result: Optional[str],
+    html: bool,
+    live: bool,
+    no_fact_match: bool,
+    same_claim_threshold: float,
+    similarity_threshold: float,
     test: bool,
 ):
     """Run the symbolic extractor worker: extract the symbolic state of a session into the KG."""
@@ -140,9 +193,29 @@ def main(
     )
     try:
         if run_once:
-            if not input or not output:
-                raise ValueError("--run-once mode requires both --input and --output file paths")
-            asyncio.run(built.run_argo_message(input, output))
+            if not input:
+                raise ValueError("--run-once mode requires --input")
+            if save_result:
+                from symbolic_extractor_worker.local_run import LocalRun, run_local
+
+                run_local(
+                    built,
+                    input,
+                    LocalRun(
+                        directory=Path(save_result),
+                        live=live,
+                        html=html,
+                        pipeline={
+                            "same_claim_threshold": same_claim_threshold,
+                            "similarity_threshold": similarity_threshold,
+                            "match_input_facts": not no_fact_match,
+                        },
+                    ),
+                )
+            else:
+                if not output:
+                    raise ValueError("--run-once mode requires --output (or --save-result)")
+                asyncio.run(built.run_argo_message(input, output))
         else:
             asyncio.run(built.run())
     except KeyboardInterrupt:

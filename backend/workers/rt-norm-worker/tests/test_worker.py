@@ -3,8 +3,10 @@
 
 import json
 
+from click.testing import CliRunner
 from norm import InMemoryGraph
 
+from rt_norm_worker.cli import main
 from rt_norm_worker.store import Neo4jStore
 from rt_norm_worker.worker import read_records, run
 
@@ -39,6 +41,22 @@ def test_run_writes_each_span_to_graph(tmp_path):
     assert run(graph, f) == 1
     assert any(node_type == "AgentCall" for node_type, _ in graph.nodes)
     assert graph.edges
+
+
+def test_cli_only_requires_rules_file_when_rules_are_enabled(tmp_path):
+    traces = tmp_path / "traces.json"
+    traces.write_text(json.dumps([SPAN]))
+    missing_rules = tmp_path / "missing.yaml"
+    args = ["--dry-run", "--input", str(traces), "--rules", str(missing_rules)]
+    runner = CliRunner()
+
+    disabled = runner.invoke(main, [*args, "--no-rules"])
+    assert disabled.exit_code == 0, disabled.output
+    assert "nodes" in disabled.output
+
+    enabled = runner.invoke(main, args)
+    assert enabled.exit_code == 2
+    assert "Invalid value for --rules" in enabled.output
 
 
 def test_neo4j_store_writes_delta(tmp_path):

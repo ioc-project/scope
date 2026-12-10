@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
+exporters:
+  otlp_http/rt-norm:
+    endpoint: http://rt-norm-worker:4318
+    encoding: json
+service:
+  pipelines:
+    traces:
+      exporters: [clickhouse, debug, otlp_http/rt-norm]
+    logs:
+      exporters: [clickhouse, debug, otlp_http/rt-norm]

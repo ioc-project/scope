@@ -1,6 +1,8 @@
 #  Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
 #  SPDX-License-Identifier: Apache-2.0
 
+from pathlib import Path
+
 import click
 from norm import InMemoryGraph
 
@@ -27,7 +29,7 @@ from rt_norm_worker.rules import DEFAULT_RULES_PATH, load_rules
 @click.option(
     "--rules",
     "rules_path",
-    type=click.Path(dir_okay=False, exists=True),
+    type=click.Path(path_type=Path),
     default=str(DEFAULT_RULES_PATH),
     show_default=True,
     help="Rules file (name, callback_url[, value]), loaded into memory at startup",
@@ -44,18 +46,40 @@ from rt_norm_worker.rules import DEFAULT_RULES_PATH, load_rules
     default=False,
     help="Receive spans and logs from the OTel collector (OTLP/HTTP, JSON) instead of reading --input",
 )
-@click.option("--host", default="0.0.0.0", show_default=True, help="Address to listen on with --serve")
-@click.option("--port", type=int, default=4318, show_default=True, help="Port to listen on with --serve")
-@click.option("--dry-run", is_flag=True, default=False, help="Use a throwaway in-memory graph instead of Neo4j")
-def main(input_path: str, kind: str, rules_path: str, no_rules: bool, serve: bool, host: str, port: int, dry_run: bool):
+@click.option(
+    "--host", default="0.0.0.0", show_default=True, help="Address to listen on with --serve"
+)
+@click.option(
+    "--port", type=int, default=4318, show_default=True, help="Port to listen on with --serve"
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Use a throwaway in-memory graph instead of Neo4j",
+)
+def main(
+    input_path: str,
+    kind: str,
+    rules_path: Path,
+    no_rules: bool,
+    serve: bool,
+    host: str,
+    port: int,
+    dry_run: bool,
+):
     """Normalize OTel spans and logs one by one into Neo4j.
 
     Reads them from a file (--input, --kind), or with --serve receives them from the OTel
     collector's ``otlphttp`` exporter (``encoding: json``) on /v1/traces and /v1/logs."""
     rules = None
     if not no_rules:
+        if not rules_path.expanduser().is_file():
+            raise click.BadParameter(f"Not a file: {rules_path}", param_hint="--rules")
         rules = load_rules(rules_path)
-        click.echo(f"Loaded {len(rules)} rules from {rules_path}: {', '.join(rules.keys())}", err=True)
+        click.echo(
+            f"Loaded {len(rules)} rules from {rules_path}: {', '.join(rules.keys())}", err=True
+        )
     if dry_run:
         graph = InMemoryGraph()
     else:

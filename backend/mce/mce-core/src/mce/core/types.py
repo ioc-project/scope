@@ -51,6 +51,15 @@ class MetricResult:
     metric_class: str = "Metric"
     metadata: dict[str, Any] = field(default_factory=dict)
     error: str | None = None
+    # Why there is nothing to measure here (no tool calls in the session, no conversation text, ...). Unlike
+    # ``error`` it is not a failure; like ``error`` it means "no result": a skipped result is never stored, does not
+    # feed the metrics that depend on it, and is not returned to the caller.
+    skipped: str | None = None
+
+    @property
+    def has_result(self) -> bool:
+        """True when the metric produced a value worth storing and reporting."""
+        return self.error is None and self.skipped is None
 
     @property
     def display_name(self) -> str:

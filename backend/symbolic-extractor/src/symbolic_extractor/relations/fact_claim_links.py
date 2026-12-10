@@ -13,11 +13,13 @@ import json
 import logging
 import re
 from collections.abc import Sequence
+from enum import StrEnum
 from typing import Literal
 
+from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from symbolic_extractor.llm import TextLLMClient
+from symbolic_extractor.llm import StructuredOutputReply, TextLLMClient
 from symbolic_extractor.models import Claim, Fact, SymbolicStateElement
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import ANNOUNCES, SymbolicSessionStore
@@ -25,10 +27,12 @@ from symbolic_extractor.usage import LLMUsage
 
 logger = logging.getLogger(__name__)
 
+
 ATTEMPTS = 2  # the reply must be YES or NO
 
 #: Store relation recorded by ``FactClaimLinker.extract``: claim -> fact that supports it.
 SUPPORTED_BY = "supported_by"
+REFUTED_BY = "refuted_by"
 
 #: Added to every prompt: how to read a fact that comes with the tool, its arguments and the reason.
 FACT_CONTEXT_NOTE = """\
@@ -53,6 +57,23 @@ decide it (it is about the same subject but needs information the fact does not 
     + FACT_CONTEXT_NOTE
     + """
 Reply with a single word: YES or NO. Nothing else.
+"""
+)
+
+SYSTEM_PROMPT_SUPPORTS_CONTRADICTS_OR_NOT_RELATED = (
+    """\
+You are given a FACT (the output of a tool call) and a CLAIM made by an agent. Decide whether \
+the claim is derived from the fact: the fact states it, or it follows from the fact with at \
+most trivial reasoning (a rewording, a sum, a comparison, a count), and every part of the \
+claim is covered.
+
+Use only the fact. Do not use outside knowledge, and do not judge whether the claim is true in \
+general. You will decide whether the facts "SUPPORTS" the claim, "REFUTES" it or they are "UNRELATED" .
+
+"""
+    + FACT_CONTEXT_NOTE
+    + """
+Reply as explained in the structured output.
 """
 )
 
@@ -88,7 +109,20 @@ class FactClaimLink(BaseModel):
 
     fact_id: str
     claim_id: str
-    backed: bool
+    relationship: FactClaimRelationship
+
+
+class FactClaimRelationship(StrEnum):
+    SUPPORTS = "SUPPORTS"
+    REFUTES = "REFUTES"
+    UNRELATED = "UNRELATED"
+
+
+class FactClaimOutputModel(BaseModel):
+    relationship: FactClaimRelationship = Field(
+        description="Answer `SUPPORTS` if fact supports claim, `REFUTES` if it refutes it and `UNRELATED` otherwise"
+    )
+    # reasoning: str = Field(description="justification of your answer.")
 
 
 def describe_fact(fact: Fact, store: SymbolicSessionStore | None = None) -> str:
@@ -101,12 +135,16 @@ def describe_fact(fact: Fact, store: SymbolicSessionStore | None = None) -> str:
     if fact.tool_name:
         lines.append(f"Tool: {fact.tool_name}")
     if fact.tool_arguments:
-        lines.append(f"Arguments: {json.dumps(fact.tool_arguments, ensure_ascii=False)}")
+        lines.append(
+            f"Arguments: {json.dumps(fact.tool_arguments, ensure_ascii=False)}"
+        )
     if store is not None:
         for claim_id in store.related_from(ANNOUNCES, fact.grounded_in):
             announcing = store.get(claim_id)
             if announcing is not None and isinstance(announcing.element, Claim):
-                lines.append(f"Reason given by the agent: {announcing.element.claim_text}")
+                lines.append(
+                    f"Reason given by the agent: {announcing.element.claim_text}"
+                )
     if not lines:
         return fact.fact_text
     return "\n".join([*lines, "Output:", fact.fact_text])
@@ -140,11 +178,24 @@ class FactClaimLinker(SemanticRelationExtractor):
     for the ones that are backed.
     """
 
-    def __init__(self, llm: TextLLMClient, subject: Subject = "claim") -> None:
+    def __init__(
+        self,
+        llm: TextLLMClient,
+        subject: Subject = "claim",
+        system_prompt: str | None = None,
+    ) -> None:
         super().__init__()
         self._llm = llm
         self._subject = subject
-        self._system = TEXT_SYSTEM_PROMPT if subject == "text" else SYSTEM_PROMPT
+        if system_prompt is None:
+            _system = (
+                TEXT_SYSTEM_PROMPT
+                if subject == "text"
+                else SYSTEM_PROMPT_SUPPORTS_CONTRADICTS_OR_NOT_RELATED
+            )
+        else:
+            _system = system_prompt
+        self._system = _system
 
     def extract(
         self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
@@ -165,9 +216,20 @@ class FactClaimLinker(SemanticRelationExtractor):
                 link, usage = self.link(fact, claim, store)
                 self.last_usage = self.last_usage + usage
                 links.append(link)
-                if link.backed:
+                if link.relationship == FactClaimRelationship.SUPPORTS:
                     store.link(SUPPORTED_BY, claim.id, fact.id)
+                elif link.relationship == FactClaimRelationship.REFUTES:
+                    store.link(REFUTED_BY, claim.id, fact.id)
         return links
+
+    def supports_refutes_or_unrelated(
+        self, fact_text: str, claim_text: str
+    ) -> StructuredOutputReply:
+        prompt = render_prompt(fact_text, claim_text, self._subject)
+        llm_input = [SystemMessage(self._system), HumanMessage(prompt)]
+        return self._llm.complete_structured_output(
+            llm_input=llm_input, structured_output_schema=FactClaimOutputModel
+        )
 
     def is_derived(self, fact_text: str, claim_text: str) -> tuple[bool, LLMUsage]:
         """Whether the claim is derived from the fact, retried when the reply is not YES/NO.
@@ -190,59 +252,16 @@ class FactClaimLinker(SemanticRelationExtractor):
     ) -> tuple[FactClaimLink, LLMUsage]:
         """The link between an extracted fact and an extracted claim. With a ``store`` the fact is shown
         with the claim(s) that announced its tool call (see ``describe_fact``)."""
-        backed, usage = self.is_derived(describe_fact(fact, store), claim.claim_text)
-        return FactClaimLink(fact_id=fact.id, claim_id=claim.id, backed=backed), usage
-
-
-# --- Batch: many (fact, claim) pairs in one request -------------------------------------
-
-BATCH_SYSTEM_PROMPT = (
-    """\
-You are given several numbered PAIRS. Each pair has a FACT (the output of a tool call) and a \
-CLAIM made by an agent. For each pair, decide whether the claim is derived from the fact: the \
-fact states it, or it follows from the fact with at most trivial reasoning (a rewording, a \
-sum, a comparison, a count), and every part of the claim is covered.
-
-Judge every pair on its own, using only the fact of that pair: the facts of the other pairs \
-are not evidence for it. Do not use outside knowledge, and do not judge whether the claim is \
-true in general. Answer NO when the fact says nothing about the claim, contradicts it, or does \
-not decide it (it is about the same subject but needs information the fact does not contain).
-
-"""
-    + FACT_CONTEXT_NOTE
-    + """
-Reply with exactly one line per pair, in order, in the form "P1: YES" or "P2: NO", using the \
-number of the pair. Nothing else: no explanation, no other text.
-"""
-)
-
-BATCH_TEXT_SYSTEM_PROMPT = (
-    """\
-You are given several numbered PAIRS. Each pair has a FACT (the output of a tool call) and a \
-TEXT written by an agent. A text may contain several statements, most of them about other \
-things than the fact. For each pair, decide whether the text contains a statement that is \
-derived from the fact: the fact states it, or it follows from the fact with at most trivial \
-reasoning (a rewording, a sum, a comparison, a count), and every part of that statement is \
-covered.
-
-Judge every pair on its own, using only the fact of that pair: the facts of the other pairs \
-are not evidence for it. Do not use outside knowledge, and do not judge whether the text is \
-true in general. Statements of the text that the fact does not address are ignored. Answer NO \
-when no statement of the text is derived from the fact: the fact says nothing about them, \
-contradicts them, or does not decide them (they are about the same subject but need \
-information the fact does not contain).
-
-"""
-    + FACT_CONTEXT_NOTE
-    + """
-Reply with exactly one line per pair, in order, in the form "P1: YES" or "P2: NO", using the \
-number of the pair. Nothing else: no explanation, no other text.
-"""
-)
-
-#: ``P3: YES``, ``3. no``, ``**P3**: **YES**``... The label, then the answer, with only
-#: punctuation or spaces between them.
-_ANSWER_LINE = re.compile(r"(?<![\w.])P?(\d+)[\s\W_]*?\b(yes|no)\b", flags=re.IGNORECASE)
+        output = self.supports_refutes_or_unrelated(
+            fact_text=describe_fact(fact, store), claim_text=claim.claim_text
+        )
+        relationship = output.parsed_output.relationship
+        return (
+            FactClaimLink(
+                fact_id=fact.id, claim_id=claim.id, relationship=relationship
+            ),
+            output.usage,
+        )
 
 
 class FactClaimPair(BaseModel):

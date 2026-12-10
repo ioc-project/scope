@@ -150,28 +150,3 @@ def test_a_request_for_each_pair_is_still_the_default():
     llm = SequenceLLM("YES", "NO")
     FactClaimLinker(llm).extract(SymbolicSessionStore("s1"), [FACT, *claims("a", "b")])
     assert [c[0] for c in llm.calls] == [SYSTEM_PROMPT] * 2
-
-
-@pytest.mark.parametrize("value, expected", [(None, 1), ("", 1), ("4", 4), (" 8 ", 8)])
-def test_the_group_size_of_the_pipeline_comes_from_the_environment(monkeypatch, value, expected):
-    from symbolic_extractor.pipeline import (
-        FACT_CLAIMS_PER_REQUEST_ENV,
-        fact_claims_per_request_from_env,
-    )
-
-    monkeypatch.delenv(FACT_CLAIMS_PER_REQUEST_ENV, raising=False)
-    if value is not None:
-        monkeypatch.setenv(FACT_CLAIMS_PER_REQUEST_ENV, value)
-    assert fact_claims_per_request_from_env() == expected
-
-
-@pytest.mark.parametrize("value", ["0", "-2", "many"])
-def test_a_bad_group_size_in_the_environment_is_refused(monkeypatch, value):
-    from symbolic_extractor.pipeline import (
-        FACT_CLAIMS_PER_REQUEST_ENV,
-        fact_claims_per_request_from_env,
-    )
-
-    monkeypatch.setenv(FACT_CLAIMS_PER_REQUEST_ENV, value)
-    with pytest.raises(ValueError, match=FACT_CLAIMS_PER_REQUEST_ENV):
-        fact_claims_per_request_from_env()

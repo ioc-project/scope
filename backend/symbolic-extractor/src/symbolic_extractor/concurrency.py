@@ -16,14 +16,10 @@ all the threads and block.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Generic, TypeVar
-
-#: Environment variable with the maximum number of LLM requests in flight (default 1: sequential).
-CONCURRENCY_ENV = "SYMBOLIC_LLM_CONCURRENCY"
 
 T = TypeVar("T")
 
@@ -58,19 +54,6 @@ class LLMExecutor:
             if max_workers > 1
             else None
         )
-
-    @classmethod
-    def from_env(cls) -> LLMExecutor:
-        """An executor sized by ``SYMBOLIC_LLM_CONCURRENCY`` (1 when it is not set)."""
-        raw = os.getenv(CONCURRENCY_ENV, "").strip()
-        if not raw:
-            return cls(1)
-        try:
-            return cls(int(raw))
-        except ValueError:
-            raise ValueError(
-                f"{CONCURRENCY_ENV} must be a whole number >= 1, got {raw!r}"
-            ) from None
 
     def run_all(self, jobs: Sequence[Callable[[], T]]) -> list[Outcome[T]]:
         """Run every job, wait for all of them, and return one ``Outcome`` per job, in submission order.

@@ -1,0 +1,33 @@
+#  Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+#  SPDX-License-Identifier: Apache-2.0
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "row-norm-worker"
+version = "0.1.0"
+description = "Row-by-row harness normalization: each row of a JSON Lines file updates the graph on its own"
+requires-python = ">=3.11"
+dependencies = [
+    "ioc-scope-norm[graph]",
+    "ioc-scope-api",
+    "ioc-scope-ontology>=1.1.0",
+    "norm-worker",
+    "python-dotenv>=1.0.0",
+    "click>=8.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0.0"]
+
+[project.scripts]
+row-norm = "row_norm_worker.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/row_norm_worker"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"

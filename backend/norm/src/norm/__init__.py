@@ -1,7 +1,7 @@
 #  Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
 #  SPDX-License-Identifier: Apache-2.0
 from .compare import KGCompareResult, compare_kg, read_kg_json, write_kg_json
-from .harness import HarnessReplay, normalize_harness
+from .harness import Delta, HarnessReplay, JsonlRowSource, MemoryStore, RowNormalizer, RowStore, normalize_harness, read_jsonl
 from .ioa_observe import build_kg
 from .ioa_observe.otel_io import infer_run_id, load_otel_export
 from .normalizer import Normalizer, dump_jsonld, normalize
@@ -34,6 +34,12 @@ __all__ = [
     "nodes_edges_to_jsonld",
     "normalize",
     "normalize_harness",
+    "Delta",
+    "JsonlRowSource",
+    "MemoryStore",
+    "RowNormalizer",
+    "RowStore",
+    "read_jsonl",
     "read_jsonld",
     "read_kg_json",
     "verify_kg",

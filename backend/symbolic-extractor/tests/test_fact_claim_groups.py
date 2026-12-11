@@ -60,9 +60,7 @@ class GroupLLM:
             None
             if reply is None
             else FactClaimsOutputModel(
-                relationships=[
-                    ClaimRelationship(claim_number=n, relationship=r) for n, r in reply
-                ]
+                relationships=[ClaimRelationship(claim_number=n, relationship=r) for n, r in reply]
             )
         )
         return StructuredOutputReply(
@@ -131,7 +129,9 @@ def test_a_group_of_claims_is_one_structured_request_with_a_relationship_per_cla
     ]
     assert store.related(SUPPORTED_BY, "c1") == ["f1"] and store.related(SUPPORTED_BY, "c2") == []
     assert store.related(SUPPORTED_BY, "c3") == []
-    assert store.related(CONFLICTS_WITH, "c3") == ["f1"] and store.related(CONFLICTS_WITH, "c1") == []
+    assert (
+        store.related(CONFLICTS_WITH, "c3") == ["f1"] and store.related(CONFLICTS_WITH, "c1") == []
+    )
     assert linker.last_usage.calls == 1
 
 

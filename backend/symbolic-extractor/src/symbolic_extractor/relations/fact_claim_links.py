@@ -164,9 +164,7 @@ class ClaimRelationship(BaseModel):
 
 
 class FactClaimsOutputModel(BaseModel):
-    relationships: list[ClaimRelationship] = Field(
-        description="One entry per claim of the request"
-    )
+    relationships: list[ClaimRelationship] = Field(description="One entry per claim of the request")
 
 
 def describe_fact(fact: Fact, store: SymbolicSessionStore | None = None) -> str:
@@ -389,7 +387,7 @@ class FactClaimLinker(SemanticRelationExtractor):
             if c.id in answers
         ]
 
-    @staticmethod            
+    @staticmethod
     def _record_link(
         store: SymbolicSessionStore, links: list[FactClaimLink]
     ) -> list[FactClaimLink]:
@@ -409,9 +407,7 @@ class FactClaimLinker(SemanticRelationExtractor):
             llm_input=llm_input, structured_output_schema=FactClaimOutputModel
         )
 
-    def judge_claims(
-        self, fact_text: str, claim_texts: Sequence[str]
-    ) -> StructuredOutputReply:
+    def judge_claims(self, fact_text: str, claim_texts: Sequence[str]) -> StructuredOutputReply:
         """One structured request: the relationship of the fact with each of the claims."""
         llm_input = [
             SystemMessage(FACT_CLAIMS_SYSTEM_PROMPT),
@@ -459,11 +455,9 @@ class FactClaimLinker(SemanticRelationExtractor):
         )
 
 
-
 #: ``P3: YES``, ``3. no``, ``**P3**: **YES**``... The label, then the answer, with only
 #: punctuation or spaces between them.
 _ANSWER_LINE = re.compile(r"(?<![\w.])[PC]?(\d+)[\s\W_]*?\b(yes|no)\b", flags=re.IGNORECASE)
-
 
 
 def render_batch_prompt(pairs: Sequence[FactClaimPair], subject: Subject = "claim") -> str:

@@ -54,8 +54,6 @@ interface SessionsTableProps {
   onProtocolClick?: (session: CompletedSessions) => void;
   showDateInterval?: boolean;
   defaultHiddenColumns?: string[];
-  // Show every column: nothing is hidden at first, not even the columns hidden by default.
-  showAllColumns?: boolean;
   title?: string;
 }
 
@@ -85,26 +83,20 @@ export const SessionsTable = ({
   onProtocolClick,
   showDateInterval = true,
   defaultHiddenColumns = [],
-  showAllColumns = false,
   title
 }: SessionsTableProps) => {
   const statefulEvalEnabled = useFeatureFlag('stateful_eval');
   const [columnVisibility, setColumnVisibility] = useState<MRT_VisibilityState>(
-    showAllColumns
-      ? {}
-      : {
-          id: false,
-          cost: false,
-          fatalErrors: false,
-          minorErrors: false,
-          ...defaultHiddenColumns.reduce(
-            (acc: Record<string, boolean>, column) => {
-              acc[column] = false;
-              return acc;
-            },
-            {}
-          )
-        }
+    {
+      id: false,
+      cost: false,
+      fatalErrors: false,
+      minorErrors: false,
+      ...defaultHiddenColumns.reduce((acc: Record<string, boolean>, column) => {
+        acc[column] = false;
+        return acc;
+      }, {})
+    }
   );
   const [sorting, setSorting] = useState<MRT_SortingState>(
     statefulEvalEnabled ? [{ id: 'fatalErrors', desc: true }] : []

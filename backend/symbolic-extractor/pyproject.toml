@@ -1,0 +1,55 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "symbolic-extractor"
+version = "1.2.0"
+authors = [
+    { name = "IoC project", email = "oss-github@cisco.com" }
+]
+license = "Apache-2.0"
+description = "Extracts symbolic state elements (Fact, Claim, Goal, Task, Constraint, AgentCapability, SystemPrompt) from the data of a session (spans and trajectory) of a multi-agent system. No knowledge-graph access: see the symbolic-extractor-worker."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+  # The generated node and edge models of the neurosymbolic ontology (pydantic only, no KG access).
+  "ioc-scope-ontology[models]>=1.2.0",
+  "pydantic>=2.0.0",
+  "python-dotenv>=1.0.0",
+  "openai>=1.0.0",
+  "langchain-core>=1.8.5",
+  "langchain-openai>=1.8.5",
+]
+
+[project.optional-dependencies]
+# Text embeddings reuse the embedders of dem (torch & co. come with it).
+embeddings = [
+  "dem[embedding]",
+]
+dev = [
+  "pytest>=7.0",
+  "ruff>=0.12.10",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/symbolic_extractor"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]  # docstrings and comments run long, as in the rest of scope
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "--tb=short -q"
+markers = [
+  "live: calls a real LLM (needs credentials in .env); skipped unless run with --live",
+]

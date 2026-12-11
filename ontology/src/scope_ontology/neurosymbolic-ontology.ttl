@@ -225,6 +225,7 @@ mas:successCriteria rdf:type owl:DatatypeProperty, sh:PropertyShape ;
     sh:datatype xsd:string ;
     sh:minCount 1 ;
     sh:severity sh:Violation ;
+    mas:multiValued true ;
     rdfs:domain mas:Goal ;
     rdfs:range xsd:string ;
     rdfs:comment "What must hold for the goal to count as met. Required: without criteria the outcome cannot be checked yes/no (the distinguishing test of a Goal). Repeat the property to state several criteria separately."@en .
@@ -337,6 +338,7 @@ mas:acceptanceCriteria rdf:type owl:DatatypeProperty, sh:PropertyShape ;
     sh:datatype xsd:string ;
     sh:minCount 0 ;
     sh:severity sh:Info ;
+    mas:multiValued true ;
     rdfs:domain mas:Task ;
     rdfs:range xsd:string ;
     rdfs:comment "The local success definition of the task: what the deliverable must satisfy for the task to count as done. May be empty. Repeat the property to state several criteria separately. Compare mas:successCriteria on a Goal, which judges the combined outcome."@en .
@@ -572,12 +574,12 @@ mas:derivedFrom rdf:type owl:ObjectProperty, sh:PropertyShape ;
 
 mas:conflictsWith rdf:type owl:ObjectProperty, owl:SymmetricProperty, sh:PropertyShape ;
     sh:path mas:conflictsWith ;
-    sh:targetClass mas:Claim ;
-    sh:class mas:Claim ;
+    sh:targetClass mas:Claim, mas:Fact ;
+    sh:or ( [ sh:class mas:Claim ] [ sh:class mas:Fact ] ) ;
     sh:severity sh:Violation ;
-    rdfs:domain mas:Claim ;
-    rdfs:range mas:Claim ;
-    rdfs:comment "This Claim conflicts with another Claim: the two cannot both hold, either directly (different values for the same thing) or indirectly (incompatible once sums, counts or schedules are worked out). Symmetric: if A conflicts with B, then B conflicts with A. This codebase does no OWL inference, so both directions must be stored (see mas:ConflictsWithSymmetryShape)."@en .
+    rdfs:domain [ owl:unionOf ( mas:Claim mas:Fact ) ] ;
+    rdfs:range [ owl:unionOf ( mas:Claim mas:Fact ) ] ;
+    rdfs:comment "This Claim conflicts with a fact or with another Claim: the two cannot both hold, either directly (different values for the same thing) or indirectly (incompatible once sums, counts or schedules are worked out). Symmetric: if A conflicts with B, then B conflicts with A. This codebase does no OWL inference, so both directions must be stored (see mas:ConflictsWithSymmetryShape)."@en .
 
 mas:ConflictsWithSymmetryShape rdf:type sh:NodeShape ;
     sh:targetClass mas:Claim ;

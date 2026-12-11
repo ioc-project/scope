@@ -427,7 +427,9 @@ class TestComputeSessionResults:
         with caplog.at_level("INFO"):
             results, failed = svc._compute_session_results("sess-1")
         assert [r.metric_id for r in results] == ["AnswerRelevancy"] and failed == []
-        assert any("Duration skipped: No tool spans found" in m for m in caplog.messages)
+        assert any(
+            "Duration skipped: No tool spans found" in m for m in caplog.messages
+        )
         assert not [r for r in caplog.records if r.levelname == "ERROR"]
 
     def test_single_engine_call_made(self):

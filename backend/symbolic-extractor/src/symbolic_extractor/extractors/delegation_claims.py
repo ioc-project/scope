@@ -52,7 +52,12 @@ from functools import partial
 from typing import NamedTuple
 
 from symbolic_extractor.extractors.base import ElementExtractor, ExtractionPrompt
-from symbolic_extractor.extractors.claims import _clip, _first_text, is_verbatim
+from symbolic_extractor.extractors.claims import (
+    _clip,
+    _first_text,
+    is_verbatim,
+    recover_verbatim,
+)
 from symbolic_extractor.extractors.tasks import _MARKER_RE, assignment_text, output_text
 from symbolic_extractor.llm import LLMClient
 from symbolic_extractor.models import Claim, ClaimItem, DelegationClaim, KGNode, SessionTrajectory
@@ -159,6 +164,28 @@ def without_speaker(snippet: str, brief: str) -> str | None:
         return None
     rest = snippet[match.end() :].rstrip().rstrip('"\u201d').strip()
     return rest if rest and is_verbatim(rest, brief) else None
+
+
+def repair_snippet(snippet: str, brief: str) -> str | None:
+    """The excerpt of ``brief`` that ``snippet`` was meant to copy, or None when it is not in the brief.
+
+    In order: the snippet as it is; without the speaker label and turn quotes (``without_speaker``); the
+    same, then the snippet itself, found by its letters and digits only (``recover_verbatim``), which
+    covers what a model changes when it copies: curly quotes and apostrophes written straight, a dash,
+    markdown dropped. What is returned is always text of the brief, and without the label when the
+    snippet had one and the sentence is found without it."""
+    if is_verbatim(snippet, brief):
+        return snippet.strip()
+    plain = without_speaker(snippet, brief)
+    if plain is not None:
+        return plain
+    label = _SPEAKER_RE.match(snippet)
+    if label is not None:
+        rest = snippet[label.end() :].rstrip().rstrip('"\u201d').strip()
+        recovered = recover_verbatim(rest, brief) if rest else None
+        if recovered is not None:
+            return recovered
+    return recover_verbatim(snippet, brief)
 
 
 def contains_blob(earlier: str, brief: str) -> bool:
@@ -383,7 +410,7 @@ class DelegationClaimPrompt(ExtractionPrompt[ClaimItem, DelegationClaim]):
         snippet = data["verbatim_source"]
         if snippet is not None:
             brief = brief_text(node) or ""
-            repaired = snippet if is_verbatim(snippet, brief) else without_speaker(snippet, brief)
+            repaired = repair_snippet(snippet, brief)
             if repaired is not None:
                 data["verbatim_source"] = repaired.strip()
             else:

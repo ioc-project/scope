@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Token and cost accounting for the LLM calls made by the extractors."""
 
 from __future__ import annotations

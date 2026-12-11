@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Minimal LLM access: one JSON-returning call against an OpenAI-compatible endpoint."""
 
 from __future__ import annotations
@@ -8,6 +11,8 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from dotenv import find_dotenv, load_dotenv
+from langchain_openai import ChatOpenAI
+from pydantic import BaseModel
 
 from symbolic_extractor.usage import LLMUsage, TokenPricing
 
@@ -25,7 +30,8 @@ class LLMReply:
 
 class UnusableReply(ValueError):
     """The LLM answered but the reply is not a JSON object. The request was made and paid for, so the
-    exception carries its ``usage``: a caller that retries must add it (``usage_of``)."""
+    exception carries its ``usage``: a caller that retries must add it (``usage_of``).
+    """
 
     def __init__(self, message: str, usage: LLMUsage) -> None:
         super().__init__(message)
@@ -45,6 +51,13 @@ class TextReply:
     usage: LLMUsage = field(default_factory=lambda: LLMUsage(calls=1))
 
 
+class StructuredOutputReply(BaseModel):
+    raw_output: Any
+    parsed_output: Any
+    parsing_error: Any
+    usage: LLMUsage
+
+
 class LLMClient(Protocol):
     def complete_json(self, system: str, user: str) -> LLMReply:
         """Send a system + user prompt and return the parsed JSON object of the reply."""
@@ -55,6 +68,11 @@ class TextLLMClient(Protocol):
     def complete_text(self, system: str, user: str) -> TextReply:
         """Send a system + user prompt and return the reply as plain text."""
         ...
+
+    def complete_structured_output(
+        self, llm_input, structured_output_schema
+    ) -> StructuredOutputReply:
+        """"""
 
 
 class OpenAIChatClient:
@@ -72,6 +90,12 @@ class OpenAIChatClient:
         from openai import OpenAI
 
         self._client = OpenAI(api_key=api_key, base_url=base_url)
+        self._langchain_client = ChatOpenAI(
+            openai_api_base=base_url,
+            openai_api_key=api_key,
+            model=model,
+            include_response_headers=True,
+        )
         self._model = model
         self._temperature = temperature
         self._pricing = pricing
@@ -105,6 +129,35 @@ class OpenAIChatClient:
             or "https://api.openai.com/v1",
         )
 
+    def complete_structured_output(
+        self, llm_input, structured_output_schema
+    ) -> StructuredOutputReply:
+
+        llm = self._langchain_client.with_structured_output(
+            schema=structured_output_schema, include_raw=True
+        )
+        result = llm.invoke(input=llm_input)
+        raw_output = result["raw"]
+        metadata = raw_output.response_metadata
+        cost = metadata["headers"].get(LITELLM_COST_HEADER)
+        if cost is not None:
+            cost = float(cost)
+        token_usage = metadata["token_usage"]
+        usage = self._calculate_llm_usage(
+            completion_tokens=token_usage["completion_tokens"],
+            cost=cost,
+            estimated=False,
+            prompt_tokens=token_usage["prompt_tokens"],
+        )
+
+        reply = StructuredOutputReply(
+            raw_output=raw_output,
+            parsed_output=result["parsed"],
+            parsing_error=result["parsing_error"],
+            usage=usage,
+        )
+        return reply
+
     def complete_json(self, system: str, user: str) -> LLMReply:
         text, usage = self._complete(system, user, json_mode=True)
         try:
@@ -117,7 +170,9 @@ class OpenAIChatClient:
         text, usage = self._complete(system, user, json_mode=False)
         return TextReply(text=text, usage=usage)
 
-    def _complete(self, system: str, user: str, *, json_mode: bool) -> tuple[str, LLMUsage]:
+    def _complete(
+        self, system: str, user: str, *, json_mode: bool
+    ) -> tuple[str, LLMUsage]:
         options: dict[str, Any] = {}
         if json_mode:
             options["response_format"] = {"type": "json_object"}
@@ -137,7 +192,23 @@ class OpenAIChatClient:
         # Cost priority: 1. what the proxy reports, 2. configured prices, 3. unknown (None).
         cost = _header_cost(raw.headers.get(LITELLM_COST_HEADER))
         estimated = False
-        if cost is None and self._pricing is not None:
+
+        usage = self._calculate_llm_usage(
+            completion_tokens=completion_tokens,
+            cost=cost,
+            estimated=estimated,
+            prompt_tokens=prompt_tokens,
+        )
+        return response.choices[0].message.content or "", usage
+
+    def _calculate_llm_usage(
+        self,
+        completion_tokens: int,
+        cost: float | None,
+        estimated: bool,
+        prompt_tokens: int,
+    ) -> LLMUsage:
+        if ((cost is None) or (cost == 0)) and self._pricing is not None:
             cost = self._pricing.cost(prompt_tokens, completion_tokens)
             estimated = True
 
@@ -149,7 +220,7 @@ class OpenAIChatClient:
             estimated_cost_calls=1 if estimated else 0,
             unpriced_calls=1 if cost is None else 0,
         )
-        return response.choices[0].message.content or "", usage
+        return usage
 
 
 def _header_cost(value: str | None) -> float | None:
@@ -169,17 +240,23 @@ def parse_json_object(text: str) -> dict[str, Any]:
     """
     text = text.strip()
     if text.startswith("```"):
-        text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        text = (
+            text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        )
 
     try:
         parsed = json.loads(text)
     except json.JSONDecodeError:
         parsed = _first_json_object(text)
         if parsed is None:
-            raise ValueError(f"No JSON object found in the LLM reply: {text[:300]!r}") from None
+            raise ValueError(
+                f"No JSON object found in the LLM reply: {text[:300]!r}"
+            ) from None
 
     if not isinstance(parsed, dict):
-        raise ValueError(f"Expected a JSON object from the LLM, got {type(parsed).__name__}")
+        raise ValueError(
+            f"Expected a JSON object from the LLM, got {type(parsed).__name__}"
+        )
     return parsed
 
 

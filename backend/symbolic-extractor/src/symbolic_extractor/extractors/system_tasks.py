@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Standing tasks of an agent, extracted from its system prompt (one LLM request per agent).
 
 A system prompt describes a role: who the agent is, which tools it has, and the duties it carries

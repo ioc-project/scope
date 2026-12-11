@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Capabilities of an agent, extracted from its system prompt (one LLM request per agent).
 
 A capability is what an agent is able to do: the kind of work it is specialised in, and what its tools

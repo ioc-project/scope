@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """``SymbolicExtractor._refresh``: what the live mode brings up to date on the nodes returned earlier."""
 
 from symbolic_extractor import SymbolicExtractor

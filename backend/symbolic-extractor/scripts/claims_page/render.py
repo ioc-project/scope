@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Fill the page template (``template.html``: the HTML, CSS and JavaScript of the page) with the payload."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """In-memory store of the symbolic state elements extracted from one session.
 
 It holds every extracted element (Claim now; Goal, Task, ... later) together with the id of

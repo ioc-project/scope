@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Where the arguments of a tool call come from: ``supported_by`` (Fact -> Claim).
 
 An agent calls ``calculate("3 + 2")``: the 3 and the 2 mean something (two travel times it has just stated),

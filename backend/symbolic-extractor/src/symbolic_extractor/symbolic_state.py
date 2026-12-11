@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Follow claims across LLM calls: which already extracted claims are in each call's input.
 
 A *symbolic state* is the set of claim ids an agent call "knows": the claims present in the

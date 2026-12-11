@@ -1,4 +1,10 @@
-from symbolic_extractor.relations.argument_fact_links import ArgumentFactLink, ArgumentFactLinker
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
+from symbolic_extractor.relations.argument_fact_links import (
+    ArgumentFactLink,
+    ArgumentFactLinker,
+)
 from symbolic_extractor.relations.argument_origin_relations import (
     ArgumentOrigin,
     ArgumentOriginEvaluation,
@@ -12,8 +18,8 @@ from symbolic_extractor.relations.claim_claim_relations import (
     ClaimRelationExtractor,
 )
 from symbolic_extractor.relations.fact_claim_links import (
+    CONFLICTS_WITH,
     SUPPORTED_BY,
-    BatchFactClaimLinker,
     FactClaimLink,
     FactClaimLinker,
 )
@@ -49,13 +55,13 @@ __all__ = [
     "FULFILS",
     "FULFILS_TASK",
     "SUPPORTED_BY",
+    "CONFLICTS_WITH",
     "SUPPORTS",
     "IMPLEMENTS",
     "ArgumentOrigin",
     "ArgumentOriginEvaluation",
     "ArgumentOriginExtractor",
     "SAME_AS",
-    "BatchFactClaimLinker",
     "CapabilityEvaluation",
     "CapabilityTaskRelationExtractor",
     "ClaimRelation",

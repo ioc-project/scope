@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Rules about what travels between agent calls: DC-1 (context diluted) and DR-2 (dropped)."""
 
 from __future__ import annotations

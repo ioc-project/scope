@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Findings of the detectors -> detections, the input of ``scope.client.failures.write_cognitive_failure_reports``.
 
 Every finding is its own ``CognitiveFailureReport``: ``level`` (``detection`` or ``risk``) and ``rule`` are

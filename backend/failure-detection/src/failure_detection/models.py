@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """The objects the detectors work on.
 
 A view of the ontology's nodes shaped for the rules: one Call for agent, LLM and tool calls, and

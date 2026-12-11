@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """CC-1 (overlap, gap) and DC-4 (delegation): who was given what.
 
 Left out for now: CC-1 gap `detect` and DC-4 SS (they need links from tasks to the goal's

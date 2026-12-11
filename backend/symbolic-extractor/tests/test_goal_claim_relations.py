@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """``GoalClaimRelationExtractor``: do the claims of the final answer satisfy the goal (``fulfils``)?"""
 
 import pytest

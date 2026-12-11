@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """Semantic relations between symbolic state elements (claim derived from a fact, ...).
 
 A ``SemanticRelationExtractor`` looks at a set of symbolic state elements, in the context of the

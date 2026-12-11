@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """CR-1 (constraints in conflict) and IR-1 (a constraint dropped along the way).
 
 Left out for now: CR-1 against the constraints of the user request. A constraint's `source`

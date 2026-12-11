@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 """``AgentSystemPromptExtractor``: the system prompt of each agent, read from the input of its LLM calls."""
 
 import json

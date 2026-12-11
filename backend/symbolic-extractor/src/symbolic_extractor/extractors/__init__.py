@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
 from symbolic_extractor.extractors.base import ElementExtractor, ExtractionPrompt, Extractor
 from symbolic_extractor.extractors.capabilities import SystemCapabilityExtractor, agent_capabilities
 from symbolic_extractor.extractors.claims import ClaimExtractionPrompt

@@ -20,8 +20,8 @@ classifiers = [
 
 requires-python = ">=3.11"
 dependencies = [
-    "ioc-scope-worker-base",
-    "ioc-scope-api",
+    "ioc-scope-worker-base @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/worker-base",
+    "ioc-scope-api @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/api",
     "pydantic>=2.0.0",
     "python-dotenv>=1.0.0",
     "click>=8.0.0",

@@ -10,12 +10,12 @@ readme = "README.md"
 requires-python = ">=3.13"
 license = { text = "Apache-2.0" }
 dependencies = [
-    "ioc-accord-mce-metrics",
-    "ioc-concord-mce-metrics",
-    "ioc-scope-mce-core",
-    "ioc-scope-mce-client",
-    "ioc-scope-api",
-    "ioc-scope-worker-base",
+    "ioc-accord-mce-metrics @ git+https://github.com/ioc-project/cognition-protocols.git@main#subdirectory=protocols/accord/mce-metrics",
+    "ioc-concord-mce-metrics @ git+https://github.com/ioc-project/cognition-protocols.git@main#subdirectory=protocols/concord/mce-metrics",
+    "ioc-scope-mce-core @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/mce/mce-core",
+    "ioc-scope-mce-client @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/mce/mce-client",
+    "ioc-scope-api @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/api",
+    "ioc-scope-worker-base @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/worker-base",
     "click>=8.0",
     "python-dotenv>=1.0",
     "pyyaml>=6.0",

@@ -16,12 +16,12 @@ description = "SCOPE Lite: a single host daemon that normalizes OTel sessions in
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "ioc-scope-norm[graph]",
-    "ioc-scope-api",
-    "ioc-scope-mce-client",
-    "ioc-scope-retention",
-    "cognitive-failure-worker",
-    "cognition-protocols-worker",
+    "ioc-scope-norm[graph] @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/norm",
+    "ioc-scope-api @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/api",
+    "ioc-scope-mce-client @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/mce/mce-client",
+    "ioc-scope-retention @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/retention",
+    "cognitive-failure-worker @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/workers/cognitive-failure-worker",
+    "cognition-protocols-worker @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/workers/cognition-protocols-worker",
     "opentelemetry-proto>=1.20",
     "grpcio>=1.60",
     "openai>=1.0.0",

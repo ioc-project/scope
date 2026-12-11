@@ -33,10 +33,19 @@ unless switched off, on gRPC (port 4317). Bodies may be protobuf or JSON, gzip-c
 - **Spans** are turned into rows shaped like the ClickHouse table of the full deployment
   (`Timestamp`, `SpanName`, `SpanAttributes`, `ResourceAttributes`, ...), so the same normalization
   code runs unchanged. The session id is the `session.id` attribute, without its `<app>_` prefix.
-- **Spans without a session id are dropped** and counted (`dropped_spans` in `/healthz`).
-- **Logs** (Claude Code, Codex CLI) are filed by `session.id` or `conversation.id`. They never
-  open or close a session. Today they are only kept next to the session's spans: nothing reads them
-  yet.
+- **The run.** Two *harness* sessions that share a trace are one run: a harness launched by another
+  inherits its trace (`TRACEPARENT`). The tracker keeps a trace-to-session map. When a harness
+  record arrives in a trace that already belongs to another harness session, the two are linked: what
+  the newcomer already spooled moves to the older session, and its later records go there. A session
+  that was already queued for normalization is not merged. If the resource carries `ioc.session.id`,
+  that value names the run instead.
+- **The session** otherwise is the first of `session.id` and `conversation.id` (Codex's name for it) on the
+  span or its resource. A span with none takes the session of its trace, when another record of the
+  trace has one (the harnesses export a permission wait or a tool execution without it); until then it
+  waits, within a bound. **Spans that never find a session are dropped** and counted (`dropped_spans`
+  in `/healthz`).
+- **Logs** (Claude Code, Codex CLI) are filed the same way. They never open or close a session.
+  They are read when the session is a coding harness's.
 - **Metrics** are accepted and discarded, so exporters stay quiet.
 
 ## 2. Spool
@@ -63,16 +72,39 @@ normalized again once the spans stop.
 
 ## 4. Normalize
 
-The `normalize` job (local pool) does three things:
+The `normalize` job (local pool) does this:
 
 1. reads the session's spans from the spool;
-2. sorts them by start time. Exporters send a span when it *ends*, so a tool call arrives before the
+2. splits them: the spans of a coding harness (services `claude-code`, `codex*`, `muse-code`,
+   `harness-tap`, and the AgentBridge hop spans) go to the harness normalization, with the
+   session's logs; all the others go to the normalization of the Observe SDK. Either part may be
+   empty. The harness part is described below;
+3. sorts the SDK spans by start time. Exporters send a span when it *ends*, so a tool call arrives before the
    agent that owns it, and the normalization resolves those links in the order it is given;
-3. runs `norm.normalize`, the same code as the full deployment, to get the knowledge graph (MAS,
+4. runs `norm.normalize`, the same code as the full deployment, to get the knowledge graph (MAS,
    agents, agent calls, tool and LLM calls, states, sessions), and pushes it to Neo4j with `MERGE`.
 
 On success the session is marked `done`. With `SCOPE_LITE_OVERRIDE=true`, the graph of a session
 that is normalized again replaces the old one.
+
+### Harness sessions
+
+The harness normalization keeps one `Session` per harness session, and joins them only for records that
+name a shared session (`ioc.session.id` on the resource). Lite names its own session on every harness
+record that has no such id, so the harnesses of a run end up in one `Session`, and the hop between
+them (from the trace ancestry) is kept.
+
+`norm.normalize_harness` (the code behind `norm-worker-replay`) reads the spans and the logs of the
+session together and builds the graph: agent calls from the turns, model calls, tool calls, with
+their states and transitions. The session id of the spool is the *capture id*, so a session that is
+normalized again produces the same node ids and merges into its earlier graph.
+
+The graph does not hold that session under the spool's id: the `Session` node is
+`harness:session:<hash>`. The ids are written next to the spool files (`<session>.graph`), and the
+follow-up jobs and the retention use them: a follow-up is queued for each graph id, and removing a
+session from the graph removes its spool files. A session with only SDK spans has no such file and keeps
+its own id. Prompts, replies and tool I/O are left out of the graph unless
+`SCOPE_LITE_HARNESS_CONTENT=on`.
 
 Only spans that follow the AGNTCY Observe SDK conventions (`session.start`, `*.agent`, `*.tool`, ...)
 produce nodes; see [Instrument your app](../../../docs/tutorials/instrument-your-app.md).
@@ -130,5 +162,5 @@ See [Keep the graph small](../../../docs/tutorials/scope-lite.md#keep-the-graph-
 
 - It serves **no API or dashboard**. Browse the graph in the Neo4j browser.
 - It does not run the embedding, grouping, anomaly or intelligence workers.
-- It reads no logs yet, it only spools them.
+- It links no hop between two harness sessions unless they share a trace, or the run is tagged with a shared `ioc.session.id`.
 - It depends on Neo4j alone: no ClickHouse, so none of the API routes that read spans from it exist here.

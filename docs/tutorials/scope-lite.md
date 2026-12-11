@@ -99,18 +99,65 @@ application's endpoint does not change.
 
 - **Traces** are what SCOPE analyses. A session is normalized a few seconds after its `session.end`
   span, or after `SCOPE_LITE_IDLE_TIMEOUT_SECONDS` of silence for an application that never ends it.
-- **Logs** are kept as context: each record is stored with the spans of its session, in
-  `~/.scope-lite/spool/<session>.logs`, but nothing reads them yet and they are not part of the
-  knowledge graph. The session of a record is the first of `SCOPE_LITE_LOG_SESSION_KEYS` set on the
-  record or on its resource (`session.id`, then `conversation.id`: the attributes that Claude Code and
-  Codex CLI put on their events), with the same `<app>_` prefix rule as spans. A record without one is
-  dropped and counted in `scope-lite status`. A log never opens or closes a session.
+- **Logs** are stored with the spans of their session, in `~/.scope-lite/spool/<session>.logs`. They
+  matter for [coding harnesses](#coding-harnesses), whose logs enrich the graph; for an application
+  instrumented with the SDK they are kept but not used. The session of a record is the first of
+  `SCOPE_LITE_LOG_SESSION_KEYS` set on the record or on its resource (`session.id`, then
+  `conversation.id`), with the same `<app>_` prefix rule as spans. Spans use the same keys. A record
+  without one takes the session of its trace, when another record of that trace has one; otherwise it
+  is dropped and counted in `scope-lite status`. A log never opens or closes a session.
 - **Metrics** are accepted and discarded, so that an exporter configured for all three signals does not
   report errors.
 
 Verify as for
 any SCOPE deployment: the session appears in the graph, and `scope-lite status` counts it under
 `done`.
+
+## Coding harnesses
+
+Claude Code and Codex CLI export their own telemetry, and SCOPE Lite turns it into the same graph
+(agent calls, model calls, tool calls, states and transitions) without any instrumentation, with
+the harness normalization of `norm` (the one behind `norm-worker-replay`). MUSE traces and the
+spans of [harness-tap](https://github.com/ioc-project/scope/tree/main/backend/harness-tap) are
+recognized too. Point the harness at the daemon:
+
+```bash
+# Claude Code
+export CLAUDE_CODE_ENABLE_TELEMETRY=1 CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
+export CLAUDE_CODE_PROPAGATE_TRACEPARENT=1   # lets a harness that Claude launches join its session
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_TRACES_EXPORTER=otlp OTEL_LOGS_EXPORTER=otlp
+```
+
+```toml
+# Codex CLI: ~/.codex/config.toml
+[otel]
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }
+trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/traces", protocol = "binary" } }
+```
+
+Send **both traces and logs**: the traces give the turns and calls, the logs add request ids,
+cost and, when you opt in, the content. What each harness version maps is listed in the
+[norm-worker README](https://github.com/ioc-project/scope/blob/main/backend/workers/norm-worker/README.md#manual-harness-replay).
+
+- **When a session ends.** A harness sends no `session.end`: the session is normalized after
+  `SCOPE_LITE_IDLE_TIMEOUT_SECONDS` of silence (300 s by default; 60 is comfortable for a trial).
+  A later prompt of the same session reopens it and merges into the same graph.
+- **Content is off by default.** Prompts, replies and tool input and output stay out of the graph
+  unless you set `SCOPE_LITE_HARNESS_CONTENT=on` *and* the harness exports them (see the README above).
+- **Session ids.** A harness session is in the graph as `harness:session:<hash>`, not under the
+  harness's own session id. This is the id you will see in Neo4j and in the analysis logs.
+- **Mixing.** A session can hold both SDK spans and harness spans; each is normalized with its own
+  rules and the graphs are pushed together.
+- **One run, several harnesses.** Each harness has its own session id, but a harness launched by
+  another one (Codex started from a Claude Code tool, an AgentBridge delegation) inherits its trace.
+  SCOPE Lite files the harness sessions that share a trace together, and the run is **one session**
+  in the graph, with the hop from caller to callee. Nothing needs to be set before the run: it needs
+  trace propagation (`CLAUDE_CODE_PROPAGATE_TRACEPARENT=1` for Claude Code). If you do tag the harnesses of
+  a run with the same `ioc.session.id` resource attribute, that id is used instead.
+- **Limit.** The link is made when the second harness's first span arrives. A harness session that
+  was already sent to normalization (silent for the idle timeout) stays a separate session, and
+  is not merged afterwards.
 
 ## How it behaves
 
@@ -188,6 +235,7 @@ SCOPE Lite and can be used on its own.
 | `SCOPE_LITE_MCE_JUDGE` | `auto` | `on`, `off`, or `auto` (on when a model is configured): the metrics a judge model scores (AnswerRelevancy, GoalSuccessRate, Groundedness, ...). `off` computes only the metrics derived from the graph (Duration, Cost, ToolErrorRate, ...) and makes no model call for MCE |
 | `SCOPE_LITE_MCE_CONFIG` | `<home>/mce_config.yaml`, else the MCE default | Metrics to compute |
 | `SCOPE_LITE_FAILURES` | `auto` | `on`, `off`, or `auto` (on when a model is configured) |
+| `SCOPE_LITE_HARNESS_CONTENT` | `off` | `on` keeps the prompts, replies and tool I/O of a coding harness in its graph, when the harness exports them |
 | `SCOPE_LITE_PROTOCOLS` | `on` | `on` or `off`: detect which Cognition protocols (ACCORD, CONCORD, ...) a session used and evaluate the ones it activated. Detection makes no model call; the protocols' metrics may, through the same model settings as the MCE judge metrics |
 | `SCOPE_LITE_FAILURE_CONFIG` | `<home>/cognitive_failure_config.yaml` | Cognitive failures to look for |
 | `SCOPE_LITE_RETENTION_MAX_AGE_DAYS` | unset | Remove sessions older than this (by their own end time) |

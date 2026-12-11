@@ -28,7 +28,7 @@ class _TraceService(trace_service_pb2_grpc.TraceServiceServicer):
 
     def Export(self, request, context):  # noqa: N802 - the name of the RPC
         try:
-            self.tracker.add(otlp.span_rows(request))
+            self.tracker.add(otlp.span_rows(request, self.tracker.log_session_keys))
         except Exception:
             logger.exception("could not store a trace export")
             context.abort(grpc.StatusCode.INTERNAL, "could not store the spans")

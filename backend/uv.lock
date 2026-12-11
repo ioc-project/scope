@@ -25,6 +25,7 @@ members = [
     "intelligence-worker",
     "ioc-scope-api",
     "ioc-scope-lib",
+    "ioc-scope-lite",
     "ioc-scope-mce",
     "ioc-scope-mce-client",
     "ioc-scope-mce-core",
@@ -37,6 +38,7 @@ members = [
     "ioc-scope-mce-provider-sdk",
     "ioc-scope-norm",
     "ioc-scope-ontology",
+    "ioc-scope-retention",
     "ioc-scope-worker-base",
     "mce-worker",
     "norm-worker",
@@ -2119,6 +2121,46 @@ dev = [
 ]
 
 [[package]]
+name = "ioc-scope-lite"
+version = "0.1.0"
+source = { editable = "lite" }
+dependencies = [
+    { name = "cognition-protocols-worker" },
+    { name = "cognitive-failure-worker" },
+    { name = "grpcio" },
+    { name = "ioc-scope-api" },
+    { name = "ioc-scope-mce-client" },
+    { name = "ioc-scope-norm", extra = ["graph"] },
+    { name = "ioc-scope-retention" },
+    { name = "openai" },
+    { name = "opentelemetry-proto" },
+    { name = "pyyaml" },
+]
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cognition-protocols-worker", editable = "workers/cognition-protocols-worker" },
+    { name = "cognitive-failure-worker", editable = "workers/cognitive-failure-worker" },
+    { name = "grpcio", specifier = ">=1.60" },
+    { name = "ioc-scope-api", editable = "api" },
+    { name = "ioc-scope-mce-client", editable = "mce/mce-client" },
+    { name = "ioc-scope-norm", extras = ["graph"], editable = "norm" },
+    { name = "ioc-scope-retention", editable = "retention" },
+    { name = "openai", specifier = ">=1.0.0" },
+    { name = "opentelemetry-proto", specifier = ">=1.20" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.0" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = "<=0.15.22" },
+]
+provides-extras = ["dev"]
+
+[[package]]
 name = "ioc-scope-mce"
 version = "2.0.0"
 source = { editable = "mce/mce-meta" }
@@ -2466,6 +2508,24 @@ dev = [
     { name = "pytest", specifier = ">=8.4.2" },
     { name = "ruff", specifier = "<=0.15.22" },
 ]
+
+[[package]]
+name = "ioc-scope-retention"
+version = "0.1.0"
+source = { editable = "retention" }
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = "<=0.15.22" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "ioc-scope-worker-base"

@@ -124,7 +124,13 @@ def session_id_of(attrs: dict[str, str], keys: tuple[str, ...] = ("session.id",)
     return tail if sep else raw
 
 
-def span_rows(request: Any) -> list[dict[str, Any]]:
+# A run that crosses several harnesses (a delegation from one to another) is tagged with one id by the user, on the
+# resource, while each harness keeps its own session id: the shared id is the session of the run.
+SHARED_SESSION_KEY = "ioc.session.id"
+DEFAULT_LOG_SESSION_KEYS = ("session.id", "conversation.id")  # the SDK and Claude Code, Codex CLI
+
+
+def span_rows(request: Any, session_keys: tuple[str, ...] = DEFAULT_LOG_SESSION_KEYS) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for resource_spans in request.resource_spans:
         resource = attributes(resource_spans.resource.attributes)
@@ -157,14 +163,12 @@ def span_rows(request: Any) -> list[dict[str, Any]]:
                         "Links.TraceState": [link.trace_state for link in span.links],
                         "Links.Attributes": [attributes(link.attributes) for link in span.links],
                         "application_id": attrs.get("application_id", ""),
-                        "session_id": session_id_of(attrs),
+                        "session_id": session_id_of(attrs, session_keys) or session_id_of(resource, session_keys),
+                        "shared_session_id": resource.get(SHARED_SESSION_KEY, ""),
                         "agent_id": attrs.get("agent_id", ""),
                     }
                 )
     return rows
-
-
-DEFAULT_LOG_SESSION_KEYS = ("session.id", "conversation.id")  # Claude Code, Codex CLI
 
 
 def log_rows(request: Any, session_keys: tuple[str, ...] = DEFAULT_LOG_SESSION_KEYS) -> list[dict[str, Any]]:
@@ -197,6 +201,7 @@ def log_rows(request: Any, session_keys: tuple[str, ...] = DEFAULT_LOG_SESSION_K
                         "LogAttributes": attrs,
                         "EventName": record.event_name or attrs.get("event.name", ""),
                         "session_id": session_id_of(attrs, session_keys) or session_id_of(resource, session_keys),
+                        "shared_session_id": resource.get(SHARED_SESSION_KEY, ""),
                     }
                 )
     return rows

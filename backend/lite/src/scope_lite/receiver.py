@@ -97,7 +97,7 @@ class Receiver:
                             body, content_type, self.headers.get("Content-Encoding", ""), message
                         )
                         if route == "/v1/traces":
-                            receiver.tracker.add(otlp.span_rows(request))
+                            receiver.tracker.add(otlp.span_rows(request, receiver.tracker.log_session_keys))
                         else:
                             receiver.tracker.add_logs(otlp.log_rows(request, receiver.tracker.log_session_keys))
                 except otlp.BadRequest as exc:

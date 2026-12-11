@@ -64,6 +64,40 @@ class Spool:
         with self._lock, open(path, encoding="utf-8") as fh:
             return [json.loads(line) for line in fh if line.strip()]
 
+    def set_graph_ids(self, session_id: str, graph_ids: list[str]) -> None:
+        """Record the ids the session has in the graph, when they are not the session id itself (harness sessions)."""
+        self._path(session_id, "graph").write_text(json.dumps(graph_ids), encoding="utf-8")
+
+    def graph_ids(self, session_id: str) -> list[str]:
+        """The ids of the session's ``Session`` nodes in the graph: its own id, unless the normalization recorded others."""
+        path = self._path(session_id, "graph")
+        if not path.exists():
+            return [session_id]
+        try:
+            ids = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return [session_id]
+        return [str(i) for i in ids] if isinstance(ids, list) else [session_id]
+
+    def merge(self, source: str, target: str) -> None:
+        """Move the spans and the logs of ``source`` after those of ``target``, and remove ``source``."""
+        with self._lock:
+            for suffix in ("jsonl", "logs"):
+                path = self._path(source, suffix)
+                if path.exists():
+                    with open(self._path(target, suffix), "a", encoding="utf-8") as out:
+                        out.write(path.read_text(encoding="utf-8"))
+        self.delete(source)
+
+    def owners_of(self, graph_id: str) -> list[str]:
+        """The sessions of the spool whose graph holds ``graph_id`` under another id than their own."""
+        owners = []
+        for path in self.root.glob("*.graph"):
+            session_id = unquote(path.stem)
+            if graph_id in self.graph_ids(session_id):
+                owners.append(session_id)
+        return owners
+
     def state(self, session_id: str) -> str | None:
         for state in STATES:
             if self._path(session_id, state).exists():
@@ -99,7 +133,7 @@ class Spool:
         """
         files: dict[str, list[Path]] = defaultdict(list)
         for path in self.root.iterdir():
-            if path.suffix.lstrip(".") in ("jsonl", "logs", *STATES):
+            if path.suffix.lstrip(".") in ("jsonl", "logs", "graph", *STATES):
                 files[unquote(path.stem)].append(path)
         removed = []
         for session_id, paths in files.items():
@@ -118,7 +152,7 @@ class Spool:
         return counts
 
     def delete(self, session_id: str) -> None:
-        for suffix in ("jsonl", "logs", *STATES):
+        for suffix in ("jsonl", "logs", "graph", *STATES):
             self._path(session_id, suffix).unlink(missing_ok=True)
 
     def size_bytes(self) -> int:

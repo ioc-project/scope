@@ -39,13 +39,19 @@ class Pipeline:
             name="normalize",
             key=session_id,
             fn=partial(self._normalize, session_id),
-            then=[partial(follow_up, session_id) for follow_up in self.follow_ups],
+            then=[partial(self._follow_up_jobs, follow_up, session_id) for follow_up in self.follow_ups],
             on_giveup=partial(self.spool.mark, session_id, FAILED),
         )
         return self.scheduler.submit(job)
 
+    def _follow_up_jobs(self, follow_up: FollowUp, session_id: str) -> list[Job]:
+        """The follow-up for each id the session has in the graph (a harness session's are not its own)."""
+        return [follow_up(graph_id) for graph_id in self.spool.graph_ids(session_id)]
+
     def _normalize(self, session_id: str) -> bool:
-        ok = normalize_session(session_id, self.spool, self.ingest, self.config.override)
+        ok = normalize_session(
+            session_id, self.spool, self.ingest, self.config.override, self.config.harness_content_enabled()
+        )
         if ok and self.on_ingested:
             try:
                 self.on_ingested(session_id)

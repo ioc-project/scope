@@ -88,6 +88,8 @@ class Retention:
         if report.dry_run:
             return
         for session_id in report.deleted:
+            for owner in self.spool.owners_of(session_id):  # a harness session is in the graph under its own id
+                self.spool.delete(owner)
             self.spool.delete(session_id)
         if self.config.retention_max_age_days is not None:
             cutoff = time.time() - self.config.retention_max_age_days * 86400.0

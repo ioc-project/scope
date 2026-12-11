@@ -20,14 +20,14 @@ LLM = "llm"  # jobs that call a model
 class Job:
     """``fn`` returns truthy on success. A falsy result or an exception is a failure and is retried.
 
-    ``then`` jobs are built and submitted after a success; ``on_giveup`` is called once the retries are used up.
+    ``then`` callables build a job (or a list of them) that is submitted after a success; ``on_giveup`` is called once the retries are used up.
     """
 
     name: str
     key: str  # what the job is about (a session id): a job already active for (name, key) is not queued twice
     fn: Callable[[], object]
     pool: str = LOCAL
-    then: list[Callable[[], "Job"]] = field(default_factory=list)
+    then: list[Callable[[], "Job | list[Job]"]] = field(default_factory=list)
     on_giveup: Callable[[], None] | None = None
 
 
@@ -67,12 +67,16 @@ class Scheduler:
         except Exception:
             logger.exception("job %s[%s] raised (attempt %d)", job.name, job.key, attempt + 1)
         if ok:
-            self._finish(job)
-            for make in job.then:
-                try:
-                    self.submit(make())
-                except Exception:
-                    logger.exception("could not queue a follow-up of %s[%s]", job.name, job.key)
+            try:  # queued before the job is finished, so that a drain never sees a gap between the two
+                for make in job.then:
+                    try:
+                        made = make()
+                        for follow_up in made if isinstance(made, list) else [made]:
+                            self.submit(follow_up)
+                    except Exception:
+                        logger.exception("could not queue a follow-up of %s[%s]", job.name, job.key)
+            finally:
+                self._finish(job)
             return
         if attempt < self.max_retries and not self._closed:
             delay = self.backoff_seconds * (2**attempt)

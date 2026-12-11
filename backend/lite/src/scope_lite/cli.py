@@ -30,6 +30,8 @@ NEO4J_PASSWORD=change-me
 # LLM_BASE_MODEL_URL_MCE=https://api.openai.com/v1
 # MCE metrics scored by a judge model (AnswerRelevancy, GoalSuccessRate, ...): on, off, or auto (on when a model is set):
 # SCOPE_LITE_MCE_JUDGE=auto
+# Keep the prompts, replies and tool I/O of Claude Code and Codex in the graph (they must also export them): on or off:
+# SCOPE_LITE_HARNESS_CONTENT=off
 """
 
 

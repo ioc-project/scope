@@ -2168,7 +2168,7 @@ def _build_cognitive_failures(raw_failures: object) -> list[CognitiveFailure]:
     """Map ``CognitiveFailureReport`` node properties to :class:`CognitiveFailure`.
 
     The name is the challenge code. A failure detected at several calls of a session is reported
-    once, with its highest confidence. Most confident first.
+    once, with its highest confidence (and the level of that report). Most confident first.
     """
     if not isinstance(raw_failures, (list, tuple)):
         return []
@@ -2179,6 +2179,7 @@ def _build_cognitive_failures(raw_failures: object) -> list[CognitiveFailure]:
             continue
         name = props.get("name") or props.get("code")
         confidence = str(props.get("confidence") or "").lower()
+        level = str(props.get("level") or "").lower()
         if not name or confidence not in _FAILURE_CONFIDENCE_RANK:
             continue
         known = by_name.get(str(name))
@@ -2190,6 +2191,7 @@ def _build_cognitive_failures(raw_failures: object) -> list[CognitiveFailure]:
                 name=str(name),
                 confidence=confidence,
                 reasoning=str(props.get("reasoning") or ""),
+                level=level if level in ("detection", "risk") else None,
             )
     return sorted(
         by_name.values(),

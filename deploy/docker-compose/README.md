@@ -20,7 +20,7 @@ equivalent here.
 
 - Docker with Compose v2.17+ and BuildKit.
 - A checkout of the whole repository: the images are built from `../../backend`, `../../ontology`
-  and `../../ui`.
+  `../../ui` and `../../lite-ui`.
 - Memory: give Docker at least 6 GB. The whole stack uses about 4.5 GB once a few dozen sessions are processed, and
   Neo4j and ClickHouse grow with the data.
 - An OpenAI-compatible LLM endpoint and a text-embedding model.
@@ -37,6 +37,23 @@ docker compose up -d --build
 `ghcr.io/ioc-project/container-images/scope-*:${SCOPE_VERSION}`, so those tags must exist in the
 registry (override `SCOPE_IMAGE_REGISTRY` / `SCOPE_VERSION` / `SCOPE_UI_VERSION` in `.env` otherwise;
 `SCOPE_UI_VERSION` sets the `scope-ui` tag).
+
+### Full or lite UI
+
+Two UIs can sit behind the gateway, chosen with a Compose profile: the full UI (`ui`, profile `full`, built from
+`../../ui`) and the lite UI (`ui-lite`, profile `lite`, built from `../../lite-ui`). `.env.template` sets
+`COMPOSE_PROFILES=full`, so a plain `docker compose up -d` runs the full UI. For the lite one:
+
+```bash
+docker compose rm -sf ui                     # only if the full UI is running: both would answer to the name `ui`
+docker compose --profile lite up -d --build
+```
+
+`--profile` replaces `COMPOSE_PROFILES` for that command; set `COMPOSE_PROFILES=lite` in `.env` to make it the
+default. Without either, no UI starts. The lite UI is a separate image (`scope-lite-ui`, tag `SCOPE_LITE_UI_VERSION`)
+with its own feature flags (`LITE_FF_*`, the OSS defaults). Both are reached on the same address, and the rest of the
+stack is shared. After switching the UI, restart the gateway (`docker compose restart gateway`): it resolves the UI's
+address at startup.
 
 | What | Where |
 |---|---|

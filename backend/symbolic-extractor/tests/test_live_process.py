@@ -7,6 +7,7 @@ import json
 import logging
 
 import pytest
+from relation_fakes import pair_reply, text_of
 
 from symbolic_extractor import ExtractionRequest, SymbolicExtractor, SymbolicSessionStore
 from symbolic_extractor.embeddings import TextEmbedder
@@ -15,7 +16,7 @@ from symbolic_extractor.extractors import (
     ElementExtractor,
     ToolResultFactExtractor,
 )
-from symbolic_extractor.llm import LLMReply, TextReply
+from symbolic_extractor.llm import LLMReply
 from symbolic_extractor.models import KGNode, SessionData, SessionTrajectory
 from symbolic_extractor.relations import (
     DERIVED_FROM,
@@ -107,19 +108,21 @@ def pipeline(embedder=None, relation_extractors=()):
 
 
 class YesNoLLM:
-    """Text LLM for the fact-claim linker: answers the given replies in order."""
+    """Structured LLM for the fact-claim linker: answers the given replies in order (YES supports the claim,
+    NO leaves it unrelated)."""
 
     def __init__(self, *replies):
         self.replies = list(replies)
         self.calls = []
 
-    def complete_text(self, system, user):
+    def complete_structured_output(self, llm_input, structured_output_schema):
+        _, user = text_of(llm_input)
         self.calls.append(user)
         reply = self.replies[len(self.calls) - 1]
         if isinstance(reply, Exception):
             raise reply
-        return TextReply(
-            text=reply,
+        return pair_reply(
+            reply,
             usage=LLMUsage(calls=1, prompt_tokens=100, completion_tokens=2, cost_usd=0.001),
         )
 

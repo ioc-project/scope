@@ -115,6 +115,8 @@ class OpenAIChatClient:
         self._model = model
         self._temperature = temperature
         self._pricing = pricing
+        self._warned: set[str] = set()
+        self._warned_lock = threading.Lock()
 
     @classmethod
     def from_env(cls, model: str | None = None) -> OpenAIChatClient:
@@ -152,19 +154,32 @@ class OpenAIChatClient:
         llm = self._langchain_client.with_structured_output(
             schema=structured_output_schema, include_raw=True
         )
+        started = time.perf_counter()
         result = llm.invoke(input=llm_input)
+        seconds = time.perf_counter() - started
         raw_output = result["raw"]
-        metadata = raw_output.response_metadata
-        cost = metadata["headers"].get(LITELLM_COST_HEADER)
-        if cost is not None:
-            cost = float(cost)
-        token_usage = metadata["token_usage"]
+        metadata = getattr(raw_output, "response_metadata", None) or {}
+        headers = metadata.get("headers") or {}
+        token_usage = metadata.get("token_usage") or {}
+        # A reply without these fields was still requested and paid for: it is counted, with what is known.
+        if not token_usage:
+            self._warn_once(
+                "tokens",
+                "The LLM reply has no token usage: structured requests are counted as 0 tokens",
+            )
         usage = self._calculate_llm_usage(
-            completion_tokens=token_usage["completion_tokens"],
-            cost=cost,
+            completion_tokens=token_usage.get("completion_tokens") or 0,
+            cost=_header_cost(headers.get(LITELLM_COST_HEADER)),
             estimated=False,
-            prompt_tokens=token_usage["prompt_tokens"],
+            prompt_tokens=token_usage.get("prompt_tokens") or 0,
+            seconds=seconds,
         )
+        if usage.cost_usd is None:
+            self._warn_once(
+                "cost",
+                f"The cost of structured requests is unknown: the reply has no {LITELLM_COST_HEADER} header "
+                "and no token prices are set (LLM_INPUT_COST_PER_1M, LLM_OUTPUT_COST_PER_1M)",
+            )
 
         reply = StructuredOutputReply(
             raw_output=raw_output,
@@ -173,6 +188,14 @@ class OpenAIChatClient:
             usage=usage,
         )
         return reply
+
+    def _warn_once(self, key: str, message: str) -> None:
+        """Log ``message`` the first time only: the requests are made by the thousands, from several threads."""
+        with self._warned_lock:
+            if key in self._warned:
+                return
+            self._warned.add(key)
+        logger.warning(message)
 
     def complete_json(self, system: str, user: str) -> LLMReply:
         text, usage = self._complete(system, user, json_mode=True)
@@ -214,6 +237,7 @@ class OpenAIChatClient:
             cost=cost,
             estimated=estimated,
             prompt_tokens=prompt_tokens,
+            seconds=seconds,
         )
         return response.choices[0].message.content or "", usage
 
@@ -223,6 +247,7 @@ class OpenAIChatClient:
         cost: float | None,
         estimated: bool,
         prompt_tokens: int,
+        seconds: float = 0.0,
     ) -> LLMUsage:
         if ((cost is None) or (cost == 0)) and self._pricing is not None:
             cost = self._pricing.cost(prompt_tokens, completion_tokens)

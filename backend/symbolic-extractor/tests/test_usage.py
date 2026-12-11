@@ -92,6 +92,20 @@ def test_the_flags_are_summed():
     assert (estimated + estimated + PAID).estimated_cost_calls == 2
 
 
+def test_the_client_times_its_request(monkeypatch):
+    clock = iter([10.0, 12.5])  # before the request, after the reply
+    monkeypatch.setattr("symbolic_extractor.llm.time.perf_counter", lambda: next(clock))
+    usage = _client({}, None, "{}").complete_json("s", "u").usage
+    assert (usage.seconds, usage.slowest_seconds) == (2.5, 2.5)
+
+
+def test_the_durations_are_added_and_the_slowest_is_kept():
+    a = LLMUsage(calls=1, seconds=3.0, slowest_seconds=3.0)
+    b = LLMUsage(calls=2, seconds=25.0, slowest_seconds=21.0)
+    total = a + b + LLMUsage()
+    assert (total.calls, total.seconds, total.slowest_seconds) == (3, 28.0, 21.0)
+
+
 # --- the extractors that ask again ------------------------------------------------------
 
 

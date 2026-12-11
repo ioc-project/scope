@@ -28,15 +28,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from functools import partial
 
 from pydantic import BaseModel
 
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, SymbolicStateElement, Task
 from symbolic_extractor.relations.constants import FULFILS_TASK
+from symbolic_extractor.relations.jobs import RelationJob, UsageMeter
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import PRODUCED_BY, SymbolicSessionStore
-from symbolic_extractor.usage import LLMUsage
 
 logger = logging.getLogger(__name__)
 
@@ -139,8 +140,14 @@ class TaskClaimRelationExtractor(SemanticRelationExtractor):
         ``last_usage`` is the total usage. Tasks that are not in the store are ignored. Raises
         ``ValueError`` when a reply is unusable twice (the evaluations of the tasks already done are
         kept in the store)."""
-        self.last_usage = LLMUsage()
-        evaluations: list[TaskEvaluation] = []
+        return self.run_jobs(store, self.jobs(store, elements))
+
+    def jobs(
+        self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
+    ) -> list[RelationJob]:
+        """One job per task of ``elements`` that has claims of ``elements`` ``produced_by`` it. The subject
+        of a job is the task."""
+        jobs: list[RelationJob] = []
         given = [e for e in elements if isinstance(e, Claim) and store.get(e.id) is not None]
         for element in elements:
             if not isinstance(element, Task) or store.get(element.id) is None:
@@ -148,17 +155,33 @@ class TaskClaimRelationExtractor(SemanticRelationExtractor):
             claims = [c for c in given if element.id in store.related(PRODUCED_BY, c.id)]
             if not claims:
                 continue
-            evaluation = self.evaluate(element, claims)
-            for claim_id in evaluation.fulfils:
-                store.link(FULFILS_TASK, claim_id, element.id)
-            evaluations.append(evaluation)
-        return evaluations
+            jobs.append(
+                RelationJob(
+                    label=f"task {element.id}",
+                    ask=partial(self._evaluate, element, claims),
+                    record=self._record_evaluation,
+                    subject_id=element.id,
+                )
+            )
+        return jobs
+
+    @staticmethod
+    def _record_evaluation(
+        store: SymbolicSessionStore, evaluation: TaskEvaluation
+    ) -> list[TaskEvaluation]:
+        for claim_id in evaluation.fulfils:
+            store.link(FULFILS_TASK, claim_id, evaluation.task_id)
+        return [evaluation]
 
     def evaluate(self, task: Task, claims: Sequence[Claim]) -> TaskEvaluation:
         """Which of ``claims`` fulfil ``task``: one request, and one more when the reply is not
         usable (not JSON at all, the client raises ``ValueError``, or JSON that ``parse_evaluation``
         rejects). The usage of every request that returned is added to ``last_usage``. API errors
         are not caught. Raises ``ValueError`` when the second reply is unusable too."""
+        return self._counted(partial(self._evaluate, task, claims))
+
+    def _evaluate(self, task: Task, claims: Sequence[Claim], meter: UsageMeter) -> TaskEvaluation:
+        """``evaluate``, with the usage of the requests added to ``meter``."""
         prompt = render_prompt(task, claims)
         for attempt in (1, 2):
             try:
@@ -166,12 +189,12 @@ class TaskClaimRelationExtractor(SemanticRelationExtractor):
                     SYSTEM_PROMPT, prompt if attempt == 1 else prompt + retry_reminder()
                 )
             except ValueError as exc:
-                self.last_usage = self.last_usage + usage_of(exc)
+                meter.add(usage_of(exc))
                 if attempt == 2:
                     raise
                 logger.warning("Reply is not valid JSON, asking again: %.200s", exc)
                 continue
-            self.last_usage = self.last_usage + reply.usage
+            meter.add(reply.usage)
             try:
                 found, reasoning = parse_evaluation(reply.data, claims)
             except ValueError:

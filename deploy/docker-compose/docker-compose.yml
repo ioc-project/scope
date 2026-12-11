@@ -347,6 +347,13 @@ services:
       SYMBOLIC_EXTRACTOR_OUTPUT_QUEUE: new_session_to_failure_detection
       # Set to 1 to skip the embedding comparison that finds the claims that say the same.
       SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS: ${SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS:-}
+      # Maximum LLM requests of the extractor in flight at the same time, for all its sessions together (empty: 4).
+      SYMBOLIC_LLM_CONCURRENCY: ${SYMBOLIC_LLM_CONCURRENCY:-4}
+      # Maximum claims of one tool result judged in one LLM request (empty: 1, one request per claim).
+      SYMBOLIC_FACT_CLAIMS_PER_REQUEST: ${SYMBOLIC_FACT_CLAIMS_PER_REQUEST:-1}
+      # Set to false to count every fact of the earlier tool calls of an agent call as its input, without checking that
+      # its text occurs in the input of the LLM call (empty: true).
+      SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS: ${SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS:-}
       SYMBOLIC_EXTRACTOR_MAX_INFLIGHT_MESSAGES: "2"
       INGESTION_WORKERS: ${INGESTION_WORKERS:-}
       # glibc gives every thread its own allocator heap and keeps what is freed in them: after a bulk load this

@@ -13,9 +13,14 @@ load_dotenv(dotenv_path=os.path.abspath(os.path.join(_here, "..", "..", ".env"))
 
 import asyncio  # noqa: E402
 import logging  # noqa: E402
+from pathlib import Path  # noqa: E402
 from typing import Optional  # noqa: E402
 
 import click  # noqa: E402
+from symbolic_extractor.comparison import (  # noqa: E402
+    DEFAULT_SAME_CLAIM_THRESHOLD,
+    DEFAULT_SIMILARITY_THRESHOLD,
+)
 from worker_base.base_worker import BaseWorker  # noqa: E402
 from worker_base.utils import (  # noqa: E402
     configure_worker_logging,
@@ -28,6 +33,45 @@ from symbolic_extractor_worker import queues, worker  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
+# Environment variables of the extraction settings (option, then variable, then default).
+LLM_CONCURRENCY_ENV = "SYMBOLIC_LLM_CONCURRENCY"
+FACT_CLAIMS_PER_REQUEST_ENV = "SYMBOLIC_FACT_CLAIMS_PER_REQUEST"
+MATCH_INPUT_FACTS_ENV = "SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS"
+
+DEFAULT_LLM_CONCURRENCY = 4
+DEFAULT_FACT_CLAIMS_PER_REQUEST = 1
+
+_TRUE_VALUES = {"1", "true", "yes", "on"}
+_FALSE_VALUES = {"0", "false", "no", "off"}
+
+
+def _resolve_count(option_value: Optional[int], env_name: str, default: int) -> int:
+    """The option, else the whole number >= 1 in ``env_name`` (empty counts as not set), else ``default``."""
+    if option_value is not None:
+        return option_value
+    raw = os.getenv(env_name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise click.UsageError(f"{env_name} must be a whole number >= 1, got {raw!r}")
+    return value
+
+
+def _resolve_match_input_facts(no_fact_match: bool) -> bool:
+    """``--no-fact-match``, else ``SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS`` (true/false; empty counts as not set), else True."""
+    if no_fact_match:
+        return False
+    raw = os.getenv(MATCH_INPUT_FACTS_ENV, "").strip().lower()
+    if not raw or raw in _TRUE_VALUES:
+        return True
+    if raw in _FALSE_VALUES:
+        return False
+    raise click.UsageError(f"{MATCH_INPUT_FACTS_ENV} must be true or false, got {raw!r}")
+
 
 def _build_worker(
     rabbitmq_url: str,
@@ -38,6 +82,11 @@ def _build_worker(
     max_inflight_messages: int,
     same_claims: bool,
     debug: bool,
+    llm_concurrency: int,
+    fact_claims_per_request: int,
+    match_input_facts: bool,
+    same_claim_threshold: float,
+    similarity_threshold: float,
 ) -> BaseWorker:
     return worker.SymbolicExtractorWorker(
         rabbitmq_url=rabbitmq_url,
@@ -48,6 +97,11 @@ def _build_worker(
         max_inflight_messages=max_inflight_messages,
         same_claims=same_claims,
         debug=debug,
+        llm_concurrency=llm_concurrency,
+        fact_claims_per_request=fact_claims_per_request,
+        match_input_facts=match_input_facts,
+        same_claim_threshold=same_claim_threshold,
+        similarity_threshold=similarity_threshold,
     )
 
 
@@ -91,6 +145,62 @@ def _build_worker(
 @click.option("--run-once", is_flag=True, default=False, help="Single message mode (Argo)")
 @click.option("--input", type=str, default=None, help="Input message file for --run-once")
 @click.option("--output", type=str, default=None, help="Output file for --run-once")
+@click.option(
+    "--save-result",
+    type=click.Path(file_okay=False),
+    default=None,
+    help="With --run-once: do not write to the KG, save the extraction result of each session of --input as "
+    "DIR/output/<session_id>.json (and its trajectory as DIR/input/trajectory_<session_id>.json) instead; "
+    "--output is not used",
+)
+@click.option(
+    "--html",
+    is_flag=True,
+    default=False,
+    help="With --save-result: also build the claims graph page (symbolic-extractor/scripts/claims_graph.py), "
+    "DIR/output/<session_id>_claims.html",
+)
+@click.option(
+    "--live",
+    is_flag=True,
+    default=False,
+    help="With --save-result: replay each session node by node with live_process, as if it was in progress",
+)
+@click.option(
+    "--llm-concurrency",
+    type=click.IntRange(min=1),
+    default=None,
+    help="Maximum LLM requests in flight at the same time, for all the sessions of the worker together "
+    f"(default: {LLM_CONCURRENCY_ENV}, or {DEFAULT_LLM_CONCURRENCY}; 1: one after the other)",
+)
+@click.option(
+    "--fact-claims-per-request",
+    type=click.IntRange(min=1),
+    default=None,
+    help="Maximum claims of one fact judged in one LLM request "
+    f"(default: {FACT_CLAIMS_PER_REQUEST_ENV}, or {DEFAULT_FACT_CLAIMS_PER_REQUEST}; 1: one request per claim)",
+)
+@click.option(
+    "--no-fact-match",
+    is_flag=True,
+    default=False,
+    help="Every fact of the earlier tool calls of an agent call is an input_fact, without checking that its text "
+    f"occurs in the input of the LLM call (or {MATCH_INPUT_FACTS_ENV}=false)",
+)
+@click.option(
+    "--same-claim-threshold",
+    type=float,
+    default=DEFAULT_SAME_CLAIM_THRESHOLD,
+    show_default=True,
+    help="Minimum probability for an input claim to be listed in same_claims",
+)
+@click.option(
+    "--similarity-threshold",
+    type=float,
+    default=DEFAULT_SIMILARITY_THRESHOLD,
+    show_default=True,
+    help="Embedding similarity at which two claims have probability 0.5 of being the same",
+)
 @click.option("--test", is_flag=True, default=False, help="Print 'I'm Alive' and exit")
 def main(
     rabbitmq_url: Optional[str],
@@ -104,6 +214,14 @@ def main(
     run_once: bool,
     input: Optional[str],
     output: Optional[str],
+    save_result: Optional[str],
+    html: bool,
+    live: bool,
+    llm_concurrency: Optional[int],
+    fact_claims_per_request: Optional[int],
+    no_fact_match: bool,
+    same_claim_threshold: float,
+    similarity_threshold: float,
     test: bool,
 ):
     """Run the symbolic extractor worker: extract the symbolic state of a session into the KG."""
@@ -128,6 +246,21 @@ def main(
     logger.info("RabbitMQ URL: %s", mask_url_password(rabbitmq_url))
     logger.info("Input queue: %s | output queues: %s", input_queue, output_queues)
 
+    llm_concurrency = _resolve_count(llm_concurrency, LLM_CONCURRENCY_ENV, DEFAULT_LLM_CONCURRENCY)
+    fact_claims_per_request = _resolve_count(
+        fact_claims_per_request, FACT_CLAIMS_PER_REQUEST_ENV, DEFAULT_FACT_CLAIMS_PER_REQUEST
+    )
+    match_input_facts = _resolve_match_input_facts(no_fact_match)
+    logger.info(
+        "Extraction: llm concurrency %d | fact claims per request %d | match input facts %s | "
+        "same claim threshold %s | similarity threshold %s",
+        llm_concurrency,
+        fact_claims_per_request,
+        match_input_facts,
+        same_claim_threshold,
+        similarity_threshold,
+    )
+
     built = _build_worker(
         rabbitmq_url=rabbitmq_url,
         input_queue="argo" if run_once else input_queue,
@@ -137,12 +270,28 @@ def main(
         max_inflight_messages=1 if run_once else inflight,
         same_claims=not (no_same_claims or os.getenv("SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS")),
         debug=debug,
+        llm_concurrency=llm_concurrency,
+        fact_claims_per_request=fact_claims_per_request,
+        match_input_facts=match_input_facts,
+        same_claim_threshold=same_claim_threshold,
+        similarity_threshold=similarity_threshold,
     )
     try:
         if run_once:
-            if not input or not output:
-                raise ValueError("--run-once mode requires both --input and --output file paths")
-            asyncio.run(built.run_argo_message(input, output))
+            if not input:
+                raise ValueError("--run-once mode requires --input")
+            if save_result:
+                from symbolic_extractor_worker.local_run import LocalRun, run_local
+
+                run_local(
+                    built,
+                    input,
+                    LocalRun(directory=Path(save_result), live=live, html=html),
+                )
+            else:
+                if not output:
+                    raise ValueError("--run-once mode requires --output (or --save-result)")
+                asyncio.run(built.run_argo_message(input, output))
         else:
             asyncio.run(built.run())
     except KeyboardInterrupt:

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -67,10 +68,12 @@ class EncodeBackend(Protocol):
 
 
 class TextEmbedder:
-    """Strings in, vectors out."""
+    """Strings in, vectors out. ``embed`` can be called from several threads (the backend is used one call
+    at a time)."""
 
     def __init__(self, backend: EncodeBackend) -> None:
         self._backend = backend
+        self._lock = threading.Lock()
         #: Texts sent to the backend so far (after dropping blanks and duplicates).
         self.texts_embedded = 0
 
@@ -105,13 +108,14 @@ class TextEmbedder:
         unique = list(dict.fromkeys(t for t in cleaned if t))
         vectors: dict[str, list[float]] = {}
         if unique:
-            rows = self._backend.encode(unique)
-            if len(rows) != len(unique):
-                raise RuntimeError(
-                    f"Embedding backend returned {len(rows)} vectors for {len(unique)} texts"
-                )
-            vectors = {t: [float(x) for x in row] for t, row in zip(unique, rows, strict=True)}
-            self.texts_embedded += len(unique)
+            with self._lock:
+                rows = self._backend.encode(unique)
+                if len(rows) != len(unique):
+                    raise RuntimeError(
+                        f"Embedding backend returned {len(rows)} vectors for {len(unique)} texts"
+                    )
+                vectors = {t: [float(x) for x in row] for t, row in zip(unique, rows, strict=True)}
+                self.texts_embedded += len(unique)
         return [vectors.get(t) for t in cleaned]
 
 
@@ -136,11 +140,18 @@ class EmbeddingSet(BaseModel):
     elements: list[ElementEmbedding] = Field(default_factory=list)
 
 
-def embed_nodes(nodes: Sequence[AnnotatedNode], embedder: TextEmbedder) -> list[ElementEmbedding]:
-    """Embed the text fields of every symbolic state element of ``nodes`` (see ``ELEMENT_FIELDS``).
+@dataclass
+class EmbeddingPlan:
+    """What ``plan_embeddings`` read from the nodes: the elements to embed and the texts to send, one per
+    field of each element in order. Reading is done once, so the texts can be embedded later (or in another
+    thread) while the nodes are modified."""
 
-    One embedding call for all of them; this is what a live session uses for one new node.
-    """
+    rows: list[tuple[ElementFields, str | None, str]]  # (fields, node id, element id)
+    texts: list[str | None]
+
+
+def plan_embeddings(nodes: Sequence[AnnotatedNode]) -> EmbeddingPlan:
+    """Read the text fields of every symbolic state element of ``nodes`` (see ``ELEMENT_FIELDS``)."""
     rows: list[tuple[ElementFields, str | None, dict[str, Any]]] = []
     skipped: set[str] = set()
     for node in nodes:
@@ -155,14 +166,22 @@ def embed_nodes(nodes: Sequence[AnnotatedNode], embedder: TextEmbedder) -> list[
         logger.warning("No embedding fields defined for element kinds %s; skipped", sorted(skipped))
 
     texts = [element.get(field) for spec, _, element in rows for field in spec.fields]
-    vectors = iter(embedder.embed(texts))
+    return EmbeddingPlan(
+        rows=[(spec, node_id, element["id"]) for spec, node_id, element in rows], texts=texts
+    )
 
+
+def build_embeddings(
+    plan: EmbeddingPlan, vectors: Sequence[list[float] | None], embedder: TextEmbedder
+) -> list[ElementEmbedding]:
+    """The ``ElementEmbedding`` of every element of ``plan``, from the ``vectors`` of its texts."""
+    vectors_iter = iter(vectors)
     embedded: list[ElementEmbedding] = []
-    for spec, node_id, element in rows:
-        by_field = {field: next(vectors) for field in spec.fields}
+    for spec, node_id, element_id in plan.rows:
+        by_field = {field: next(vectors_iter) for field in spec.fields}
         embedded.append(
             ElementEmbedding(
-                element_id=element["id"],
+                element_id=element_id,
                 element_type=spec.element_type,
                 node_id=node_id,
                 embeddings={f: v for f, v in by_field.items() if v is not None},
@@ -175,6 +194,15 @@ def embed_nodes(nodes: Sequence[AnnotatedNode], embedder: TextEmbedder) -> list[
         embedder.model_id,
     )
     return embedded
+
+
+def embed_nodes(nodes: Sequence[AnnotatedNode], embedder: TextEmbedder) -> list[ElementEmbedding]:
+    """Embed the text fields of every symbolic state element of ``nodes`` (see ``ELEMENT_FIELDS``).
+
+    One embedding call for all of them; this is what a live session uses for one new node.
+    """
+    plan = plan_embeddings(nodes)
+    return build_embeddings(plan, embedder.embed(plan.texts), embedder)
 
 
 def embed_result(result: ExtractionResult, embedder: TextEmbedder) -> EmbeddingSet:

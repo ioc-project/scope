@@ -44,12 +44,20 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 import uuid
+from collections.abc import Callable
 from difflib import SequenceMatcher
+from functools import partial
 from typing import NamedTuple
 
 from symbolic_extractor.extractors.base import ElementExtractor, ExtractionPrompt
-from symbolic_extractor.extractors.claims import _clip, _first_text, is_verbatim
+from symbolic_extractor.extractors.claims import (
+    _clip,
+    _first_text,
+    is_verbatim,
+    recover_verbatim,
+)
 from symbolic_extractor.extractors.tasks import _MARKER_RE, assignment_text, output_text
 from symbolic_extractor.llm import LLMClient
 from symbolic_extractor.models import Claim, ClaimItem, DelegationClaim, KGNode, SessionTrajectory
@@ -70,7 +78,7 @@ HISTORY_MIN_WORDS = 20
 HISTORY_MIN_COVER = 0.9
 #: At most this many source claims are given to the relation extractor (the most recent ones): the
 #: prompt lists them all, and the pairs to judge grow with their number.
-MAX_SOURCE_CLAIMS = 40
+MAX_SOURCE_CLAIMS = 30
 
 SYSTEM_PROMPT = """\
 You extract CLAIMS from the brief that one agent (the caller) wrote to another agent (the receiver) \
@@ -156,6 +164,28 @@ def without_speaker(snippet: str, brief: str) -> str | None:
         return None
     rest = snippet[match.end() :].rstrip().rstrip('"\u201d').strip()
     return rest if rest and is_verbatim(rest, brief) else None
+
+
+def repair_snippet(snippet: str, brief: str) -> str | None:
+    """The excerpt of ``brief`` that ``snippet`` was meant to copy, or None when it is not in the brief.
+
+    In order: the snippet as it is; without the speaker label and turn quotes (``without_speaker``); the
+    same, then the snippet itself, found by its letters and digits only (``recover_verbatim``), which
+    covers what a model changes when it copies: curly quotes and apostrophes written straight, a dash,
+    markdown dropped. What is returned is always text of the brief, and without the label when the
+    snippet had one and the sentence is found without it."""
+    if is_verbatim(snippet, brief):
+        return snippet.strip()
+    plain = without_speaker(snippet, brief)
+    if plain is not None:
+        return plain
+    label = _SPEAKER_RE.match(snippet)
+    if label is not None:
+        rest = snippet[label.end() :].rstrip().rstrip('"\u201d').strip()
+        recovered = recover_verbatim(rest, brief) if rest else None
+        if recovered is not None:
+            return recovered
+    return recover_verbatim(snippet, brief)
 
 
 def contains_blob(earlier: str, brief: str) -> bool:
@@ -380,7 +410,7 @@ class DelegationClaimPrompt(ExtractionPrompt[ClaimItem, DelegationClaim]):
         snippet = data["verbatim_source"]
         if snippet is not None:
             brief = brief_text(node) or ""
-            repaired = snippet if is_verbatim(snippet, brief) else without_speaker(snippet, brief)
+            repaired = repair_snippet(snippet, brief)
             if repaired is not None:
                 data["verbatim_source"] = repaired.strip()
             else:
@@ -405,11 +435,19 @@ class DelegationClaimExtractor:
 
     Same interface as ``ElementExtractor``; it needs the trajectory to find the caller, so it sets
     ``uses_trajectory`` and does nothing without one. A call with no brief, or whose caller is not
-    found, costs no LLM request."""
+    found, costs no LLM request.
+
+    It is split in two so that ``SymbolicExtractor.process`` can send the requests of all the briefs of a
+    session together: ``plan`` decides, from the store and the trajectory, whether the brief is read, and
+    returns the request to make (``None`` when it is not); ``extract`` is ``plan`` and then the request.
+    The request depends on its node and its caller only (the store is read only to decide), and it keeps
+    nothing on the extractor except the cumulative ``usage`` (under a lock), so any number of them can run
+    at the same time."""
 
     element_key = DelegationClaimPrompt.element_key
     node_types = DelegationClaimPrompt.node_types
     uses_trajectory = True
+    plans_ahead = True
 
     def __init__(self, llm: LLMClient) -> None:
         self._llm = llm
@@ -417,9 +455,39 @@ class DelegationClaimExtractor:
         self.last_usage = LLMUsage()
         #: Cumulative usage of this extractor.
         self.usage = LLMUsage()
+        self._usage_lock = threading.Lock()
 
     def applies_to(self, node: KGNode) -> bool:
         return node.node_type in self.node_types
+
+    def plan(
+        self,
+        node: KGNode,
+        store: SymbolicSessionStore | None,
+        trajectory: SessionTrajectory | None,
+    ) -> Callable[[], tuple[list[DelegationClaim], LLMUsage]] | None:
+        """The request that reads the brief of ``node``, or None when there is nothing to read (no brief, no
+        caller, or a brief that ``skip_reason`` says has nothing new). Calling it makes the LLM request and
+        returns the claims with the usage of the request. The store is read only here, when planning: the
+        claims the caller generated before it delegated must be in it."""
+        brief = brief_text(node) if trajectory is not None and node.node_id else None
+        if brief is None or trajectory is None:
+            return None
+        caller = find_caller(trajectory, node.node_id or "")
+        if caller is None:
+            return None
+        reason = skip_reason(brief, caller, store, trajectory)
+        if reason is not None:
+            logger.info("Delegation brief of %s not read (%s)", node.node_id, reason)
+            return None
+        inner = ElementExtractor(self._llm, DelegationClaimPrompt(caller))
+        return partial(self._ask, inner, node)
+
+    def _ask(self, inner: ElementExtractor, node: KGNode) -> tuple[list[DelegationClaim], LLMUsage]:
+        claims, usage = inner.extract_with_usage(node)
+        with self._usage_lock:
+            self.usage = self.usage + usage
+        return claims, usage
 
     def extract(
         self,
@@ -429,18 +497,9 @@ class DelegationClaimExtractor:
         trajectory: SessionTrajectory | None = None,
     ) -> list[DelegationClaim]:
         self.last_usage = LLMUsage()
-        brief = brief_text(node) if trajectory is not None and node.node_id else None
-        if brief is None or trajectory is None:
+        request = self.plan(node, store, trajectory)
+        if request is None:
             return []
-        caller = find_caller(trajectory, node.node_id or "")
-        if caller is None:
-            return []
-        reason = skip_reason(brief, caller, store, trajectory)
-        if reason is not None:
-            logger.info("Delegation brief of %s not read (%s)", node.node_id, reason)
-            return []
-        inner = ElementExtractor(self._llm, DelegationClaimPrompt(caller))
-        claims = inner.extract(node, store)
-        self.last_usage = inner.last_usage
-        self.usage = self.usage + inner.last_usage
+        claims, usage = request()
+        self.last_usage = usage
         return claims

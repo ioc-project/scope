@@ -12,6 +12,7 @@ from symbolic_extractor.extractors.delegation_claims import (
     contains_blob,
     delegated_reply,
     is_delegation_output,
+    repair_snippet,
     reply_claims,
     reply_receiver,
     skip_reason,
@@ -578,6 +579,60 @@ def test_a_claim_quoted_with_its_speaker_keeps_the_sentence_as_verbatim_source()
         agent_node("a_risk", TRANSCRIPT), None, trajectory=trajectory()
     )
     assert claim.verbatim_source == "Deal Desk at 15% is still above my gate."
+
+
+# --- punctuation the model changes when it copies ------------------------------------------
+
+CURLY = (
+    "Customer Success said:\n"
+    'Finance: "Finance won\u2019t move past 12%. Deal Desk is at 15%, and we\u2019re seven rounds in."\n'
+    "Deal Desk is now saying CSM and RevOps need to \u201cdesign that architecture together\u201d "
+    "\u2014 and nothing is signed.\n"
+)
+
+
+def test_a_snippet_with_straight_quotes_is_recovered_from_a_brief_with_curly_ones():
+    # The excerpt ends at the last letter or digit, as for the claims of an LLM call.
+    assert (
+        repair_snippet("Finance won't move past 12%.", CURLY) == "Finance won\u2019t move past 12"
+    )
+    assert repair_snippet(
+        'Deal Desk is now saying CSM and RevOps need to "design that architecture together" '
+        "- and nothing is signed.",
+        CURLY,
+    ) == (
+        "Deal Desk is now saying CSM and RevOps need to \u201cdesign that architecture together\u201d "
+        "\u2014 and nothing is signed"
+    )
+
+
+def test_the_speaker_label_is_dropped_when_the_sentence_is_found_by_its_letters():
+    assert repair_snippet('Finance: "Finance won\'t move past 12%."', CURLY) == (
+        "Finance won\u2019t move past 12"
+    )
+
+
+def test_a_snippet_that_is_not_in_the_brief_is_still_refused():
+    assert repair_snippet("Finance won't move past 15%.", CURLY) is None  # another number
+    assert repair_snippet('Finance: "Deal Desk is at 20%."', CURLY) is None  # reworded
+    assert repair_snippet("Deal Desk is at 15%.", CURLY) is None  # too short to recover
+
+
+def test_a_claim_with_straight_quotes_keeps_the_excerpt_of_the_curly_brief():
+    llm = FakeLLM(
+        [
+            {
+                "claim_text": "Finance will not move past 12%.",
+                "claim_force": "assertive",
+                "claim_kind": "factual",
+                "verbatim_source": 'Finance: "Finance won\'t move past 12%."',
+            }
+        ]
+    )
+    (claim,) = DelegationClaimExtractor(llm).extract(
+        agent_node("a_risk", CURLY), None, trajectory=trajectory()
+    )
+    assert claim.verbatim_source == "Finance won\u2019t move past 12"
 
 
 # --- the brief in the context of the LLM calls of the receiving agent call -----------------

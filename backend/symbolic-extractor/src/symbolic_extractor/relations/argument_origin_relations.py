@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Sequence
+from functools import partial
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -43,10 +44,10 @@ from pydantic import BaseModel
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, Fact, SessionTrajectory, SymbolicStateElement
 from symbolic_extractor.relations.fact_claim_links import SUPPORTED_BY
+from symbolic_extractor.relations.jobs import RelationJob, UsageMeter
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import ANNOUNCES, SymbolicSessionStore
 from symbolic_extractor.tool_calls import _time
-from symbolic_extractor.usage import LLMUsage
 
 logger = logging.getLogger(__name__)
 
@@ -261,10 +262,20 @@ class ArgumentOriginExtractor(SemanticRelationExtractor):
         the total usage. Facts with no argument, or whose tool call has no candidate claim (yet), are
         skipped. Raises ``ValueError`` when a reply is unusable twice (the evaluations already done are kept
         in the store)."""
-        self.last_usage = LLMUsage()
-        evaluations: list[ArgumentOriginEvaluation] = []
+        return self.run_jobs(store, self.jobs(store, elements, trajectory))
+
+    def jobs(  # type: ignore[override]
+        self,
+        store: SymbolicSessionStore,
+        elements: Sequence[SymbolicStateElement],
+        trajectory: SessionTrajectory | None = None,
+    ) -> list[RelationJob]:
+        """One job per ``Fact`` of ``elements`` that has arguments and candidate claims (see ``extract``).
+        The subject of a job is the fact."""
+        jobs: list[RelationJob] = []
         if trajectory is None:
-            return evaluations
+            return jobs
+        brief = {s.id for s in store.by_kind("delegation_claims")}
         for element in elements:
             if (
                 not isinstance(element, Fact)
@@ -275,15 +286,28 @@ class ArgumentOriginExtractor(SemanticRelationExtractor):
             claims = candidate_claims(store, trajectory, element.grounded_in)
             if not claims:
                 continue
-            evaluation = self.evaluate(store, element, claims)
-            by_claim: dict[str, dict[str, str]] = {}
-            for origin in evaluation.origins:
-                for claim_id in origin.claim_ids:
-                    by_claim.setdefault(claim_id, {})[origin.argument] = origin.basis
-            for claim_id, arguments in by_claim.items():
-                store.link(SUPPORTED_BY, element.id, claim_id, arguments=arguments)
-            evaluations.append(evaluation)
-        return evaluations
+            announcing = set(store.related_from(ANNOUNCES, element.grounded_in))
+            jobs.append(
+                RelationJob(
+                    label=f"tool call {element.grounded_in}",
+                    ask=partial(self._evaluate, element, claims, announcing, brief),
+                    record=self._record_evaluation,
+                    subject_id=element.id,
+                )
+            )
+        return jobs
+
+    @staticmethod
+    def _record_evaluation(
+        store: SymbolicSessionStore, evaluation: ArgumentOriginEvaluation
+    ) -> list[ArgumentOriginEvaluation]:
+        by_claim: dict[str, dict[str, str]] = {}
+        for origin in evaluation.origins:
+            for claim_id in origin.claim_ids:
+                by_claim.setdefault(claim_id, {})[origin.argument] = origin.basis
+        for claim_id, arguments in by_claim.items():
+            store.link(SUPPORTED_BY, evaluation.fact_id, claim_id, arguments=arguments)
+        return [evaluation]
 
     def has_candidates(
         self, store: SymbolicSessionStore, trajectory: SessionTrajectory, fact: Fact
@@ -302,6 +326,17 @@ class ArgumentOriginExtractor(SemanticRelationExtractor):
         caught. Raises ``ValueError`` when the second reply is unusable too."""
         announcing = set(store.related_from(ANNOUNCES, fact.grounded_in))
         brief = {s.id for s in store.by_kind("delegation_claims")}
+        return self._counted(partial(self._evaluate, fact, claims, announcing, brief))
+
+    def _evaluate(
+        self,
+        fact: Fact,
+        claims: Sequence[Claim],
+        announcing: set[str],
+        brief: set[str],
+        meter: UsageMeter,
+    ) -> ArgumentOriginEvaluation:
+        """``evaluate``, on what ``jobs`` read from the store, with the usage of the requests added to ``meter``."""
         prompt = render_prompt(fact, claims, announcing, brief)
         for attempt in (1, 2):
             try:
@@ -309,12 +344,12 @@ class ArgumentOriginExtractor(SemanticRelationExtractor):
                     SYSTEM_PROMPT, prompt if attempt == 1 else prompt + retry_reminder()
                 )
             except ValueError as exc:
-                self.last_usage = self.last_usage + usage_of(exc)
+                meter.add(usage_of(exc))
                 if attempt == 2:
                     raise
                 logger.warning("Reply is not valid JSON, asking again: %.200s", exc)
                 continue
-            self.last_usage = self.last_usage + reply.usage
+            meter.add(reply.usage)
             try:
                 origins = parse_origins(reply.data, fact, claims)
             except ValueError:

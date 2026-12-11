@@ -509,6 +509,19 @@ class AnnotatedNode(KGNode):
     source_claims: list[str] | None = None
 
 
+class ExtractionFailure(BaseModel):
+    """An LLM request (or embedding request) that failed and was skipped: the extraction went on without it."""
+
+    #: What was being done: ``extract:<element kind>`` for an element extractor, the class name of a relation
+    #: extractor, ``embeddings``.
+    stage: str
+    #: The KG node being processed, when there is one.
+    node_id: str | None = None
+    #: What the request was about (a claim, a task, a tool call), when it is known.
+    target: str | None = None
+    error: str
+
+
 class ExtractionResult(BaseModel):
     """Outcome of one extraction run (currently written to a local JSON file)."""
 
@@ -517,6 +530,17 @@ class ExtractionResult(BaseModel):
     nodes: list[AnnotatedNode] = Field(default_factory=list)
     llm_usage: LLMUsage = Field(default_factory=LLMUsage)
     llm_usage_by_element: dict[str, LLMUsage] = Field(default_factory=dict)
+    #: The same usage split by stage, with the names of ``ExtractionFailure.stage``: ``extract:<element kind>``
+    #: for each element extractor and the class name of each relation extractor (``FactClaimLinker``,
+    #: ``TaskClaimRelationExtractor``, ...), which ``llm_usage_by_element['relations']`` adds up. Requests that
+    #: failed after a reply are counted; the embeddings are not (the endpoint reports no usage). The values add
+    #: up to ``llm_usage``. ``live_process``: the stages of that step.
+    llm_usage_by_stage: dict[str, LLMUsage] = Field(default_factory=dict)
+    #: The requests that failed and were skipped (an LLM error, an unusable reply). What they would have given
+    #: is missing from the result: an element kind with none for that node, a relation judged without them (a
+    #: claim with a failed fact comparison has no ``supported_by``). ``process``: the whole session.
+    #: ``live_process``: the ones of that step.
+    failures: list[ExtractionFailure] = Field(default_factory=list)
     #: Agent-call transitions and per-agent-call claim states (None without a trajectory).
     symbolic_state: SymbolicStateTrace | None = None
     #: The relations between ids (``supports``, ``bounded_by``, ``produced_by``, ...), as edges. ``process``: all

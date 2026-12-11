@@ -121,8 +121,12 @@ helm upgrade -i -n scope scope charts/scope \
 While enabled, the extractor's input queue, `new_session_to_symbolic_extractor`, is added to the norm worker's output
 queues, and the detection's, `new_session_to_failure_detection`, to the extractor's. `workers.failure-detection.failures`
 lists the failure codes to report (empty: all) and `workers.symbolic-extractor.sameClaims` turns the embedding
-comparison of claims on or off. They replace the `cognitive-failure` worker (a judge model reading the trace), which
-the chart no longer deploys.
+comparison of claims on or off. The extractor's other settings are `llmConcurrency` (LLM requests in flight at the same
+time, for all its sessions together; it only changes the time), `factClaimsPerRequest` (claims of one tool result judged
+in one LLM request: fewer tokens and requests, but a harder question for the model) and `matchInputFacts` (`false` to
+not check that a fact occurs in the input of an LLM call, when the stored inputs are cut); see the
+[worker README](../../../../backend/workers/symbolic-extractor-worker/README.md#settings). The two workers replace the
+`cognitive-failure` worker (a judge model reading the trace), which the chart no longer deploys.
 
 ### 7. Cognition Protocols Worker
 

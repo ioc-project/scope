@@ -161,16 +161,12 @@ def test_extract_judges_every_fact_claim_pair_and_records_the_backed_ones_in_the
     assert store.related(SUPPORTED_BY, "c2") == [] and store.related(SUPPORTED_BY, "c3") == []
     assert store.related(CONFLICTS_WITH, "c3") == ["f1"]
     assert store.related(CONFLICTS_WITH, "c1") == [] and store.related(CONFLICTS_WITH, "c2") == []
-    assert linker.last_usage.calls == 3 and linker.last_usage.cost_usd == pytest.approx(
-        0.003
-    )
+    assert linker.last_usage.calls == 3 and linker.last_usage.cost_usd == pytest.approx(0.003)
 
 
 def test_an_output_that_cannot_be_parsed_is_asked_again_and_then_reported():
     fact = Fact(id="f1", fact_text=FACT, verbatim_source=FACT, grounded_in="t1")
-    claim = Claim(
-        id="c1", claim_text=CLAIM, claim_force="assertive", claim_kind="factual"
-    )
+    claim = Claim(id="c1", claim_text=CLAIM, claim_force="assertive", claim_kind="factual")
 
     retried = FactClaimLinker(StructuredLLM(None, SUPPORTS))
     (link,) = retried.extract(SymbolicSessionStore("s1"), [fact, claim])

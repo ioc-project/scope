@@ -287,6 +287,9 @@ class _Replay:
         self.costs: dict[str, float] = {}
         self.nodes: dict[str, Row] = {}
         self.edges: dict[tuple[str, str, str], Row] = {}
+        self.span_info: dict[str, tuple[float, float, str]] = {}
+        self.kids: dict[str, list[str]] = {}
+        self.tool_calls: set[str] = set()
         spans: dict[tuple[str, str], list[Signal]] = defaultdict(list)
         for signal in _signals(traces, "trace", self.counts):
             if all(signal.span_key):
@@ -1386,10 +1389,108 @@ class _Replay:
         self.edge(E.correspondsToTransition, call.id, transition)
         self.edge(E.representsExecution, transition, call.id)
 
+    def bridge_states(
+        self,
+        owner: str,
+        session: str,
+        source: str,
+        target: str,
+        kind: str,
+        start: float,
+        end: float,
+    ) -> None:
+        """Make `source` State flow into `target` State.
+
+        A ProcessingCall under `owner` whose initial/final States are the two
+        existing ones, with its own Transition. The structure never depends on the
+        State content, so it is the same with or without payload capture.
+        """
+        call = self.identity("processing-call", kind, source, target)
+        processing = self.node(N.Processing(id=f"harness:processing:{kind}", name=kind))
+        self.node(
+            N.ProcessingCall(
+                id=call,
+                name=f"{kind} bridge",
+                sessionId=session,
+                startTime=start,
+                endTime=end,
+                duration=max(0.0, (end - start) * 1000.0),
+            ),
+            execution=True,
+        )
+        self.edge(E.executesProcessing, call, processing)
+        self.edge(E.hasProcessingCall, owner, call)
+        for edge, state in (
+            (E.hasInitialState, source),
+            (E.hasState, source),
+            (E.hasFinalState, target),
+            (E.hasState, target),
+        ):
+            self.edge(edge, call, state)
+        transition = self.node(
+            N.Transition(id=self.identity("transition", kind, source, target), sessionId=session)
+        )
+        self.edge(E.inputTo, source, transition)
+        self.edge(E.leadsTo, transition, target)
+        self.edge(E.correspondsToTransition, call, transition)
+        self.edge(E.representsExecution, transition, call)
+
+    def chain_states(
+        self, spans: dict[str, tuple[float, float, str]], children: dict[str, list[str]]
+    ) -> None:
+        """Follow the States through each AgentCall: its input flows into its first
+        call, each call's output into the next call's input, and the last call's
+        output into the AgentCall's own output."""
+
+        def state(call: str, side: str) -> str:
+            return self.identity("state", call, side)
+
+        for agent, kids in sorted(children.items()):
+            if agent not in spans:
+                continue
+            ordered = sorted(kids, key=lambda k: (spans[k][0], k))
+            a_start, a_end, session = spans[agent]
+            first, last = ordered[0], ordered[-1]
+            self.bridge_states(
+                agent, session, state(agent, "initial"), state(first, "initial"),
+                "capability-chain-boundary", a_start, spans[first][0],
+            )
+            self.bridge_states(
+                agent, session, state(last, "final"), state(agent, "final"),
+                "capability-chain-boundary", spans[last][1], a_end,
+            )
+            for previous, current in zip(ordered, ordered[1:]):
+                self.bridge_states(
+                    agent, session, state(previous, "final"), state(current, "initial"),
+                    "capability-chain", spans[previous][1], spans[current][0],
+                )
+
+    def boundary(self, owner: str, session: str, initial: str, final: str) -> None:
+        """Point a container's hasInitialState/hasFinalState at existing States."""
+        for edge, state in (
+            (E.hasInitialState, initial),
+            (E.hasState, initial),
+            (E.hasFinalState, final),
+            (E.hasState, final),
+        ):
+            self.edge(edge, owner, state)
+        transition = self.node(
+            N.Transition(id=self.identity("transition", "container-boundary", owner), sessionId=session)
+        )
+        self.edge(E.inputTo, initial, transition)
+        self.edge(E.leadsTo, transition, final)
+        self.edge(E.correspondsToTransition, owner, transition)
+        self.edge(E.representsExecution, transition, owner)
+
     def emit(self, owners: list[Call], calls: list[Call]) -> None:
         owner_agents = {}
         capabilities = {}
         sessions: dict[Key, list[tuple[float, float]]] = defaultdict(list)
+        # (start, end, call id) of each top-level AgentCall, per session scope.
+        boundaries: dict[Key, list[tuple[float, float, str]]] = defaultdict(list)
+        # Per call: (start, end, session id); per AgentCall: its LLM and tool calls.
+        spans: dict[str, tuple[float, float, str]] = {}
+        children: dict[str, list[str]] = defaultdict(list)
         for call in sorted(owners + calls, key=lambda c: c.id):
             row = call.signal
             session = self.identity("session", *row.scope)
@@ -1434,6 +1535,7 @@ class _Replay:
                 self.counts["missing_outcome"] += 1
             if not call.owner:
                 self.node(N.AgentCall(**fields), execution=True)
+                boundaries[row.scope].append((start, end, call.id))
                 agent_id = call.agent or self.identity(
                     "agent-placeholder", row.source, row.native, *row.scope
                 )
@@ -1475,6 +1577,12 @@ class _Replay:
                 self.edge(E.hasToolCall, call.owner, call.id)
                 capabilities[call.id] = (E.usesTool, tool_id)
             self.states(call, session)
+            spans[call.id] = (start, end, session)
+            if call.owner:
+                children[call.owner].append(call.id)
+        self.chain_states(spans, children)
+        self.span_info, self.kids = spans, children
+        self.tool_calls = {c.id for c in calls if c.owner and not c.llm}
         for call in calls:
             edge, target = capabilities[call.id]
             self.edge(edge, owner_agents[call.owner], target)
@@ -1493,6 +1601,15 @@ class _Replay:
             self.edge(E.executesSession, session, mas)
             self.edge(E.hasMASCall, session, mas_call)
             self.edge(E.executesMAS, mas_call, mas)
+            # MASCall and Session have no content of their own: they share the first
+            # AgentCall's initial State and the last one's final State.
+            if agent_calls := boundaries.get(scope):
+                first = min(agent_calls)[2]
+                last = max(agent_calls, key=lambda b: (b[1], b[0]))[2]
+                initial = self.identity("state", first, "initial")
+                final = self.identity("state", last, "final")
+                for owner in (mas_call, session):
+                    self.boundary(owner, session, initial, final)
             self.counts[
                 "observed_shared_session" if scope[0] == "shared" else "native_session"
             ] += 1
@@ -1620,6 +1737,54 @@ class _Replay:
             self.edge(E.ownedBy, task, callee)
             self.counts["delegated_task"] += 1
 
+    def handoffs(self, hops: list[Row]) -> None:
+        """Follow the States across each delegation, out and back.
+
+        The Claude tool call that sent the request flows into the callee's turn
+        (handoff), and the callee's reply flows back into that same tool call
+        (handoff-return). With no identifiable tool call, the caller's turn flows
+        into the callee's turn directly."""
+
+        def state(call: str, side: str) -> str:
+            return self.identity("state", call, side)
+
+        done: set[tuple[str, str]] = set()
+        for hop in hops:
+            caller, callee = hop.get("caller_call_id"), hop.get("callee_call_id")
+            if not caller or not callee or (caller, callee) in done:
+                continue
+            if caller not in self.span_info or callee not in self.span_info:
+                continue
+            done.add((caller, callee))
+            c_start, c_end, session = self.span_info[callee]
+            sender = hop.get("via_call_id")
+            if sender not in self.tool_calls:
+                sender = max(
+                    (
+                        k
+                        for k in self.kids.get(caller, [])
+                        if k in self.tool_calls and self.span_info[k][0] <= c_start
+                    ),
+                    key=lambda k: self.span_info[k][0],
+                    default=None,
+                )
+            if sender is None:
+                a_end = self.span_info[caller][1]
+                self.bridge_states(
+                    caller, session, state(caller, "final"), state(callee, "initial"),
+                    "handoff", a_end, c_start,
+                )
+                continue
+            s_start, s_end, _ = self.span_info[sender]
+            self.bridge_states(
+                caller, session, state(sender, "initial"), state(callee, "initial"),
+                "handoff", s_start, c_start,
+            )
+            self.bridge_states(
+                caller, session, state(callee, "final"), state(sender, "final"),
+                "handoff-return", c_end, s_end,
+            )
+
     def run(self) -> HarnessReplay:
         claude_owners, claude_calls = self.claude()
         codex_owners, codex_calls = self.codex()
@@ -1633,6 +1798,7 @@ class _Replay:
         hops = self.bridge(owners, calls)
         trace_hops = self.trace_hops(owners, calls)
         self.delegations(hops + trace_hops)
+        self.handoffs(hops + trace_hops)
         for row in self.rows:
             if row.tap:
                 if row not in tap_used:

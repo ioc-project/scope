@@ -36,17 +36,30 @@ done
 AB_TAG=agntcy-agentbridge-cli-v0.7.0 AB_VER=0.7.0
 SHADI_TAG=agntcy-shadi-cli-v0.6.0 SHADI_VER=0.6.0
 COLLECTOR=http://127.0.0.1:4318
-CH_CONTAINER=${CH_CONTAINER:-clickhouse-server}
 SLIM_PORT=${SLIM_PORT:-46892}
 ROOT=$(pwd -P)
 [[ -f $ROOT/AGENTS.md && -d $ROOT/backend/norm ]] || { echo "Run from the SCOPE root." >&2; exit 2; }
+
+# Credentials and container names come from the infra env file (the one the
+# compose stack reads). Override the path with ENV_FILE; variables already set in
+# the environment are kept only if the file does not define them.
+ENV_FILE=${ENV_FILE:-$ROOT/.env}
+if [[ -f $ENV_FILE ]]; then
+  set -a; . "$ENV_FILE"; set +a
+fi
+CH_CONTAINER=${CH_CONTAINER:-clickhouse-server}
+CLICKHOUSE_USERNAME=${CLICKHOUSE_USERNAME:-${CLICKHOUSE_USER:-default}}
+CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
 
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null || fail "missing $1"; }
 
 step "1/8 Preflight"
-for c in claude codex gh jq openssl curl nc uv python3 docker; do need "$c"; done
+for c in claude codex gh jq openssl curl nc uv python3; do need "$c"; done
+# Container CLI: docker or podman (override with CONTAINER_CLI).
+CONTAINER_CLI=${CONTAINER_CLI:-$(command -v docker || command -v podman || true)}
+[[ -n $CONTAINER_CLI ]] || fail "missing docker or podman"
 CODEX_BIN=${CODEX_BIN:-$(command -v codex)}
 CODEX_AUTH_FILE=${CODEX_AUTH_FILE:-$HOME/.codex/auth.json}
 [[ -f $CODEX_AUTH_FILE ]] || fail "no Codex file login at $CODEX_AUTH_FILE"
@@ -58,8 +71,8 @@ if [[ $WITH_MUSE == 1 ]]; then
 fi
 curl -s -o /dev/null -m 3 "$COLLECTOR" || fail "no OTLP collector on $COLLECTOR"
 ch() {
-  docker exec -i "$CH_CONTAINER" sh -c \
-    'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD"'
+  "$CONTAINER_CLI" exec -i -e CH_U="$CLICKHOUSE_USERNAME" -e CH_P="$CLICKHOUSE_PASSWORD" "$CH_CONTAINER" sh -c \
+    'clickhouse-client --user "$CH_U" --password "$CH_P"'
 }
 echo 'SELECT 1' | ch >/dev/null || fail "ClickHouse container $CH_CONTAINER not reachable"
 echo "claude $(claude --version | head -1); codex $("$CODEX_BIN" --version | head -1)"
@@ -411,10 +424,13 @@ fi
 replay=(uv run --quiet --directory "$ROOT/backend" --package norm-worker norm-worker-replay --include-content
   --capture-id "e2e-$RUN" --traces "$OUT/traces.jsonl" --logs "$OUT/logs.jsonl")
 if [[ $WRITE == 1 ]]; then
-  if [[ -z ${NEO4J_AUTH:-} && -z ${NEO4J_PASSWORD:-} ]]; then
-    neo=$(docker ps --format '{{.Names}}' | grep -m1 neo4j) || fail "no Neo4j container; set NEO4J_* or use --no-write"
-    NEO4J_AUTH=$(docker exec "$neo" printenv NEO4J_AUTH); export NEO4J_AUTH # never printed
+  neo=${NEO4J_CONTAINER:-$("$CONTAINER_CLI" ps --format '{{.Names}}' | grep -m1 neo4j)} ||
+    fail "no Neo4j container; set NEO4J_CONTAINER or use --no-write"
+  if [[ -z ${NEO4J_PASSWORD:-} && -z ${NEO4J_AUTH:-} ]]; then
+    NEO4J_AUTH=$("$CONTAINER_CLI" exec "$neo" printenv NEO4J_AUTH) # never printed
   fi
+  if [[ -z ${NEO4J_AUTH:-} ]]; then NEO4J_AUTH="${NEO4J_USERNAME:-neo4j}/$NEO4J_PASSWORD"; fi
+  export NEO4J_AUTH
   export NEO4J_HOST=${NEO4J_HOST:-localhost} NEO4J_PORT=${NEO4J_PORT:-7687}
   replay+=(--write)
 fi
@@ -443,7 +459,7 @@ jq -c '{written, nodes: (.nodes | length), edges: (.edges | length),
   "$OUT/replay.json"
 if [[ $WRITE == 1 ]]; then
   ids=$(jq -c '[.nodes[].id]' "$OUT/replay.json")
-  found=$(docker exec -i "${neo:-$(docker ps --format '{{.Names}}' | grep -m1 neo4j)}" sh -c \
+  found=$("$CONTAINER_CLI" exec -i -e NEO4J_AUTH="$NEO4J_AUTH" "$neo" sh -c \
     'cypher-shell -u "${NEO4J_AUTH%%/*}" -p "${NEO4J_AUTH#*/}" --format plain -P "ids => $0" \
      "MATCH (n) WHERE n.id IN \$ids RETURN count(n)"' "$ids" | tail -1)
   expected=$(jq '.nodes | length' "$OUT/replay.json")

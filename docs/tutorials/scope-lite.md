@@ -275,7 +275,7 @@ SCOPE Lite and can be used on its own.
 | `SCOPE_LITE_UI_DIR` | the UI in the wheel, else `lite-ui/dist` of the checkout | The built Lite UI |
 | `SCOPE_LITE_UI_ORIGINS` | none | Other sites allowed to call the API from a browser, comma separated |
 | `SCOPE_LITE_PROTOCOLS` | `on` | `on` or `off`: detect which Cognition protocols (ACCORD, CONCORD, ...) a session used and evaluate the ones it activated. Detection makes no model call; the protocols' metrics may, through the same model settings as the MCE judge metrics |
-| `SCOPE_LITE_FAILURE_CONFIG` | `<home>/cognitive_failure_config.yaml` | Cognitive failures to look for |
+| `SCOPE_LITE_FAILURE_CONFIG` | `<home>/cognitive_failure_config.yaml` | Cognitive failures to report (empty: all the rules) |
 | `SCOPE_LITE_RETENTION_MAX_AGE_DAYS` | unset | Remove sessions older than this (by their own end time) |
 | `SCOPE_LITE_RETENTION_MAX_SESSIONS` | unset | Keep at most this many sessions: the oldest beyond it are removed |
 | `SCOPE_LITE_RETENTION_MIN_SESSIONS` | `0` | The newest sessions that are never removed |

@@ -35,11 +35,12 @@ How a session goes from spans to the graph and the analysis jobs: [docs/how-it-w
 ## Reuse, not copy
 
 The logic lives in the libraries the workers use: `norm`, `mce.client.MCEWorkerService`, and
-`cognitive_failure_worker.{agent,detector,failures}`, `cognition_protocols_worker.{kg,detectors,evaluators,reports}`. Lite does not import `worker_base` or RabbitMQ.
-The glue the workers keep in their `BaseWorker` subclasses (the model call, the trajectory read and
-the report write of the failure detector, the MCE service setup) is re-implemented in `analysis.py`:
+`symbolic_extractor` and `failure_detection` (cognitive failures), `cognition_protocols_worker.{kg,detectors,evaluators,reports}`. Lite does not import `worker_base` or RabbitMQ.
+The glue the workers keep in their `BaseWorker` subclasses (the symbolic extraction and its write, the rules run
+and the report write of the failure detector, the MCE service setup) is re-implemented in `analysis.py`:
 if the workers' glue changes, check it. `data/cognitive_failure_config.yaml` is a copy of
-`backend/cognitive_failure_config.yaml`; a test fails if they differ.
+`backend/cognitive_failure_config.yaml`; a test fails if they differ. In Lite its `failures` list only narrows
+the reports to those codes (empty: every rule reports).
 
 ## Tests
 

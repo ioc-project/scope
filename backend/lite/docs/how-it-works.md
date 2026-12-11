@@ -117,7 +117,7 @@ After a successful normalization, one job per analysis is queued in the **llm po
 | Job | Enabled by | What it writes |
 |---|---|---|
 | `mce` | `SCOPE_LITE_MCE` (on) | The MCE metrics of the session, its agents and its calls. The ones a judge model scores need a model, or `SCOPE_LITE_MCE_JUDGE=on`. A metric that errors or does not apply is not stored |
-| `failures` | `SCOPE_LITE_FAILURES` (auto: on when a model is configured) | A model investigates the session's trajectory for the configured cognitive failures, one report per failure found |
+| `symbolic` then `failures` | `SCOPE_LITE_FAILURES` (auto: on when a model is configured) | `symbolic` has the model extract the session's symbolic state (claims, facts, goals, tasks, constraints, capabilities), written back to the graph. `failures` then runs the deterministic rules over it, no model, one report per finding (`failures` in the settings file narrows them to some codes) |
 | `protocols` | `SCOPE_LITE_PROTOCOLS` (on) | See below |
 
 ### Cognition protocols
@@ -140,8 +140,8 @@ A job that raises or returns false is retried with exponential backoff, up to
 
 - If **normalization** gives up, the session is marked `failed`, and it is run again at the next start.
 - A **follow-up** that gives up is logged. The session stays `done`, and its graph is intact.
-- Failure detection that gets no usable answer from the model is not retried, because a retry costs
-  another model call.
+- The symbolic extraction is retried like any job, and each attempt calls the model again; a new extraction replaces
+  the symbolic state an earlier one wrote. The rules that follow it call no model.
 
 ## 7. Retention
 

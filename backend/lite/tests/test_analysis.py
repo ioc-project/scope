@@ -46,16 +46,42 @@ def test_mce_runner_builds_the_service_once(monkeypatch, tmp_path):
     assert built[0][1].kg_host == "bolt://h:7687"
 
 
-def patch_core(monkeypatch, steps=1, detections=(), error=None):
+def rule_finding(code, rule="R"):
+    return SimpleNamespace(failure=code, rule=rule)
+
+
+def patch_detection(monkeypatch, findings=(), has_elements=True, missing=False):
+    """The graph reads and writes and the rules of the detection step, replaced."""
+    from scope.core.exceptions import NotFoundError
+
     reports = []
 
-    def investigate(trajectory, failures, chat):
-        if error:
-            raise error
-        return SimpleNamespace(detections=list(detections), turns=2, prompt_tokens=3, completion_tokens=4)
+    def read(kg, sid, edge_types):
+        if missing:
+            raise NotFoundError("no state")
+        return {"nodes": [], "edges": [], "trajectory": {"steps": []}}
 
-    monkeypatch.setattr("cognitive_failure_worker.agent.investigate", investigate)
-    monkeypatch.setattr("scope.client.dal.get_session_trajectory", lambda kg, sid: {"steps": [1] * steps})
+    class Engine:
+        graph = object()
+
+        def __init__(self, sid):
+            pass
+
+        def process(self, delta):
+            return list(findings)
+
+        def finalize(self):
+            return []
+
+    monkeypatch.setattr("scope.client.neurosymbolic.get_failure_detection_input", read)
+    monkeypatch.setattr(
+        "failure_detection.SymbolicState.from_rows",
+        classmethod(lambda cls, nodes, edges: SimpleNamespace(has_elements=lambda: has_elements)),
+    )
+    monkeypatch.setattr("failure_detection.build_delta", lambda state, trajectory: None)
+    monkeypatch.setattr("symbolic_extractor.models.SessionTrajectory.model_validate", classmethod(lambda cls, d: d))
+    monkeypatch.setattr("failure_detection.Engine", Engine)
+    monkeypatch.setattr("failure_detection.detections", lambda found, graph: [f.failure for f in found])
     monkeypatch.setattr(
         "scope.client.failures.write_cognitive_failure_reports",
         lambda kg, sid, found: reports.append((sid, found)) or len(found),
@@ -63,28 +89,76 @@ def patch_core(monkeypatch, steps=1, detections=(), error=None):
     return reports
 
 
-def detection(code):
-    return SimpleNamespace(as_dict=lambda: {"code": code})
-
-
-def test_detector_writes_what_the_agent_finds(monkeypatch, tmp_path):
-    reports = patch_core(monkeypatch, detections=[detection("IR-1")])
+def test_detector_reports_what_the_rules_find(monkeypatch, tmp_path):
+    reports = patch_detection(monkeypatch, findings=[rule_finding("IR-1"), rule_finding("CE-1")])
     detector = FailureDetector(config(tmp_path), kg=lambda: object())
     assert len(detector.failures) == 10  # the bundled config
-    assert detector.run("s1")
-    assert reports == [("s1", [{"code": "IR-1"}])]
+    assert detector.detect("s1")
+    assert reports == [("s1", ["IR-1", "CE-1"])]
 
 
-def test_detector_skips_a_session_without_steps(monkeypatch, tmp_path):
-    reports = patch_core(monkeypatch, steps=0)
-    assert FailureDetector(config(tmp_path), kg=lambda: object()).run("s1") and reports == []
+def test_detector_reports_every_rule_without_a_list(monkeypatch, tmp_path):
+    reports = patch_detection(monkeypatch, findings=[rule_finding("CC-4")])
+    empty = tmp_path / "f.yaml"
+    empty.write_text("failures: []\n")
+    assert FailureDetector(config(tmp_path, failure_config=empty), kg=lambda: object()).detect("s1")
+    assert reports == [("s1", ["CC-4"])]
 
 
-def test_detector_error_is_logged_not_retried(monkeypatch, tmp_path):
-    from cognitive_failure_worker.detector import DetectorError
+def test_detector_keeps_the_configured_failures_only(monkeypatch, tmp_path):
+    reports = patch_detection(monkeypatch, findings=[rule_finding("IR-1"), rule_finding("CC-4")])
+    only = tmp_path / "f.yaml"
+    only.write_text("failures: [ir-1]\n")
+    assert FailureDetector(config(tmp_path, failure_config=only), kg=lambda: object()).detect("s1")
+    assert reports == [("s1", ["IR-1"])]
 
-    reports = patch_core(monkeypatch, error=DetectorError("no answer"))
-    assert FailureDetector(config(tmp_path), kg=lambda: object()).run("s1") and reports == []
+
+def test_detector_skips_a_session_without_symbolic_state(monkeypatch, tmp_path):
+    detector = FailureDetector(config(tmp_path), kg=lambda: object())
+    reports = patch_detection(monkeypatch, missing=True)
+    assert detector.detect("s1") and reports == []
+    reports = patch_detection(monkeypatch, has_elements=False)
+    assert detector.detect("s1") and reports == []
+
+
+def test_extraction_writes_the_symbolic_state_it_builds(monkeypatch, tmp_path):
+    calls = []
+    graph = SimpleNamespace(node_rows=lambda: ["n"], edge_rows=lambda: ["e"])
+    monkeypatch.setattr(
+        "scope.client.neurosymbolic.get_symbolic_extraction_input",
+        lambda kg, sid: {"session": {"id": sid}, "trajectory": {"steps": []}},
+    )
+    monkeypatch.setattr(
+        "scope.client.neurosymbolic.write_symbolic_state",
+        lambda kg, sid, nodes, edges, replace: (
+            calls.append((sid, nodes, edges, replace)) or {"nodes": {"Claim": 1}, "edges": {"x": 2}}
+        ),
+    )
+    monkeypatch.setattr("symbolic_extractor.models.SessionData.from_payload", classmethod(lambda cls, p: p))
+    monkeypatch.setattr("symbolic_extractor.models.SessionTrajectory.model_validate", classmethod(lambda cls, d: d))
+    pipeline = SimpleNamespace(process=lambda data, trajectory: ("result", data, trajectory))
+    monkeypatch.setattr("symbolic_extractor.pipeline.build_pipeline", lambda llm: pipeline)
+    monkeypatch.setattr("symbolic_extractor.graph.to_graph", lambda result: graph)
+    detector = FailureDetector(config(tmp_path), kg=lambda: object(), llm=object())
+    assert detector.extract("s1")
+    assert calls == [("s1", ["n"], ["e"], True)]  # a new extraction replaces the earlier one
+
+
+def test_extraction_skips_a_session_the_graph_does_not_hold(monkeypatch, tmp_path):
+    from scope.core.exceptions import NotFoundError
+
+    def missing(kg, sid):
+        raise NotFoundError("none")
+
+    monkeypatch.setattr("scope.client.neurosymbolic.get_symbolic_extraction_input", missing)
+    assert FailureDetector(config(tmp_path), kg=lambda: object(), llm=object()).extract("s1")
+
+
+def test_the_job_extracts_then_detects(tmp_path):
+    job = FailureDetector(config(tmp_path), kg=lambda: object()).job("s1")
+    assert (job.name, job.key, job.pool) == ("symbolic", "s1", LLM)
+    follow = job.then[0]()
+    assert (follow.name, follow.key, follow.pool) == ("failures", "s1", "local")
 
 
 def test_unknown_setting_stops_startup(tmp_path):
@@ -93,7 +167,7 @@ def test_unknown_setting_stops_startup(tmp_path):
     with pytest.raises(ValueError, match="Unknown setting"):
         FailureDetector(config(tmp_path, failure_config=bad))
     bad.write_text("failures: [NOPE-9]\n")
-    with pytest.raises(ValueError, match="Unknown cognitive failure"):
+    with pytest.raises(ValueError, match="No detector for"):
         FailureDetector(config(tmp_path, failure_config=bad))
 
 
@@ -107,7 +181,7 @@ def test_follow_ups_follow_the_flags(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "k")
     both = follow_ups(config(tmp_path))
     jobs = [f("s1") for f in both]
-    assert [j.name for j in jobs] == ["mce", "failures", "protocols"] and {j.pool for j in jobs} == {LLM}
+    assert [j.name for j in jobs] == ["mce", "symbolic", "protocols"] and {j.pool for j in jobs} == {LLM}
 
 
 # --- the metrics scored by a judge model can be left out ------------------------------------------------------------
@@ -210,7 +284,7 @@ def test_the_model_clients_are_imported_before_any_job_thread_when_a_job_may_cal
 ):
     calls = []
     monkeypatch.setattr(analysis, "preload_model_clients", lambda: calls.append(1))
-    monkeypatch.setattr(analysis, "FailureDetector", lambda cfg: SimpleNamespace(failures=[], run=lambda s: True))
+    monkeypatch.setattr(analysis, "FailureDetector", lambda cfg: SimpleNamespace(job=lambda s: None))
     monkeypatch.setattr(analysis, "MCERunner", lambda cfg: SimpleNamespace(has_metrics=True, run=lambda s: True))
     follow_ups(config(tmp_path, **kw))
     assert bool(calls) is preloaded

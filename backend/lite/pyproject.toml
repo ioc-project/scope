@@ -20,7 +20,8 @@ dependencies = [
     "ioc-scope-api @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/api",
     "ioc-scope-mce-client @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/mce/mce-client",
     "ioc-scope-retention @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/retention",
-    "cognitive-failure-worker @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/workers/cognitive-failure-worker",
+    "symbolic-extractor @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/symbolic-extractor",
+    "failure-detection @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/failure-detection",
     "cognition-protocols-worker @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/workers/cognition-protocols-worker",
     "opentelemetry-proto>=1.20",
     "grpcio>=1.60",
@@ -42,7 +43,8 @@ ioc-scope-norm = { workspace = true }
 ioc-scope-api = { workspace = true }
 ioc-scope-mce-client = { workspace = true }
 ioc-scope-retention = { workspace = true }
-cognitive-failure-worker = { workspace = true }
+symbolic-extractor = { workspace = true }
+failure-detection = { workspace = true }
 cognition-protocols-worker = { workspace = true }
 
 [tool.hatch.metadata]

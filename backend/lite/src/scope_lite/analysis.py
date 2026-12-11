@@ -1,9 +1,9 @@
 #  Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
 #  SPDX-License-Identifier: Apache-2.0
-"""The analysis jobs that follow a normalization: MCE metrics, cognitive-failure detection and cognition protocols.
+"""The analysis jobs that follow a normalization: MCE metrics, cognitive-failure detection (symbolic extraction, then rules) and cognition protocols.
 
 They read the session from the graph the normalization just wrote and write their results back to it. The logic
-is the one of the workers' libraries (``MCEWorkerService``, ``cognitive_failure_worker.agent``,
+is the one of the workers' libraries (``MCEWorkerService``, ``symbolic_extractor``, ``failure_detection``,
 ``cognition_protocols_worker``); only the
 small glue around them, which the workers keep in their ``BaseWorker`` subclasses, is here.
 """
@@ -137,29 +137,38 @@ class MCERunner:
         return True
 
 
-# chat(messages, tools, force_tool) -> ChatReply, the model call of the detection agent
-Chat = Callable[[list, list, "str | None"], Any]
+# The cognitive failures that have a rule in ``failure_detection`` (the codes of the challenges taxonomy).
+DETECTABLE_FAILURES = frozenset("CC-1 CC-3 CC-4 CE-1 CR-1 DC-1 DC-2 DC-3 DC-4 DE-1 DR-2 IC-1 IC-2 IE-1 IR-1".split())
 
 
 class FailureDetector:
-    """Looks for the configured cognitive failures in a session and writes a report for each one found."""
+    """Looks for cognitive failures in a session, in two steps and two jobs.
 
-    def __init__(self, config: LiteConfig, kg: Callable[[], Any] | None = None, chat: Chat | None = None):
-        from cognitive_failure_worker.failures import select_failures
-        from cognitive_failure_worker.trace_file import sweep_stale
+    ``extract`` reads the session from the graph and has the model extract its symbolic state (claims, facts, goals,
+    tasks, constraints, capabilities), which it writes back (``symbolic_extractor``, as the symbolic-extractor worker
+    does). ``detect`` runs the deterministic rules over that state (``failure_detection``, as the failure-detection
+    worker does) and writes a report for each finding: no model is called. ``failures`` in the settings file narrows
+    the reports to those codes; without it every rule reports.
+    """
 
+    def __init__(self, config: LiteConfig, kg: Callable[[], Any] | None = None, llm: Any = None):
         path = config.resolved_failure_config()
         settings = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         unknown = set(settings) - {"failures"}
         if unknown:  # a misspelt setting stops the daemon at startup, not every session
             raise ValueError(f"Unknown setting(s) in {path}: {', '.join(sorted(unknown))}")
         codes = settings.get("failures") or []
-        self.failures = select_failures([codes] if isinstance(codes, str) else codes)
+        codes = [codes] if isinstance(codes, str) else codes
+        self.failures = {str(code).strip().upper() for code in codes if str(code).strip()}
+        missing = self.failures - DETECTABLE_FAILURES
+        if missing:
+            raise ValueError(
+                f"No detector for cognitive failure(s) {', '.join(sorted(missing))} in {path}; "
+                f"available: {', '.join(sorted(DETECTABLE_FAILURES))}"
+            )
         self._kg = kg
-        self._chat_override = chat
-        self._client: Any = None
-        self._client_lock = threading.Lock()
-        sweep_stale()  # trace files a killed process left behind
+        self._llm = llm
+        self._llm_lock = threading.Lock()
 
     def _get_kg(self) -> Any:
         if self._kg is not None:
@@ -168,60 +177,82 @@ class FailureDetector:
 
         return get_neo4j_connector()
 
-    def _chat(self, messages: list, tools: list, force_tool: str | None) -> Any:
-        from cognitive_failure_worker.agent import ChatReply, ToolCall
+    def _get_llm(self) -> Any:
+        with self._llm_lock:
+            if self._llm is None:
+                from symbolic_extractor.llm import OpenAIChatClient
 
-        if self._chat_override is not None:
-            return self._chat_override(messages, tools, force_tool)
-        with self._client_lock:
-            if self._client is None:
-                from openai import OpenAI
-
-                self._client = OpenAI(
+                self._llm = OpenAIChatClient(
                     api_key=os.getenv("OPENAI_API_KEY", ""),
                     base_url=os.getenv("LLM_BASE_MODEL_URL_MCE", "https://api.openai.com/v1"),
+                    model=os.getenv("LLM_MODEL_NAME", "gpt-4o"),
                 )
-        options = {"tool_choice": {"type": "function", "function": {"name": force_tool}}} if force_tool else {}
-        response = self._client.chat.completions.create(
-            model=os.getenv("LLM_MODEL_NAME", "gpt-4o"), messages=messages, tools=tools, temperature=0, **options
-        )
-        message = response.choices[0].message
-        usage = getattr(response, "usage", None)
-        return ChatReply(
-            content=message.content or "",
-            tool_calls=[ToolCall(c.id, c.function.name, c.function.arguments) for c in message.tool_calls or []],
-            prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
-            completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
-        )
+            return self._llm
 
-    def run(self, session_id: str) -> bool:
-        from cognitive_failure_worker.agent import investigate
-        from cognitive_failure_worker.detector import DetectorError
-        from scope.client.dal import get_session_trajectory
-        from scope.client.failures import write_cognitive_failure_reports
+    def extract(self, session_id: str) -> bool:
+        """Extract the symbolic state of a session and write it, replacing what an earlier extraction wrote."""
+        from scope.client.neurosymbolic import get_symbolic_extraction_input, write_symbolic_state
+        from scope.core.exceptions import NotFoundError
+        from symbolic_extractor.graph import to_graph
+        from symbolic_extractor.models import SessionData, SessionTrajectory
+        from symbolic_extractor.pipeline import build_pipeline
 
-        if not self.failures:
-            return True
         kg = self._get_kg()
-        trajectory = get_session_trajectory(kg, session_id)
-        if not trajectory["steps"]:
-            logger.warning("Session %s has no trajectory steps: nothing to detect", session_id)
-            return True
         try:
-            result = investigate(trajectory, self.failures, self._chat)
-        except DetectorError as exc:  # the model gave no usable answer: not retried, a retry costs another judge call
-            logger.error("Cognitive failure detection failed for session %s: %s", session_id, exc)
+            source = get_symbolic_extraction_input(kg, session_id)
+        except NotFoundError:
+            logger.warning("Session %s has no data in the graph: nothing to extract", session_id)
             return True
-        written = write_cognitive_failure_reports(kg, session_id, [d.as_dict() for d in result.detections])
+        data = SessionData.from_payload(source["session"])
+        trajectory = SessionTrajectory.model_validate(source["trajectory"])
+        # No embedder: ``same_claims`` has no relation in the graph, and the rules that need it do not fire there either.
+        result = build_pipeline(self._get_llm()).process(data, trajectory=trajectory)  # one pipeline per session
+        graph = to_graph(result)
+        written = write_symbolic_state(kg, session_id, graph.node_rows(), graph.edge_rows(), replace=True)
         logger.info(
-            "Session %s: %d failure(s) detected, %d written | turns=%d tokens=%d",
+            "Session %s: symbolic state of %d node(s), %d edge(s) written",
             session_id,
-            len(result.detections),
-            written,
-            result.turns,
-            result.prompt_tokens + result.completion_tokens,
+            sum(written["nodes"].values()),
+            sum(written["edges"].values()),
         )
         return True
+
+    def detect(self, session_id: str) -> bool:
+        """Run the rules over the symbolic state of a session and write a report for each finding."""
+        from failure_detection import EDGE_TYPES, Engine, SymbolicState, build_delta, detections
+        from scope.client.failures import write_cognitive_failure_reports
+        from scope.client.neurosymbolic import get_failure_detection_input
+        from scope.core.exceptions import NotFoundError
+        from symbolic_extractor.models import SessionTrajectory
+
+        kg = self._get_kg()
+        try:
+            source = get_failure_detection_input(kg, session_id, EDGE_TYPES)
+        except NotFoundError:
+            logger.warning("Session %s has no symbolic state: nothing to detect", session_id)
+            return True
+        state = SymbolicState.from_rows(source["nodes"], source["edges"])
+        if not state.has_elements():
+            logger.warning("Session %s has no claim, fact, goal or task: nothing to detect", session_id)
+            return True
+        trajectory = SessionTrajectory.model_validate(source["trajectory"])
+        engine = Engine(session_id)
+        findings = engine.process(build_delta(state, trajectory)) + engine.finalize()
+        if self.failures:
+            findings = [f for f in findings if f.failure.upper() in self.failures]
+        written = write_cognitive_failure_reports(kg, session_id, detections(findings, engine.graph))
+        logger.info("Session %s: %d finding(s), %d report(s) written", session_id, len(findings), written)
+        return True
+
+    def job(self, session_id: str) -> Job:
+        """The extraction (model calls), then the detection over what it wrote (local, no model)."""
+        return Job(
+            "symbolic",
+            session_id,
+            partial(self.extract, session_id),
+            pool=LLM,
+            then=[lambda: Job("failures", session_id, partial(self.detect, session_id))],
+        )
 
 
 class ProtocolRunner:
@@ -329,10 +360,7 @@ def follow_ups(
             logger.warning("No MCE metric is left to compute without the judge metrics: MCE is not run")
     if config.failures_enabled():
         found = detector or FailureDetector(config)
-        if found.failures:
-            jobs.append(lambda session_id: Job("failures", session_id, partial(found.run, session_id), pool=LLM))
-        else:
-            logger.warning("No cognitive failure is configured: nothing will be detected")
+        jobs.append(found.job)
     if config.protocols_enabled():
         runner_p = protocols or ProtocolRunner()
         jobs.append(lambda session_id: Job("protocols", session_id, partial(runner_p.run, session_id), pool=LLM))

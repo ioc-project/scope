@@ -340,6 +340,8 @@ class CognitiveFailure(BaseModel):
     name: str
     confidence: Literal["low", "medium", "high"]
     reasoning: str = ""
+    # ``detection`` (the failure happened) or ``risk`` (it could): only set by the rule-based detectors.
+    level: Literal["detection", "risk"] | None = None
 
 
 class CognitiveSessionItem(CollectSessionItem):

@@ -44,8 +44,15 @@ def _row():
                 "code": "IR-1",
                 "confidence": "high",
                 "reasoning": "lost it again",
+                "level": "detection",
             },
-            {"name": "CC-3", "code": "CC-3", "confidence": "low", "reasoning": "weak"},
+            {
+                "name": "CC-3",
+                "code": "CC-3",
+                "confidence": "low",
+                "reasoning": "weak",
+                "level": "risk",
+            },
             {"code": "DC-4", "confidence": "HIGH", "reasoning": "no name"},
             {"name": "No confidence", "code": "X"},
             {"name": "Bad confidence", "code": "Y", "confidence": "sure"},
@@ -70,10 +77,12 @@ def test_sessions_with_cognitive_observability_mapping():
         ("Policy Safety", 0.9, "PERCENTAGE"),
         ("Task Completion", 0.5, "PERCENTAGE"),
     ]
-    assert [(f.name, f.confidence, f.reasoning) for f in session.cognitiveFailures] == [
-        ("IR-1", "high", "lost it again"),
-        ("DC-4", "high", "no name"),
-        ("CC-3", "low", "weak"),
+    assert [
+        (f.name, f.confidence, f.reasoning, f.level) for f in session.cognitiveFailures
+    ] == [
+        ("IR-1", "high", "lost it again", "detection"),
+        ("DC-4", "high", "no name", None),
+        ("CC-3", "low", "weak", "risk"),
     ]
 
 

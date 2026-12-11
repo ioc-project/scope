@@ -33,6 +33,7 @@ from pydantic import BaseModel
 
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, SymbolicStateElement, Task
+from symbolic_extractor.relations.constants import FULFILS_TASK
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import PRODUCED_BY, SymbolicSessionStore
 from symbolic_extractor.usage import LLMUsage
@@ -41,7 +42,6 @@ logger = logging.getLogger(__name__)
 
 #: Store relation recorded by ``TaskClaimRelationExtractor.extract``: claim -> the task it fulfils
 #: (``mas:fulfils`` of the ontology, with a Task as target).
-FULFILS_TASK = "fulfils_task"
 
 SYSTEM_PROMPT = """\
 You are given a TASK assigned to an agent of a multi-agent system (the work to be done, with the \

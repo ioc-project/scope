@@ -119,15 +119,16 @@ from the fact with at most trivial reasoning (a rewording, a sum, a comparison, 
 part of the claim is covered.
 
 Judge every claim on its own, using only the fact: the other claims are not evidence for it. Do not \
-use outside knowledge, and do not judge whether a claim is true in general. Answer NO when the fact \
-says nothing about the claim, contradicts it, or does not decide it (it is about the same subject but \
-needs information the fact does not contain).
+use outside knowledge, and do not judge whether a claim is true in general. For each claim decide \
+whether the fact "SUPPORTS" it, "REFUTES" it (the fact contradicts it), or is "UNRELATED" to it (the \
+fact says nothing about the claim, or does not decide it: it is about the same subject but needs \
+information the fact does not contain).
 
 """
     + FACT_CONTEXT_NOTE
     + """
-Reply with exactly one line per claim, in order, in the form "C1: YES" or "C2: NO", using the number \
-of the claim. Nothing else: no explanation, no other text.
+Reply as explained in the structured output: one entry per claim, with the number of the claim \
+(1 for C1, 2 for C2, ...) and its relationship.
 """
 )
 
@@ -151,6 +152,21 @@ class FactClaimOutputModel(BaseModel):
         description="Answer `SUPPORTS` if fact supports claim, `REFUTES` if it refutes it and `UNRELATED` otherwise"
     )
     # reasoning: str = Field(description="justification of your answer.")
+
+
+class ClaimRelationship(BaseModel):
+    claim_number: int = Field(
+        description="Number of the claim, as in its label: 1 for C1, 2 for C2, ..."
+    )
+    relationship: FactClaimRelationship = Field(
+        description="Answer `SUPPORTS` if the fact supports the claim, `REFUTES` if it refutes it and `UNRELATED` otherwise"
+    )
+
+
+class FactClaimsOutputModel(BaseModel):
+    relationships: list[ClaimRelationship] = Field(
+        description="One entry per claim of the request"
+    )
 
 
 def describe_fact(fact: Fact, store: SymbolicSessionStore | None = None) -> str:
@@ -252,6 +268,7 @@ class FactClaimLinker(SemanticRelationExtractor):
         self._subject = subject
         if system_prompt is None:
             _system = (
+                TEXT_SYSTEM_PROMPT
                 if subject == "text"
                 else SYSTEM_PROMPT_SUPPORTS_CONTRADICTS_OR_NOT_RELATED
             )
@@ -261,6 +278,7 @@ class FactClaimLinker(SemanticRelationExtractor):
         self.max_claims_per_request = max_claims_per_request
 
     def extract(
+        self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
     ) -> list[FactClaimLink]:
         """One ``FactClaimLink`` per (fact, claim) pair of ``elements`` (every fact against
         every claim, one request each); other element types are ignored.
@@ -320,8 +338,26 @@ class FactClaimLinker(SemanticRelationExtractor):
     def _ask_pair(
         self, fact: Fact, claim: Claim, fact_text: str, meter: UsageMeter
     ) -> list[FactClaimLink]:
-        backed = self._derived(fact_text, claim.claim_text, meter)
-        return [FactClaimLink(fact_id=fact.id, claim_id=claim.id, backed=backed)]
+        """One structured request for the pair, asked again when the output cannot be parsed, up to
+        ``ATTEMPTS`` requests in all. Raises ``ValueError`` when none gives a usable output."""
+        for attempt in range(1, ATTEMPTS + 1):
+            reply = self.supports_refutes_or_unrelated(fact_text, claim.claim_text)
+            meter.add(reply.usage)
+            if reply.parsed_output is not None:
+                return [
+                    FactClaimLink(
+                        fact_id=fact.id,
+                        claim_id=claim.id,
+                        relationship=reply.parsed_output.relationship,
+                    )
+                ]
+            logger.warning(
+                "Attempt %d/%d rejected: the output could not be parsed (%s)",
+                attempt,
+                ATTEMPTS,
+                reply.parsing_error,
+            )
+        raise ValueError("No valid answer from the LLM: the output could not be parsed")
 
     def _ask_group(
         self, fact: Fact, claims: Sequence[Claim], fact_text: str, meter: UsageMeter
@@ -329,17 +365,14 @@ class FactClaimLinker(SemanticRelationExtractor):
         """One fact and a group of its claims: a link for each claim that got a valid answer, in the order of
         ``claims``. The claims that did not are asked again, alone, up to ``ATTEMPTS`` requests in all; what
         is still unanswered then has no link (the caller finds it by comparing with ``claims``)."""
-        answers: dict[str, bool] = {}
+        answers: dict[str, FactClaimRelationship] = {}
         pending = list(claims)
         for attempt in range(1, ATTEMPTS + 1):
-            reply = self._llm.complete_text(
-                FACT_CLAIMS_SYSTEM_PROMPT,
-                render_fact_claims_prompt(fact_text, [c.claim_text for c in pending]),
-            )
+            reply = self.judge_claims(fact_text, [c.claim_text for c in pending])
             meter.add(reply.usage)
-            answered = parse_batch_answers(reply.text, len(pending))
-            for number, derived in answered.items():
-                answers[pending[number - 1].id] = derived
+            answered = group_relationships(reply.parsed_output, len(pending))
+            for number, relationship in answered.items():
+                answers[pending[number - 1].id] = relationship
             pending = [c for i, c in enumerate(pending, start=1) if i not in answered]
             if not pending:
                 break
@@ -351,7 +384,7 @@ class FactClaimLinker(SemanticRelationExtractor):
                 len(claims),
             )
         return [
-            FactClaimLink(fact_id=fact.id, claim_id=c.id, backed=answers[c.id])
+            FactClaimLink(fact_id=fact.id, claim_id=c.id, relationship=answers[c.id])
             for c in claims
             if c.id in answers
         ]
@@ -374,6 +407,18 @@ class FactClaimLinker(SemanticRelationExtractor):
         llm_input = [SystemMessage(self._system), HumanMessage(prompt)]
         return self._llm.complete_structured_output(
             llm_input=llm_input, structured_output_schema=FactClaimOutputModel
+        )
+
+    def judge_claims(
+        self, fact_text: str, claim_texts: Sequence[str]
+    ) -> StructuredOutputReply:
+        """One structured request: the relationship of the fact with each of the claims."""
+        llm_input = [
+            SystemMessage(FACT_CLAIMS_SYSTEM_PROMPT),
+            HumanMessage(render_fact_claims_prompt(fact_text, claim_texts)),
+        ]
+        return self._llm.complete_structured_output(
+            llm_input=llm_input, structured_output_schema=FactClaimsOutputModel
         )
 
     def is_derived(self, fact_text: str, claim_text: str) -> tuple[bool, LLMUsage]:
@@ -402,6 +447,8 @@ class FactClaimLinker(SemanticRelationExtractor):
     ) -> tuple[FactClaimLink, LLMUsage]:
         """The link between an extracted fact and an extracted claim. With a ``store`` the fact is shown
         with the claim(s) that announced its tool call (see ``describe_fact``)."""
+        ##backed, usage = self.is_derived(describe_fact(fact, store), claim.claim_text)
+
         output = self.supports_refutes_or_unrelated(
             fact_text=describe_fact(fact, store), claim_text=claim.claim_text
         )
@@ -416,6 +463,47 @@ class FactClaimLinker(SemanticRelationExtractor):
 #: ``P3: YES``, ``3. no``, ``**P3**: **YES**``... The label, then the answer, with only
 #: punctuation or spaces between them.
 _ANSWER_LINE = re.compile(r"(?<![\w.])[PC]?(\d+)[\s\W_]*?\b(yes|no)\b", flags=re.IGNORECASE)
+
+
+
+def render_batch_prompt(pairs: Sequence[FactClaimPair], subject: Subject = "claim") -> str:
+    """The pairs, labelled P1, P2, ... (short labels are easier to copy back than real ids)."""
+    return "\n".join(
+        f"=== PAIR P{i} ===\nFACT:\n{p.fact_text}\n\n{subject.upper()}:\n{p.claim_text}\n"
+        for i, p in enumerate(pairs, start=1)
+    )
+
+
+def group_relationships(
+    parsed: FactClaimsOutputModel | None, count: int
+) -> dict[int, FactClaimRelationship]:
+    """``{claim number (from 1): relationship}`` for the claims answered in ``parsed`` (None when the
+    reply could not be parsed).
+
+    A number outside 1..``count`` is ignored. A claim answered twice with different relationships is left
+    out (it is not known which one is meant); the same relationship twice is fine.
+    """
+    if parsed is None:
+        return {}
+    found: dict[int, set[FactClaimRelationship]] = {}
+    for item in parsed.relationships:
+        if 1 <= item.claim_number <= count:
+            found.setdefault(item.claim_number, set()).add(item.relationship)
+    return {n: next(iter(rels)) for n, rels in found.items() if len(rels) == 1}
+
+
+def parse_batch_answers(text: str, count: int) -> dict[int, bool]:
+    """``{pair number (from 1): derived}`` for the pairs answered in ``text``.
+
+    A label outside 1..``count`` is ignored. A pair answered twice with different answers is
+    left out (it is not known which one is meant); the same answer twice is fine.
+    """
+    found: dict[int, set[bool]] = {}
+    for label, word in _ANSWER_LINE.findall(text):
+        number = int(label)
+        if 1 <= number <= count:
+            found.setdefault(number, set()).add(word.lower() == "yes")
+    return {number: next(iter(answers)) for number, answers in found.items() if len(answers) == 1}
 
 
 class FactClaimPair(BaseModel):

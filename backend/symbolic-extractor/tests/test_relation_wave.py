@@ -9,6 +9,7 @@ import time
 import zlib
 
 import pytest
+from relation_fakes import group_reply, pair_reply, text_of
 
 from symbolic_extractor import ExtractionRequest, SymbolicExtractor
 from symbolic_extractor.comparison import annotate_same_claims
@@ -19,7 +20,7 @@ from symbolic_extractor.extractors import (
     ElementExtractor,
     ToolResultFactExtractor,
 )
-from symbolic_extractor.llm import LLMReply, TextReply
+from symbolic_extractor.llm import LLMReply
 from symbolic_extractor.models import (
     AgentCapability,
     AnnotatedNode,
@@ -139,14 +140,12 @@ class PairLLM(Waiting):
         super().__init__(barrier)
         self.fail_on = fail_on
 
-    def complete_text(self, system, user):
+    def complete_structured_output(self, llm_input, structured_output_schema):
+        _, user = text_of(llm_input)
         self._wait(user)
         if self.fail_on and self.fail_on in user:
             raise RuntimeError("proxy down")
-        answer = "YES" if zlib.crc32(user.encode()) % 2 else "NO"
-        return TextReply(
-            text=answer, usage=LLMUsage(calls=1, prompt_tokens=100, completion_tokens=2)
-        )
+        return pair_reply(zlib.crc32(user.encode()) % 2 == 1)
 
 
 class RelationLLM(Waiting):
@@ -328,8 +327,8 @@ def test_the_usage_counts_every_request_that_got_a_reply(workers, session_mode):
     class CountingPairLLM(PairLLM):
         replies = 0
 
-        def complete_text(self, system, user):
-            reply = super().complete_text(system, user)
+        def complete_structured_output(self, llm_input, structured_output_schema):
+            reply = super().complete_structured_output(llm_input, structured_output_schema)
             type(self).replies += 1
             return reply
 
@@ -418,7 +417,7 @@ def test_a_refused_credential_ends_the_extraction():
     from openai import AuthenticationError
 
     class Refused(PairLLM):
-        def complete_text(self, system, user):
+        def complete_structured_output(self, llm_input, structured_output_schema):
             raise AuthenticationError(
                 "bad key",
                 response=httpx.Response(401, request=httpx.Request("POST", "http://llm")),
@@ -450,7 +449,8 @@ class AmountLLM(Waiting):
             re.search(re.escape(amount) + r"(?!\d)", fact) for amount in re.findall(r"\$\d+", claim)
         )
 
-    def complete_text(self, system, user):
+    def complete_structured_output(self, llm_input, structured_output_schema):
+        _, user = text_of(llm_input)
         self._wait(user)
         if self.fail_on and self.fail_on in user:
             raise RuntimeError("proxy down")
@@ -458,15 +458,15 @@ class AmountLLM(Waiting):
         if "=== CLAIMS ===" in user:
             lines = user.split("=== CLAIMS ===\n")[1].strip().splitlines()
             labelled = [line.split(". ", 1) for line in lines]
-            text = "\n".join(
-                f"{label}: {'YES' if self._derived(fact, claim) else 'NO'}"
-                for label, claim in labelled
-                if not (self.skip and self.skip in claim)
+            return group_reply(
+                [
+                    (int(label.removeprefix("C")), self._derived(fact, claim))
+                    for label, claim in labelled
+                    if not (self.skip and self.skip in claim)
+                ]
             )
-        else:
-            claim = user.split("=== CLAIM ===\n")[1]
-            text = "YES" if self._derived(fact, claim) else "NO"
-        return TextReply(text=text, usage=LLMUsage(calls=1, prompt_tokens=100, completion_tokens=2))
+        claim = user.split("=== CLAIM ===\n")[1]
+        return pair_reply(self._derived(fact, claim))
 
 
 def supported(result):

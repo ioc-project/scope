@@ -86,6 +86,11 @@ class LiteConfig:
     mce_judge: str = "auto"  # on | off | auto: the MCE metrics a judge model scores (on when a model is configured)
     failures: str = "auto"  # on | off | auto (on when a model is configured)
     harness_content: str = "off"  # on | off: keep the prompts, replies and tool I/O of a coding harness in its graph
+    ui: str = "off"  # on | off: serve the SCOPE API and the Lite UI (from_env turns it on)
+    ui_host: str = "127.0.0.1"
+    ui_port: int = 8088
+    ui_dir: Path | None = None  # the built Lite UI; None: lite-ui/dist of the checkout
+    ui_origins: tuple[str, ...] = ()  # other sites allowed to call the API from a browser (a UI dev server)
     protocols: str = "on"  # on | off: detect and evaluate the Cognition protocols (ACCORD, CONCORD, ...)
     retention_max_age_days: float | None = None  # sessions older than this leave the graph; None: no age limit
     retention_max_sessions: int | None = None  # at most this many sessions stay in the graph; None: no limit
@@ -180,6 +185,11 @@ class LiteConfig:
             mce_judge=_flag("SCOPE_LITE_MCE_JUDGE", "auto"),
             failures=_flag("SCOPE_LITE_FAILURES", "auto"),
             harness_content=_flag("SCOPE_LITE_HARNESS_CONTENT", "off"),
+            ui=_flag("SCOPE_LITE_UI", "on"),
+            ui_host=os.getenv("SCOPE_LITE_UI_HOST", "127.0.0.1"),
+            ui_port=_int("SCOPE_LITE_UI_PORT", 8088),
+            ui_dir=path("SCOPE_LITE_UI_DIR"),
+            ui_origins=tuple(o.strip() for o in os.getenv("SCOPE_LITE_UI_ORIGINS", "").split(",") if o.strip()),
             protocols=_flag("SCOPE_LITE_PROTOCOLS", "on"),
             mce_config=path("SCOPE_LITE_MCE_CONFIG"),
             failure_config=path("SCOPE_LITE_FAILURE_CONFIG"),

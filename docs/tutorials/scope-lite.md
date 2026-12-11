@@ -15,6 +15,8 @@ your app ──OTLP/HTTP :4318 or gRPC :4317──► scope-lite ──► Neo4j
                               ├─ normalize ─► MCE metrics
                               ├─ normalize ─► cognitive failures
                               └─ normalize ─► cognition protocols
+
+your browser ──HTTP :8088──► scope-lite (SCOPE API + Lite UI) ──► Neo4j
 ```
 
 Use it to try SCOPE on a laptop or to analyse a handful of agent runs. It is not a substitute for the
@@ -110,8 +112,39 @@ application's endpoint does not change.
   report errors.
 
 Verify as for
-any SCOPE deployment: the session appears in the graph, and `scope-lite status` counts it under
-`done`.
+any SCOPE deployment: the session appears in the [dashboard](#dashboard), and `scope-lite status`
+counts it under `done`.
+
+## Dashboard
+
+`scope-lite run` also serves the SCOPE API (the one of the full deployment, on the same Neo4j) and the
+[Lite UI](https://github.com/ioc-project/scope/tree/main/lite-ui) from **one port**, by default
+<http://127.0.0.1:8088>: applications, their sessions, quality and performance metrics, cognitive
+failures, the cognition protocols and the knowledge graph of a session. The address is logged at start
+and shown by `scope-lite status`.
+
+The page is the *built* app, which is not part of the Python package. From a checkout of the repository:
+
+```bash
+cd lite-ui
+corepack enable
+yarn install --immutable
+yarn build        # writes lite-ui/dist, which the daemon finds on its own
+```
+
+Without a build the daemon logs how to make one and serves the API alone (`/api/v1`). Point
+`SCOPE_LITE_UI_DIR` at a `dist` folder kept elsewhere. If the port is taken the daemon keeps running
+without the dashboard and says so; change `SCOPE_LITE_UI_PORT`, or turn the dashboard off with
+`SCOPE_LITE_UI=off`.
+
+- **No ClickHouse, no Redis.** The routes the Lite UI calls read the graph. The routes of the full
+  dashboard that read spans from ClickHouse (`ui/info`, `spans`) answer with an error here, and the
+  responses are not cached. The topology of an application is the structure of the knowledge graph (its
+  agents and how they call each other), not the graph the application declared in its spans.
+- **Local only.** The server listens on `127.0.0.1`, and the API refuses browsers on other origins
+  (the page is served from the API's own address). A prompt and a reply are in the graph when you turn
+  harness content on, so do not expose the port. To develop the UI against it (`yarn dev`, port 3000), allow
+  that origin with `SCOPE_LITE_UI_ORIGINS=http://localhost:3000` and set `VITE_REST_API_URL=http://127.0.0.1:8088/api/v1`.
 
 ## Coding harnesses
 
@@ -176,8 +209,7 @@ cost and, when you opt in, the content. What each harness version maps is listed
   change here. Your `mce_config.yaml` is never edited: the daemon reads a filtered copy,
   `~/.scope-lite/mce_config.generated.yaml`, rewritten at each start.
 - **Retention.** Off until you set a limit. See [Keep the graph small](#keep-the-graph-small).
-- **No dashboard yet.** Browse the graph in the Neo4j browser. The UI is planned as another thread of
-  the daemon.
+- **Dashboard.** The daemon also serves the SCOPE API and the Lite UI. See [Dashboard](#dashboard).
 
 ## Keep the graph small
 
@@ -236,6 +268,10 @@ SCOPE Lite and can be used on its own.
 | `SCOPE_LITE_MCE_CONFIG` | `<home>/mce_config.yaml`, else the MCE default | Metrics to compute |
 | `SCOPE_LITE_FAILURES` | `auto` | `on`, `off`, or `auto` (on when a model is configured) |
 | `SCOPE_LITE_HARNESS_CONTENT` | `off` | `on` keeps the prompts, replies and tool I/O of a coding harness in its graph, when the harness exports them |
+| `SCOPE_LITE_UI` | `on` | `on` or `off`: serve the API and the Lite UI |
+| `SCOPE_LITE_UI_HOST` / `SCOPE_LITE_UI_PORT` | `127.0.0.1` / `8088` | Where the dashboard listens |
+| `SCOPE_LITE_UI_DIR` | `lite-ui/dist` of the checkout | The built Lite UI |
+| `SCOPE_LITE_UI_ORIGINS` | none | Other sites allowed to call the API from a browser, comma separated |
 | `SCOPE_LITE_PROTOCOLS` | `on` | `on` or `off`: detect which Cognition protocols (ACCORD, CONCORD, ...) a session used and evaluate the ones it activated. Detection makes no model call; the protocols' metrics may, through the same model settings as the MCE judge metrics |
 | `SCOPE_LITE_FAILURE_CONFIG` | `<home>/cognitive_failure_config.yaml` | Cognitive failures to look for |
 | `SCOPE_LITE_RETENTION_MAX_AGE_DAYS` | unset | Remove sessions older than this (by their own end time) |

@@ -32,6 +32,8 @@ NEO4J_PASSWORD=change-me
 # SCOPE_LITE_MCE_JUDGE=auto
 # Keep the prompts, replies and tool I/O of Claude Code and Codex in the graph (they must also export them): on or off:
 # SCOPE_LITE_HARNESS_CONTENT=off
+# The dashboard (the SCOPE API and the Lite UI) listens here; SCOPE_LITE_UI=off turns it off:
+# SCOPE_LITE_UI_PORT=8088
 """
 
 

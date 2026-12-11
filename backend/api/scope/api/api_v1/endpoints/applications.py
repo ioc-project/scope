@@ -24,6 +24,7 @@ from scope.models.otel_traces import (
     MonitorByApplicationResponse,
     SemanticgroupsResponse,
     SessionsWithCognitiveObservabilityResponse,
+    ApplicationProtocolImpactResponse,
     SessionsWithCognitionProtocolsResponse,
 )
 
@@ -231,6 +232,35 @@ def application_sessions_with_cognition_protocols(
         redis_client=redis_client,
         key=key,
         fetch=lambda: ui_client.get_application_sessions_with_cognition_protocols(
+            application_id=application_id,
+            start_time=start_time,
+            end_time=end_time,
+        ),
+        ttl=settings.CACHE_TTL_SECONDS,
+        enabled=settings.CACHE_ENABLED,
+    )
+
+
+@router.get(
+    "/{application_id}/protocol-impact",
+    response_model=ApplicationProtocolImpactResponse,
+)
+def application_protocol_impact(
+    application_id: str,
+    start_time: str = Query(""),
+    end_time: str = Query(""),
+    ui_client=Depends(_kg_client),  # noqa: B008
+    redis_client: redis_lib.Redis = Depends(get_redis),  # noqa: B008
+) -> Any:
+    """Return what the Cognition protocols bring to an application: their metrics, averaged over its sessions."""
+    key = make_cache_key(
+        "applications:protocol_impact",
+        {"app": application_id, "start": start_time, "end": end_time},
+    )
+    return cached(
+        redis_client=redis_client,
+        key=key,
+        fetch=lambda: ui_client.get_application_protocol_impact(
             application_id=application_id,
             start_time=start_time,
             end_time=end_time,

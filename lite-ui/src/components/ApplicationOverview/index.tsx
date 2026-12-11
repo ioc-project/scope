@@ -14,6 +14,7 @@ import { useNavigate } from 'react-router-dom';
 import { PATHS } from '@/routes/routes.tsx';
 import { useTimeRangeStore } from '@/store';
 import { useDebouncedValue } from '@/utils';
+import { describeHealth } from '@/utils/healthDescription';
 import {
   computeOverallQuality,
   computeOverallPerformance
@@ -96,8 +97,11 @@ export const ApplicationOverview = ({
       {
         key: 'quality',
         title: 'Quality',
-        description:
-          'Trip plans are clear and relevant, but some recommendations still miss a verified detail.',
+        description: describeHealth(
+          'quality',
+          computeOverallQuality(summaryMetrics?.quality ?? []),
+          summaryMetrics?.quality ?? []
+        ),
         value: computeOverallQuality(summaryMetrics?.quality ?? []),
         color: QUALITY_COLOR,
         radius: ARC_RADII.quality,
@@ -109,8 +113,11 @@ export const ApplicationOverview = ({
       {
         key: 'performance',
         title: 'Performance',
-        description:
-          'Most trips finish smoothly, though tool handoffs and extra reasoning still slow some plans.',
+        description: describeHealth(
+          'performance',
+          computeOverallPerformance(summaryMetrics?.performance ?? []),
+          summaryMetrics?.performance ?? []
+        ),
         value: computeOverallPerformance(summaryMetrics?.performance ?? []),
         color: PERFORMANCE_COLOR,
         radius: ARC_RADII.performance,

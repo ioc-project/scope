@@ -2,7 +2,7 @@
 
 One host daemon instead of the Docker stack. It receives OTLP/HTTP spans, spools them per session on
 disk, normalizes a finished session into Neo4j, then runs the MCE metrics, the cognition-protocols detection and the cognitive-failure
-detection on a bounded thread pool. No RabbitMQ, ClickHouse or OTel collector.
+detection on a bounded thread pool, and serves the SCOPE API and the Lite UI (`lite-ui`, built with yarn) on one port. No RabbitMQ, ClickHouse or OTel collector.
 
 ```bash
 uv sync --package ioc-scope-lite

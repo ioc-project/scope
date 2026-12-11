@@ -393,6 +393,26 @@ class SessionsWithCognitionProtocolsResponse(BaseModel):
     sessions: list[SessionWithCognitionProtocolsItem] = []
 
 
+class ApplicationProtocolImpactMetric(BaseModel):
+    """One Cognition protocol metric, averaged over the sessions of an application."""
+
+    id: str
+    protocol: str
+    name: str
+    # The mean over the sessions, as a percentage (0-100).
+    value: float
+    description: str = ""
+    # Sessions the mean is over.
+    sessions: int
+
+
+class ApplicationProtocolImpactResponse(BaseModel):
+    """Response body for ``protocol-impact``."""
+
+    applicationName: str
+    metrics: list[ApplicationProtocolImpactMetric] = []
+
+
 # ── Application General Charts models ─────────────────────────────────────────
 
 

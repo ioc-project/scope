@@ -183,3 +183,175 @@ def test_build_metric_splits_text_and_json_reasoning():
     text = _build_metric({"name": "X", "result": 1, "reasoning": "a; b"})
     assert text["reasoning"] == "a; b"
     assert "details" not in text
+
+
+# ── Application-level protocol impact ─────────────────────────────────────────
+
+
+def _impact(rows, **kwargs):
+    from scope.client.cognition_protocols import _get_application_protocol_impact
+
+    return _get_application_protocol_impact(
+        _StubDB(rows), Dialect.CLICKHOUSE, application_id="app", **kwargs
+    )
+
+
+def test_protocol_impact_is_the_mean_over_the_sessions():
+    resp = _impact(
+        [
+            {
+                "sessionId": "s1",
+                "protocol": "accord",
+                "name": "AccordGlossaryUptake",
+                "result": 0.5,
+            },
+            {
+                "sessionId": "s2",
+                "protocol": "ACCORD",
+                "name": "AccordGlossaryUptake",
+                "result": 1.0,
+            },
+            {
+                "sessionId": "s1",
+                "protocol": "ACCORD",
+                "name": "AccordGlossaryInfluence",
+                "result": 0.25,
+            },
+            {
+                "sessionId": "s1",
+                "protocol": "CONCORD",
+                "name": "ConcordMeanSatisfaction",
+                "result": 0.8,
+            },
+            {
+                "sessionId": "s1",
+                "protocol": "CONCORD",
+                "name": "ConcordScoreFair",
+                "result": True,
+            },
+            {
+                "sessionId": "s2",
+                "protocol": "CONCORD",
+                "name": "ConcordScoreFair",
+                "result": 0.0,
+            },
+        ]
+    )
+    by_id = {m.id: m for m in resp.metrics}
+    assert resp.applicationName == "app"
+    assert [m.id for m in resp.metrics] == [
+        "accord-glossary-uptake",
+        "accord-glossary-influence",
+        "concord-mean-satisfaction",
+        "concord-score-fairness",
+    ]
+    assert (
+        by_id["accord-glossary-uptake"].value,
+        by_id["accord-glossary-uptake"].sessions,
+    ) == (75.0, 2)
+    assert by_id["accord-glossary-influence"].value == 25.0
+    assert by_id["concord-mean-satisfaction"].value == 80.0
+    assert (
+        by_id["concord-score-fairness"].value,
+        by_id["concord-score-fairness"].sessions,
+    ) == (50.0, 2)
+    assert (
+        by_id["concord-score-fairness"].protocol == "CONCORD"
+        and by_id["concord-score-fairness"].description
+    )
+
+
+def test_protocol_impact_counts_a_session_once_per_metric():
+    resp = _impact(
+        [
+            {
+                "sessionId": "s1",
+                "protocol": "ACCORD",
+                "name": "AccordGlossaryUptake",
+                "result": 1.0,
+            },
+            {
+                "sessionId": "s1",
+                "protocol": "ACCORD",
+                "name": "AccordGlossaryUptake",
+                "result": 1.0,
+            },
+            {
+                "sessionId": "s2",
+                "protocol": "ACCORD",
+                "name": "AccordGlossaryUptake",
+                "result": 0.0,
+            },
+        ]
+    )
+    (metric,) = resp.metrics
+    assert (metric.value, metric.sessions) == (50.0, 2)
+
+
+def test_protocol_impact_leaves_out_what_has_no_value():
+    assert _impact([]).metrics == []
+    rows = [
+        {
+            "sessionId": "s1",
+            "protocol": "ACCORD",
+            "name": "AccordGlossaryUptake",
+            "result": None,
+        },
+        {
+            "sessionId": "s1",
+            "protocol": "ACCORD",
+            "name": "AccordGlossaryUptake",
+            "result": "n/a",
+        },
+        {
+            "sessionId": "s1",
+            "protocol": "ACCORD",
+            "name": "AccordGlossaryUptake",
+            "result": float("nan"),
+        },
+        {
+            "sessionId": "",
+            "protocol": "ACCORD",
+            "name": "AccordGlossaryUptake",
+            "result": 1.0,
+        },
+        {
+            "sessionId": "s1",
+            "protocol": "CONCORD",
+            "name": "AccordGlossaryUptake",
+            "result": 1.0,
+        },  # not its protocol
+    ]
+    assert _impact(rows).metrics == []
+
+
+def test_protocol_impact_rejects_a_reversed_time_range_and_wraps_database_errors():
+    from scope.client.cognition_protocols import _get_application_protocol_impact
+    from scope.core.exceptions import DatabaseError
+
+    with pytest.raises(ValueError):
+        _impact([], start_time="200", end_time="100")
+
+    class Broken:
+        def execute(self, query, params=None):
+            raise RuntimeError("down")
+
+    with pytest.raises(DatabaseError):
+        _get_application_protocol_impact(
+            Broken(), Dialect.CLICKHOUSE, application_id="app"
+        )
+
+
+def test_protocol_impact_query_filters_the_application_and_the_metrics():
+    from scope.query_builders import ui as ui_queries
+
+    query, params = ui_queries.neo4j_application_protocol_metrics_query(
+        application_id="app", metric_names=["A", "B"], start_epoch=1.0, end_epoch=2.0
+    )
+    assert "ma.id = $application_id" in query and "name IN $metric_names" in query
+    assert params == {
+        "application_id": "app",
+        "metric_names": ["A", "B"],
+        "start_epoch": 1.0,
+        "end_epoch": 2.0,
+    }

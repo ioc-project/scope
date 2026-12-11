@@ -3401,6 +3401,38 @@ def neo4j_sessions_with_cognitive_observability_query(
     }
 
 
+def neo4j_application_protocol_metrics_query(
+    *,
+    application_id: str,
+    metric_names: list[str],
+    start_epoch: Optional[float] = None,
+    end_epoch: Optional[float] = None,
+):
+    """Build a Neo4j query returning the results of some Cognition protocol metrics over an application's sessions.
+
+    One row per metric result of a ``CognitionProtocolExecutionReport``, in a session of the application started
+    in the time range: ``sessionId, protocol, name, result``.
+    """
+    stmt = """
+    MATCH (s:Session)-[:executesSession]->(ma:MAS) WHERE ma.id = $application_id
+    WITH DISTINCT s
+    WHERE ($start_epoch IS NULL OR toFloat(s.startTime) >= $start_epoch)
+      AND ($end_epoch IS NULL OR toFloat(s.startTime) <= $end_epoch)
+    MATCH (p:CognitionProtocolExecutionReport)-[:reportsOn]->(s)
+    MATCH (m:MetricResult)-[:measures]->(p)
+    OPTIONAL MATCH (m)-[:ofMetricType]->(d:Metric)
+    WITH s, p, m, coalesce(d.name, m.name) AS name
+    WHERE name IN $metric_names
+    RETURN s.sessionId AS sessionId, p.protocol AS protocol, name, m.result AS result
+    """
+    return stmt, {
+        "application_id": application_id,
+        "metric_names": metric_names,
+        "start_epoch": start_epoch,
+        "end_epoch": end_epoch,
+    }
+
+
 def neo4j_session_cognition_protocol_reports_query(*, session_id: str):
     """Build a Neo4j query returning the Cognition protocol reports of a session.
 

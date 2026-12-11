@@ -23,7 +23,7 @@ your app         │                                                            
 ```
 
 The threads are: the two receivers, a sweeper that closes finished sessions, a retention thread, and
-two job pools (a *local* one for normalization and an *llm* one for the jobs that may call a model).
+the dashboard, and two job pools (a *local* one for normalization and an *llm* one for the jobs that may call a model).
 
 ## 1. Receive
 
@@ -150,7 +150,21 @@ Off until you set a limit. A thread prunes the oldest sessions from Neo4j every
 `SCOPE_LITE_RETENTION_MAX_SESSIONS`. Sessions that are open or still being analysed are never removed.
 See [Keep the graph small](../../../docs/tutorials/scope-lite.md#keep-the-graph-small).
 
-## 8. Stopping and observing
+## 8. Dashboard
+
+A thread runs `uvicorn` with the API of the full deployment (`scope.api`) on the Neo4j the daemon writes to,
+and the built Lite UI (`lite-ui/dist`) under it, on `SCOPE_LITE_UI_PORT`. The page is served with
+`window.restApiUrl="/api/v1"` added, which is what the nginx of the `lite-ui` image does, and any path that is
+not a file gets the page, since the app's routes are its own. The API's start-up (which creates ClickHouse
+tables and pings Redis) is not run, and its response cache is off. Its CORS rule is narrowed from every
+origin to `SCOPE_LITE_UI_ORIGINS`: the data is the user's, and a page of another site must not read it.
+
+The topology route first looks for the graph an application declared in its spans (a ClickHouse query) and
+falls back to the graph's structure. Lite answers the first lookup with nothing, so the fallback is what is shown.
+
+If the UI is not built, only the API is served. If the port is taken, the daemon logs it and goes on.
+
+## 9. Stopping and observing
 
 - **Stop.** On SIGINT or SIGTERM the receivers stop first, then the running jobs get up to 30 s to
   finish. Whatever did not finish is still in the spool and runs again at the next start.
@@ -160,7 +174,8 @@ See [Keep the graph small](../../../docs/tutorials/scope-lite.md#keep-the-graph-
 
 ## What it does not do
 
-- It serves **no API or dashboard**. Browse the graph in the Neo4j browser.
+- Its dashboard shows what the graph holds, and no more: the routes that read spans from ClickHouse do not answer,
+  and the topology of an application is the structure of the graph, not the graph the application declared.
 - It does not run the embedding, grouping, anomaly or intelligence workers.
 - It links no hop between two harness sessions unless they share a trace, or the run is tagged with a shared `ioc.session.id`.
 - It depends on Neo4j alone: no ClickHouse, so none of the API routes that read spans from it exist here.

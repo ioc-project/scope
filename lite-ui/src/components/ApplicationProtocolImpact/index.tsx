@@ -90,6 +90,10 @@ export const ApplicationProtocolImpact = ({
                     title={
                       <Typography variant="caption">
                         {metric.description}
+                        {metric.sessions !== undefined &&
+                          ` Average over ${metric.sessions} ${
+                            metric.sessions === 1 ? 'session' : 'sessions'
+                          }.`}
                       </Typography>
                     }
                     placement="top"

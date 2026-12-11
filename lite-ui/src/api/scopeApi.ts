@@ -362,51 +362,27 @@ export const useSessionsWithCognitiveFailures = (
   });
 };
 
-// TODO: replace with a real endpoint once the backend exposes protocol impact.
+// What the Cognition protocols bring to the application: their metrics, averaged over its sessions.
 const fetchApplicationProtocolImpact = async (
   applicationId: string,
-  _startTime?: number,
-  _endTime?: number
+  startTime?: number,
+  endTime?: number
 ): Promise<ApplicationProtocolImpact> => {
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  const params = new URLSearchParams();
+  if (startTime !== undefined) params.set('start_time', String(startTime));
+  if (endTime !== undefined) params.set('end_time', String(endTime));
 
-  return {
-    applicationName: applicationId,
-    metrics: [
-      {
-        id: 'concord-mean-satisfaction',
-        protocol: 'CONCORD',
-        name: 'Mean Satisfaction',
-        value: 26,
-        description:
-          'Average satisfaction score across sessions where the Concord protocol was active.'
-      },
-      {
-        id: 'concord-score-fairness',
-        protocol: 'CONCORD',
-        name: 'Score Fairness',
-        value: 42,
-        description:
-          'How evenly satisfaction is distributed between the agents taking part in Concord negotiations.'
-      },
-      {
-        id: 'accord-glossary-uptake',
-        protocol: 'ACCORD',
-        name: 'Glossary Uptake',
-        value: 68,
-        description:
-          'Share of agents that adopted the shared glossary terms defined by the Accord protocol.'
-      },
-      {
-        id: 'accord-glossary-influence',
-        protocol: 'ACCORD',
-        name: 'Glossary Influence',
-        value: 81,
-        description:
-          'How much the shared glossary influenced the final outputs of the agents.'
-      }
-    ]
-  };
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/protocol-impact?${params}`
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch the protocol impact: ${response.statusText}`
+    );
+  }
+
+  return response.json();
 };
 
 export const useApplicationProtocolImpact = (

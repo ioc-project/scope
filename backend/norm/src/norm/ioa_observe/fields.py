@@ -5,8 +5,9 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone
 from typing import Any
+
+from ..clickhouse import parse_timestamp
 
 
 def attrs(span: dict[str, Any]) -> dict[str, Any]:
@@ -47,13 +48,6 @@ def get_success(span: dict[str, Any], span_attrs: dict[str, Any]) -> bool:
     return str(span.get("StatusCode") or "").strip().lower() != "error"
 
 
-def _parse_timestamp_ns(value: str) -> int:
-    date_part, _, fractional = value.partition(".")
-    dt = datetime.strptime(date_part, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-    fractional = (fractional + "000000000")[:9]
-    return int(dt.timestamp()) * 1_000_000_000 + int(fractional or 0)
-
-
 def get_start_time(span: dict[str, Any], span_attrs: dict[str, Any]) -> float:
     """Prefer the SDK's own ``ioa_start_time`` capture; fall back to the
     collector-recorded ``Timestamp`` column if it's absent."""
@@ -66,7 +60,7 @@ def get_start_time(span: dict[str, Any], span_attrs: dict[str, Any]) -> float:
     timestamp = str(span.get("Timestamp") or "")
     if not timestamp:
         return 0.0
-    return _parse_timestamp_ns(timestamp) / 1e9
+    return parse_timestamp(timestamp)
 
 
 def get_duration_seconds(span: dict[str, Any]) -> float:

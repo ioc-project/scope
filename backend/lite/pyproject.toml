@@ -50,6 +50,11 @@ allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/scope_lite"]
+# The built Lite UI is gitignored; scripts/bundle_ui.sh puts it here before the wheel is built.
+artifacts = ["src/scope_lite/ui_dist"]
+
+[tool.hatch.build.targets.sdist]
+artifacts = ["src/scope_lite/ui_dist"]
 
 [tool.ruff]
 line-length = 120

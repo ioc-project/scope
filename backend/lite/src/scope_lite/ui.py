@@ -28,13 +28,18 @@ API_PREFIX = "/api/v1"
 BUILD_HELP = "cd lite-ui && corepack enable && yarn install --immutable && yarn build"
 
 
+def packaged_ui_dir() -> Path:
+    """The UI built into the wheel at release time (``scripts/bundle_ui.sh``); absent in a checkout."""
+    return Path(__file__).resolve().parent / "ui_dist"
+
+
 def default_ui_dir() -> Path:
     """``lite-ui/dist`` of the repository this package is installed from (a checkout), if there is one."""
     return Path(__file__).resolve().parents[4] / "lite-ui" / "dist"
 
 
 def resolve_ui_dir(config: LiteConfig) -> Path | None:
-    for candidate in (config.ui_dir, default_ui_dir()):
+    for candidate in (config.ui_dir, packaged_ui_dir(), default_ui_dir()):
         if candidate and (Path(candidate) / "index.html").is_file():
             return Path(candidate)
     return None

@@ -10,6 +10,7 @@ small glue around them, which the workers keep in their ``BaseWorker`` subclasse
 
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 import threading
@@ -299,10 +300,15 @@ def preload_model_clients() -> None:
     metrics start together on the first session). ``openai`` reads ``httpx`` from ``sys.modules`` without importing
     it, so a job that runs while another is still importing ``httpx`` sees it half built and fails with
     ``partially initialized module 'httpx' has no attribute 'Timeout'``. Importing once, before any job thread exists,
-    removes the race.
+    removes the race. The stack is ``httpx`` for ``openai`` 2 and ``httpx2`` for ``openai`` 3, so each is imported
+    only if it is installed.
     """
-    import httpx  # noqa: F401
-    import openai  # noqa: F401
+    for name in ("httpx", "httpx2"):
+        try:
+            importlib.import_module(name)
+        except ImportError:
+            logger.debug("%s is not installed", name)
+    importlib.import_module("openai")
 
 
 def follow_ups(

@@ -132,6 +132,8 @@ yarn install --immutable
 yarn build        # writes lite-ui/dist, which the daemon finds on its own
 ```
 
+A released wheel carries the dashboard already (built by the `lite-v*` release workflow, which runs
+`backend/lite/scripts/bundle_ui.sh`); only a checkout or a `git+https` install needs the build above.
 Without a build the daemon logs how to make one and serves the API alone (`/api/v1`). Point
 `SCOPE_LITE_UI_DIR` at a `dist` folder kept elsewhere. If the port is taken the daemon keeps running
 without the dashboard and says so; change `SCOPE_LITE_UI_PORT`, or turn the dashboard off with
@@ -270,7 +272,7 @@ SCOPE Lite and can be used on its own.
 | `SCOPE_LITE_HARNESS_CONTENT` | `off` | `on` keeps the prompts, replies and tool I/O of a coding harness in its graph, when the harness exports them |
 | `SCOPE_LITE_UI` | `on` | `on` or `off`: serve the API and the Lite UI |
 | `SCOPE_LITE_UI_HOST` / `SCOPE_LITE_UI_PORT` | `127.0.0.1` / `8088` | Where the dashboard listens |
-| `SCOPE_LITE_UI_DIR` | `lite-ui/dist` of the checkout | The built Lite UI |
+| `SCOPE_LITE_UI_DIR` | the UI in the wheel, else `lite-ui/dist` of the checkout | The built Lite UI |
 | `SCOPE_LITE_UI_ORIGINS` | none | Other sites allowed to call the API from a browser, comma separated |
 | `SCOPE_LITE_PROTOCOLS` | `on` | `on` or `off`: detect which Cognition protocols (ACCORD, CONCORD, ...) a session used and evaluate the ones it activated. Detection makes no model call; the protocols' metrics may, through the same model settings as the MCE judge metrics |
 | `SCOPE_LITE_FAILURE_CONFIG` | `<home>/cognitive_failure_config.yaml` | Cognitive failures to look for |

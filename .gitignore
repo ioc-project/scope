@@ -166,3 +166,6 @@ app/src/bedrock_agent/deploy
 
 .debugging/
 
+
+# Lite UI bundled into the wheel at release time
+backend/lite/src/scope_lite/ui_dist/

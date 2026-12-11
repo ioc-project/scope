@@ -106,7 +106,8 @@ def test_it_is_off_unless_asked(tmp_path):
     assert not server.started and server.url() is None
 
 
-def test_the_ui_dir_is_the_setting_else_the_checkout(tmp_path, dist):
+def test_the_ui_dir_is_the_setting_else_the_checkout(tmp_path, dist, monkeypatch):
+    monkeypatch.setattr(ui, "packaged_ui_dir", lambda: tmp_path / "no-wheel-ui")
     assert ui.resolve_ui_dir(LiteConfig(home=tmp_path, ui_dir=dist)) == dist
     assert ui.resolve_ui_dir(LiteConfig(home=tmp_path, ui_dir=tmp_path / "nothing")) in (None, ui.default_ui_dir())
 
@@ -128,3 +129,15 @@ def test_the_topology_of_an_application_comes_from_the_graph_without_clickhouse(
     client = override(db=MagicMock(name="graph"))
     assert client.get_application_topology(application_id="app") == {}  # so the route goes on to the graph
     assert callable(client.get_application_structural_topology)  # and what the route then asks of it is the client's
+
+
+def test_a_packaged_ui_is_used_before_the_checkout_build(tmp_path, monkeypatch):
+    packaged = tmp_path / "ui_dist"
+    packaged.mkdir()
+    (packaged / "index.html").write_text("<html><head></head></html>")
+    monkeypatch.setattr(ui, "packaged_ui_dir", lambda: packaged)
+    assert ui.resolve_ui_dir(LiteConfig(home=tmp_path)) == packaged
+    other = tmp_path / "mine"
+    other.mkdir()
+    (other / "index.html").write_text("<html></html>")
+    assert ui.resolve_ui_dir(LiteConfig(home=tmp_path, ui_dir=other)) == other

@@ -40,6 +40,9 @@ ioc-scope-mce-client = { workspace = true }
 ioc-scope-api = { workspace = true }
 ioc-scope-worker-base = { workspace = true }
 
+[tool.hatch.metadata]
+allow-direct-references = true
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/cognition_protocols_worker"]
 

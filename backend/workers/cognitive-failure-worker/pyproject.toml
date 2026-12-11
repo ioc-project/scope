@@ -50,6 +50,9 @@ Repository = "https://github.com/agntcy/telemetry-hub"
 ioc-scope-worker-base = { workspace = true }
 ioc-scope-api = { workspace = true }
 
+[tool.hatch.metadata]
+allow-direct-references = true
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/cognitive_failure_worker"]
 

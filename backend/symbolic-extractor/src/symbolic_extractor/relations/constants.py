@@ -1,6 +1,10 @@
 # relations
+ACHIEVES = "achieves"
 CONFLICTS_WITH = "conflicts_with"
 DERIVED_FROM = "derived_from"
+FULFILS = "fulfils"
+FULFILS_TASK = "fulfils_task"
+IMPLEMENTS = "implements"
 SAME_AS = "same_as"
 SUPPORTED_BY = "supported_by"
 SUPPORTS = "supports"

@@ -170,9 +170,7 @@ class OpenAIChatClient:
         text, usage = self._complete(system, user, json_mode=False)
         return TextReply(text=text, usage=usage)
 
-    def _complete(
-        self, system: str, user: str, *, json_mode: bool
-    ) -> tuple[str, LLMUsage]:
+    def _complete(self, system: str, user: str, *, json_mode: bool) -> tuple[str, LLMUsage]:
         options: dict[str, Any] = {}
         if json_mode:
             options["response_format"] = {"type": "json_object"}
@@ -240,23 +238,17 @@ def parse_json_object(text: str) -> dict[str, Any]:
     """
     text = text.strip()
     if text.startswith("```"):
-        text = (
-            text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        )
+        text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
 
     try:
         parsed = json.loads(text)
     except json.JSONDecodeError:
         parsed = _first_json_object(text)
         if parsed is None:
-            raise ValueError(
-                f"No JSON object found in the LLM reply: {text[:300]!r}"
-            ) from None
+            raise ValueError(f"No JSON object found in the LLM reply: {text[:300]!r}") from None
 
     if not isinstance(parsed, dict):
-        raise ValueError(
-            f"Expected a JSON object from the LLM, got {type(parsed).__name__}"
-        )
+        raise ValueError(f"Expected a JSON object from the LLM, got {type(parsed).__name__}")
     return parsed
 
 

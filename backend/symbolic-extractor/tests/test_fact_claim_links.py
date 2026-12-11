@@ -28,9 +28,7 @@ class SequenceLLM:
         self.calls.append((system, user))
         return TextReply(
             text=self.replies[len(self.calls) - 1],
-            usage=LLMUsage(
-                calls=1, prompt_tokens=100, completion_tokens=2, cost_usd=0.001
-            ),
+            usage=LLMUsage(calls=1, prompt_tokens=100, completion_tokens=2, cost_usd=0.001),
         )
 
 
@@ -100,9 +98,7 @@ def test_gives_up_after_the_attempts():
 
 def test_link_carries_the_ids_of_the_fact_and_the_claim():
     fact = Fact(id="f1", fact_text=FACT, verbatim_source=FACT, grounded_in="t1")
-    claim = Claim(
-        id="c1", claim_text=CLAIM, claim_force="assertive", claim_kind="factual"
-    )
+    claim = Claim(id="c1", claim_text=CLAIM, claim_force="assertive", claim_kind="factual")
 
     link, usage = FactClaimLinker(SequenceLLM("YES")).link(fact, claim)
 
@@ -132,15 +128,11 @@ def test_extract_judges_every_fact_claim_pair_and_records_the_backed_ones_in_the
     ]
     assert store.related(SUPPORTED_BY, "c1") == ["f1"]
     assert store.related(SUPPORTED_BY, "c2") == []
-    assert linker.last_usage.calls == 2 and linker.last_usage.cost_usd == pytest.approx(
-        0.002
-    )
+    assert linker.last_usage.calls == 2 and linker.last_usage.cost_usd == pytest.approx(0.002)
 
 
 def test_extract_without_a_fact_or_a_claim_does_nothing():
-    claim = Claim(
-        id="c1", claim_text=CLAIM, claim_force="assertive", claim_kind="factual"
-    )
+    claim = Claim(id="c1", claim_text=CLAIM, claim_force="assertive", claim_kind="factual")
     llm = SequenceLLM()
     linker = FactClaimLinker(llm)
     assert linker.extract(SymbolicSessionStore("s1"), [claim]) == []
@@ -149,9 +141,7 @@ def test_extract_without_a_fact_or_a_claim_does_nothing():
 
 
 def test_the_base_extractor_finds_no_relation():
-    claim = Claim(
-        id="c1", claim_text=CLAIM, claim_force="assertive", claim_kind="factual"
-    )
+    claim = Claim(id="c1", claim_text=CLAIM, claim_force="assertive", claim_kind="factual")
     store = SymbolicSessionStore("s1")
     assert SemanticRelationExtractor().extract(store, [claim]) == []
     assert store.related(SUPPORTED_BY, "c1") == []

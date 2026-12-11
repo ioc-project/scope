@@ -45,6 +45,9 @@ ioc-scope-retention = { workspace = true }
 cognitive-failure-worker = { workspace = true }
 cognition-protocols-worker = { workspace = true }
 
+[tool.hatch.metadata]
+allow-direct-references = true
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/scope_lite"]
 

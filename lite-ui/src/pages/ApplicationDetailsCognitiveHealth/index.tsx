@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Box, Typography, useTheme } from '@mui/material';
 import {
   Card,
@@ -25,7 +25,8 @@ import {
 import { useCognitiveHealthDetails } from '@/api/scopeApi';
 import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
-import { useOpenSessionDetails } from '@/hooks/useOpenSessionDetails';
+import { SessionDetailsDrawer } from '@/components/SessionDetailsDrawer';
+import { CognitiveFailureImpactedSession } from '@/types/scope.type';
 import { useTimeRangeStore } from '@/store';
 import { useDebouncedValue } from '@/utils';
 
@@ -36,10 +37,8 @@ const GAUGE_GLOW_SCALE = 0.4;
 
 const ApplicationDetailsCognitiveHealth = () => {
   const { applicationId = '' } = useParams();
-  const openSessionDetails = useOpenSessionDetails(
-    applicationId,
-    'Cognitive Health'
-  );
+  const [selectedSession, setSelectedSession] =
+    useState<CognitiveFailureImpactedSession | null>(null);
   const theme = useTheme();
   const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
   const debouncedStartDate = useDebouncedValue(startDate, 500);
@@ -198,7 +197,7 @@ const ApplicationDetailsCognitiveHealth = () => {
 
         <ApplicationDetailsCognitiveFailures
           applicationId={applicationId}
-          onSessionClick={openSessionDetails}
+          onSessionClick={setSelectedSession}
           startTime={debouncedStartDate}
           endTime={debouncedEndDate}
           failurePatterns={data.failurePatterns}
@@ -250,6 +249,11 @@ const ApplicationDetailsCognitiveHealth = () => {
           {renderContent()}
         </Stack>
       </PageWithTitle>
+      <SessionDetailsDrawer
+        applicationId={applicationId}
+        session={selectedSession}
+        onClose={() => setSelectedSession(null)}
+      />
     </Box>
   );
 };

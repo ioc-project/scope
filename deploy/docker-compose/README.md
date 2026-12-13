@@ -37,6 +37,9 @@ docker compose up -d --build
 `ghcr.io/ioc-project/container-images/scope-*:${SCOPE_VERSION}`, so those tags must exist in the
 registry (override `SCOPE_IMAGE_REGISTRY` / `SCOPE_VERSION` in `.env` otherwise).
 
+To distribute prebuilt images and deployment files as one installer without requiring
+registry access on the target, see [Single-file packaging](../packaging/README.md).
+
 | What | Where |
 |---|---|
 | UI and API | http://localhost:8080 (`SCOPE_PORT`) |

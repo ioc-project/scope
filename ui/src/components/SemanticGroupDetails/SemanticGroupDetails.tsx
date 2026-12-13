@@ -4,8 +4,8 @@
  */
 
 import { Stack, Spinner, Typography, Box } from '@open-ui-kit/core';
-import { IntervalPicker, SessionsTable, SessionDetailsDrawer } from '@/components';
-import { useMemo, useState } from 'react';
+import { IntervalPicker, SessionsTable } from '@/components';
+import { useMemo } from 'react';
 import { OutlierSessions } from '../OutlierSessions';
 import {
   useAnomalyReport,
@@ -30,7 +30,6 @@ import { useNavigate } from 'react-router-dom';
 import { PATHS } from '@/routes/routes';
 import { metricCatalog } from '@/common';
 import { formatMetricValue } from '@/utils/metrics';
-import { formatDurationMs, getDisplayedResultsCount, formatTwoDecimals } from '@/utils';
 import { MetricSelectorDropdown, useMetricSelector } from '../MetricSelector';
 import { MetricCard } from './MetricCard';
 import { AgentImpactChart } from '../AgentImpactChart';
@@ -56,8 +55,6 @@ export const SemanticGroupDetails = ({
   applicationId
 }: SemanticGroupDetailsProps) => {
   const impactAssessmentEnabled = useFeatureFlag('impact_assessment');
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [selectedSession, setSelectedSession] = useState<Session | null>(null);
 
   const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
   const debouncedStartDate = useDebouncedValue(startDate, 500);
@@ -261,23 +258,19 @@ export const SemanticGroupDetails = ({
   }, [statefulEvalSessionsList]);
 
   const onSessionClick = (session: Session) => {
-    setSelectedSession(session);
-    setDrawerOpen(true);
+    navigate(
+      PATHS.applicationCollectSession
+        .replace(':applicationId', applicationId ?? '')
+        .replace(':sessionId', encodeURIComponent(session.sessionId))
+    );
   };
 
   const onOutlierSessionClick = (session: OutlierSession) => {
-    const foundSession = statefulEvalSessionsList?.find(
-      (s) => s.sessionId === session.sessionId
+    navigate(
+      PATHS.applicationCollectSession
+        .replace(':applicationId', applicationId ?? '')
+        .replace(':sessionId', encodeURIComponent(session.sessionId))
     );
-    if (foundSession) {
-      setSelectedSession(foundSession);
-      setDrawerOpen(true);
-    }
-  };
-
-  const handleDrawerClose = () => {
-    setDrawerOpen(false);
-    setSelectedSession(null);
   };
 
   if (
@@ -407,15 +400,6 @@ export const SemanticGroupDetails = ({
         }
         showDateInterval={false}
         defaultHiddenColumns={['llms', 'tokens', 'status']}
-      />
-      <SessionDetailsDrawer
-        open={drawerOpen}
-        onClose={handleDrawerClose}
-        sessionId={selectedSession?.sessionId}
-        applicationId={applicationId}
-        costDollars={formatTwoDecimals(selectedSession?.cost)}
-        totalTokens={getDisplayedResultsCount(selectedSession?.tokens ?? 0)}
-        duration={formatDurationMs(selectedSession?.duration)}
       />
     </Stack>
   );

@@ -4,17 +4,9 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Box, Typography, useTheme } from '@mui/material';
-import {
-  Card,
-  Divider,
-  GaugeChart,
-  GeneralSize,
-  Spinner,
-  Stack,
-  Tag,
-  TagBackgroundColorVariants
-} from '@open-ui-kit/core';
+import { Box, Button, IconButton, Typography, useTheme } from '@mui/material';
+import FilterListIcon from '@mui/icons-material/FilterList';
+import { Card, GaugeChart, Spinner, Stack } from '@open-ui-kit/core';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import {
   ApplicationDetailsCognitiveFailures,
@@ -39,6 +31,7 @@ const ApplicationDetailsCognitiveHealth = () => {
   const { applicationId = '' } = useParams();
   const [selectedSession, setSelectedSession] =
     useState<CognitiveFailureImpactedSession | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const theme = useTheme();
   const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
   const debouncedStartDate = useDebouncedValue(startDate, 500);
@@ -59,20 +52,9 @@ const ApplicationDetailsCognitiveHealth = () => {
     [applicationId]
   );
 
-  const breadcrumbItems = useMemo(
-    () => [
-      { text: 'Applications', link: PATHS.applications },
-      { text: applicationId, link: applicationDetailsPath },
-      {
-        text: 'Cognitive Health',
-        link: PATHS.applicationCognitiveHealth.replace(
-          ':applicationId',
-          encodeURIComponent(applicationId)
-        )
-      }
-    ],
-    [applicationId, applicationDetailsPath]
-  );
+  const applicationTitle = applicationId
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   const renderContent = () => {
     if (isLoading) {
@@ -107,43 +89,36 @@ const ApplicationDetailsCognitiveHealth = () => {
           alignItems="center"
           justifyContent="space-between"
         >
-          <Typography variant="h6">Cognitive Health</Typography>
+          <Typography variant="h5" sx={{ fontWeight: 400 }}>
+            Cognitive Health
+          </Typography>
           <Typography
             component={RouterLink}
-            to={PATHS.applicationCognitiveFailureMap.replace(
-              ':applicationId',
-              encodeURIComponent(applicationId)
-            )}
-            variant="captionSemibold"
+            to={applicationDetailsPath}
+            variant="body2"
             sx={{
-              color: theme.palette.vars.neutralTextDefault,
+              color: theme.palette.vars.interactivePrimaryDefaultDefault,
               textDecoration: 'none',
-              cursor: 'pointer',
               '&:hover': { textDecoration: 'underline' }
             }}
           >
-            Explore the cognitive failure map ↗
+            {'‹ Back'}
           </Typography>
         </Stack>
-
-        <Divider />
 
         <Card
           sx={{
             position: 'relative',
             width: '100%',
-            background: 'transparent'
+            background: '#000',
+            paddingRight: '4px'
           }}
         >
-          <Tag
-            color={TagBackgroundColorVariants.AccentFWeak}
-            size={GeneralSize.Large}
-            sx={{ position: 'absolute', top: '12px', right: '16px' }}
+          <Stack
+            direction={{ xs: 'column', md: 'row' }}
+            alignItems="center"
+            gap="32px"
           >
-            {data.status}
-          </Tag>
-
-          <Stack direction="row" alignItems="center" gap="32px">
             <Stack
               direction="column"
               alignItems="center"
@@ -162,6 +137,22 @@ const ApplicationDetailsCognitiveHealth = () => {
             >
               <GaugeChart
                 variant="amber"
+                customLabelComponent={
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      px: 1,
+                      borderRadius: '12px',
+                      backgroundColor: 'rgba(255, 92, 99, 0.18)',
+                      color: '#ff9399',
+                      position: 'relative',
+                      top: '16px',
+                      textTransform: 'uppercase'
+                    }}
+                  >
+                    {data.status}
+                  </Typography>
+                }
                 data={[
                   {
                     name: 'Cognitive Health',
@@ -181,9 +172,9 @@ const ApplicationDetailsCognitiveHealth = () => {
               </Typography>
             </Stack>
 
-            <Stack direction="column" gap="8px">
+            <Stack direction="column" gap="8px" sx={{ flex: 1 }}>
               <Typography variant="body2Semibold">
-                {`${data.status} · ${data.detectedFailurePatterns} of ${data.totalFailurePatterns} failure patterns detected.`}
+                {`${data.detectedFailurePatterns} of ${data.totalFailurePatterns} failure patterns detected.`}
               </Typography>
               <Typography
                 variant="caption"
@@ -192,6 +183,18 @@ const ApplicationDetailsCognitiveHealth = () => {
                 {data.description}
               </Typography>
             </Stack>
+            <Button
+              component={RouterLink}
+              to={PATHS.applicationCognitiveFailureMap.replace(
+                ':applicationId',
+                encodeURIComponent(applicationId)
+              )}
+              variant="outlined"
+              size="small"
+              sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+            >
+              Explore the cognitive failure map &rarr;
+            </Button>
           </Stack>
         </Card>
 
@@ -211,43 +214,48 @@ const ApplicationDetailsCognitiveHealth = () => {
       <PageWithTitle
         title={
           <Stack
-            direction="row"
-            gap="4px"
-            sx={{ marginTop: '16px' }}
-            justifyContent="flex-end"
+            direction="column"
+            sx={{ pb: 2, borderBottom: 1, borderColor: 'divider' }}
           >
-            <Typography
-              component={RouterLink}
-              to={applicationDetailsPath}
-              variant="body2"
-              sx={{
-                color: theme.palette.vars.interactivePrimaryDefaultDefault,
-                textDecoration: 'none',
-                '&:hover': { textDecoration: 'underline' }
-              }}
+            <Stack direction="row" alignItems="center" gap="8px">
+              <Typography variant="h5" sx={{ fontWeight: 400 }}>
+                {applicationTitle}
+              </Typography>
+              <IconButton
+                size="small"
+                aria-label={filtersOpen ? 'Hide filters' : 'Show filters'}
+                aria-expanded={filtersOpen}
+                aria-controls="cognitive-health-filters"
+                title={filtersOpen ? 'Hide filters' : 'Show filters'}
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                <FilterListIcon fontSize="small" />
+              </IconButton>
+            </Stack>
+            <Box
+              id="cognitive-health-filters"
+              hidden={!filtersOpen}
+              sx={{ pt: 2 }}
             >
-              {`< Back to ${applicationId}`}
-            </Typography>
+              <Stack direction="column" gap="4px">
+                <IntervalPicker
+                  startDate={startDate}
+                  endDate={endDate}
+                  setStartDate={setStartDate}
+                  setEndDate={setEndDate}
+                />
+                <DateInterval
+                  startTime={debouncedStartDate}
+                  endTime={debouncedEndDate}
+                />
+              </Stack>
+            </Box>
           </Stack>
         }
-        breadcrumbItems={breadcrumbItems}
+        showBreadcrumbs={false}
         sx={pageGradientContentSx}
       >
-        <Stack direction="column" gap="32px" sx={{ width: '100%' }}>
-          <Stack direction="column" gap="4px">
-            <IntervalPicker
-              startDate={startDate}
-              endDate={endDate}
-              setStartDate={setStartDate}
-              setEndDate={setEndDate}
-            />
-            <DateInterval
-              startTime={debouncedStartDate}
-              endTime={debouncedEndDate}
-            />
-          </Stack>
-          {renderContent()}
-        </Stack>
+        {renderContent()}
       </PageWithTitle>
       <SessionDetailsDrawer
         applicationId={applicationId}

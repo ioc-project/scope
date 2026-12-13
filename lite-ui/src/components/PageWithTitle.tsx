@@ -16,6 +16,7 @@ interface PageWithTitleProps {
   subTitle?: string;
   moduloMaxWidth?: number;
   sx?: SxProps;
+  showBreadcrumbs?: boolean;
 }
 
 const PageWithTitle = ({
@@ -24,6 +25,7 @@ const PageWithTitle = ({
   title,
   subTitle,
   actions,
+  showBreadcrumbs = true,
   sx = {}
 }: PageWithTitleProps) => {
   const location = useLocation();
@@ -84,7 +86,7 @@ const PageWithTitle = ({
     >
       <Stack direction="row" justifyContent="space-between">
         <Stack direction="column" sx={{ width: '100%' }}>
-          {breadcrumbsToRender.length > 1 && (
+          {showBreadcrumbs && breadcrumbsToRender.length > 1 && (
             <Breadcrumbs
               items={breadcrumbsToRender}
               maximumNumberOfVisibleBreadcrumbs={breadcrumbsToRender.length}

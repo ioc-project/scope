@@ -6,7 +6,7 @@
 import {
   AppBar,
   Box,
-  IconButton,
+  SvgIcon,
   Toolbar,
   Typography,
   useTheme
@@ -35,7 +35,35 @@ const TopBar = () => {
           }
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '4px' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <SvgIcon
+            aria-hidden="true"
+            viewBox="0 0 40 28"
+            sx={{ width: 40, height: 28, color: 'baseTextStrong' }}
+          >
+            <path
+              d="M2 14C6 7 12.5 2 20 2s14 5 18 12c-4 7-10.5 12-18 12S6 21 2 14Z"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            />
+            <circle
+              cx="20"
+              cy="14"
+              r="9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            />
+            <path
+              d="M24 10a6 6 0 1 0 0 8v-4h-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </SvgIcon>
           <Typography
             variant="h6"
             component="div"

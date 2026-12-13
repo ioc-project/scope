@@ -4,7 +4,16 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Box, Button, IconButton, Typography, useTheme } from '@mui/material';
+import {
+  Box,
+  Button,
+  ButtonBase,
+  IconButton,
+  Typography,
+  useTheme
+} from '@mui/material';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import { Card, GaugeChart, Spinner, Stack } from '@open-ui-kit/core';
 import { Link as RouterLink, useParams } from 'react-router-dom';
@@ -14,7 +23,7 @@ import {
   IntervalPicker,
   PageWithTitle
 } from '@/components';
-import { useCognitiveHealthDetails } from '@/api/scopeApi';
+import { useApplicationsIoC, useCognitiveHealthDetails } from '@/api/scopeApi';
 import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
 import { SessionDetailsDrawer } from '@/components/SessionDetailsDrawer';
@@ -32,11 +41,20 @@ const ApplicationDetailsCognitiveHealth = () => {
   const [selectedSession, setSelectedSession] =
     useState<CognitiveFailureImpactedSession | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [descriptionOpen, setDescriptionOpen] = useState(false);
   const theme = useTheme();
   const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
   const debouncedStartDate = useDebouncedValue(startDate, 500);
   const debouncedEndDate = useDebouncedValue(endDate, 500);
 
+  const {
+    data: applicationList,
+    isLoading: isApplicationLoading,
+    isError: isApplicationError
+  } = useApplicationsIoC();
+  const application = applicationList?.applications.find(
+    (item) => item.applicationName === applicationId
+  );
   const { data, isLoading, isError, error } = useCognitiveHealthDetails(
     applicationId,
     debouncedStartDate,
@@ -111,13 +129,14 @@ const ApplicationDetailsCognitiveHealth = () => {
             position: 'relative',
             width: '100%',
             background: '#000',
-            paddingRight: '4px'
+            paddingRight: '24px'
           }}
         >
           <Stack
             direction={{ xs: 'column', md: 'row' }}
             alignItems="center"
             gap="32px"
+            sx={{ width: '100%', minWidth: 0 }}
           >
             <Stack
               direction="column"
@@ -172,7 +191,7 @@ const ApplicationDetailsCognitiveHealth = () => {
               </Typography>
             </Stack>
 
-            <Stack direction="column" gap="8px" sx={{ flex: 1 }}>
+            <Stack direction="column" gap="8px" sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="body2Semibold">
                 {`${data.detectedFailurePatterns} of ${data.totalFailurePatterns} failure patterns detected.`}
               </Typography>
@@ -191,7 +210,11 @@ const ApplicationDetailsCognitiveHealth = () => {
               )}
               variant="outlined"
               size="small"
-              sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+              sx={{
+                textTransform: 'none',
+                whiteSpace: 'nowrap',
+                flexShrink: 0
+              }}
             >
               Explore the cognitive failure map &rarr;
             </Button>
@@ -218,9 +241,20 @@ const ApplicationDetailsCognitiveHealth = () => {
             sx={{ pb: 2, borderBottom: 1, borderColor: 'divider' }}
           >
             <Stack direction="row" alignItems="center" gap="8px">
-              <Typography variant="h5" sx={{ fontWeight: 400 }}>
-                {applicationTitle}
-              </Typography>
+              <ButtonBase
+                aria-expanded={descriptionOpen}
+                aria-controls="application-description"
+                onClick={() => setDescriptionOpen((open) => !open)}
+                sx={{
+                  borderRadius: '4px',
+                  textAlign: 'left',
+                  '&.Mui-focusVisible': { outline: '2px solid currentColor' }
+                }}
+              >
+                <Typography variant="h5" sx={{ fontWeight: 400 }}>
+                  {applicationTitle}
+                </Typography>
+              </ButtonBase>
               <IconButton
                 size="small"
                 aria-label={filtersOpen ? 'Hide filters' : 'Show filters'}
@@ -231,7 +265,42 @@ const ApplicationDetailsCognitiveHealth = () => {
               >
                 <FilterListIcon fontSize="small" />
               </IconButton>
+              <Box sx={{ flex: 1 }} />
+              <IconButton
+                size="small"
+                aria-label={
+                  descriptionOpen
+                    ? 'Hide application description'
+                    : 'Show application description'
+                }
+                aria-expanded={descriptionOpen}
+                aria-controls="application-description"
+                onClick={() => setDescriptionOpen((open) => !open)}
+              >
+                {descriptionOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+              </IconButton>
             </Stack>
+            <Box
+              id="application-description"
+              hidden={!descriptionOpen}
+              sx={{ pt: 1 }}
+            >
+              {isApplicationLoading ? (
+                <Typography variant="body2">Loading description...</Typography>
+              ) : isApplicationError ? (
+                <Typography variant="body2" color="error">
+                  Failed to load application description.
+                </Typography>
+              ) : !application ? (
+                <Typography variant="body2" color="error">
+                  Application not found.
+                </Typography>
+              ) : (
+                <Typography variant="body2">
+                  {application?.description || 'No description available.'}
+                </Typography>
+              )}
+            </Box>
             <Box
               id="cognitive-health-filters"
               hidden={!filtersOpen}

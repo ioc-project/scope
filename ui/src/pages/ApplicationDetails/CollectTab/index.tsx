@@ -6,18 +6,18 @@
 import {
   IntervalPicker,
   LiveSessionsTable,
-  SessionDetails,
   SessionsTable,
   WidgetCard,
   SessionsInsightsList,
   CognitionProtocolsSummary
 } from '@/components';
+import SessionDetailsDrawer from '@/components/SessionDetailsDrawer';
 import LiveSessionDetails from '@/components/LiveSessionDetails';
 import { Spinner, Tabs, Tab } from '@open-ui-kit/core';
 import { Box, Stack, Typography, useTheme } from '@mui/material';
 import { TabPanel } from '@/components/TabPanel';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { useEffect, type SyntheticEvent } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
 import type { Session } from '@/types/scope.type';
 import type { LiveSession } from '@/types/scopeApi.type';
 import { useTimeRangeStore } from '@/store';
@@ -41,6 +41,8 @@ const CollectTab = () => {
   const navigate = useNavigate();
   const { applicationId, sessionId, liveSessionId } = useParams();
   const location = useLocation();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedSession, setSelectedSession] = useState<Session | null>(null);
 
   const liveTopologyEnabled = useFeatureFlag('live_topology');
   const insightsEnabled = useFeatureFlag('insights');
@@ -68,11 +70,13 @@ const CollectTab = () => {
   );
 
   const handleSessionClick = (session: Session) => {
-    navigate(
-      PATHS.applicationCollectSession
-        .replace(':applicationId', applicationId ?? '')
-        .replace(':sessionId', encodeURIComponent(session.sessionId))
-    );
+    setSelectedSession(session);
+    setDrawerOpen(true);
+  };
+
+  const handleDrawerClose = () => {
+    setDrawerOpen(false);
+    setSelectedSession(null);
   };
 
   // The Cognition protocol tags open the Cognition protocols tab of the session.
@@ -112,33 +116,6 @@ const CollectTab = () => {
 
   if (liveSessionId) {
     return liveTopologyEnabled ? <LiveSessionDetails /> : null;
-  }
-
-  if (sessionId) {
-    return isLoading ? (
-      <Stack
-        alignItems={'center'}
-        justifyContent={'center'}
-        sx={{ width: '100%', height: '100%', minHeight: '100px' }}
-      >
-        <Spinner />
-      </Stack>
-    ) : (
-      <SessionDetails
-        costDollars={formatTwoDecimals(
-          data?.sessionList.find((session) => session.sessionId === sessionId)
-            ?.cost
-        )}
-        totalTokens={getDisplayedResultsCount(
-          data?.sessionList.find((session) => session.sessionId === sessionId)
-            ?.tokens ?? 0
-        )}
-        duration={formatDurationMs(
-          data?.sessionList.find((session) => session.sessionId === sessionId)
-            ?.duration
-        )}
-      />
-    );
   }
 
   return (
@@ -284,6 +261,16 @@ const CollectTab = () => {
           </TabPanel>
         )}
       </Stack>
+
+      <SessionDetailsDrawer
+        open={drawerOpen}
+        onClose={handleDrawerClose}
+        sessionId={selectedSession?.sessionId}
+        applicationId={applicationId}
+        costDollars={formatTwoDecimals(selectedSession?.cost)}
+        totalTokens={getDisplayedResultsCount(selectedSession?.tokens ?? 0)}
+        duration={formatDurationMs(selectedSession?.duration)}
+      />
     </Stack>
   );
 };

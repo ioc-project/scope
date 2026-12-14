@@ -1,14 +1,20 @@
 #  Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
 #  SPDX-License-Identifier: Apache-2.0
+import json
 import random
 from collections import Counter
 from pathlib import Path
 
 import pytest
 
-import json
-
-from norm import JsonlRowSource, MemoryStore, RowNormalizer, load_otel_export, normalize_harness, read_jsonl
+from norm import (
+    JsonlRowSource,
+    MemoryStore,
+    RowNormalizer,
+    load_otel_export,
+    normalize_harness,
+    read_jsonl,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

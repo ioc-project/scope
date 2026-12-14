@@ -50,73 +50,181 @@ from .store import Facts
 Row = dict[str, Any]
 
 SPAN_ENTITIES = frozenset(
-    {INTERACTION, LLM, TOOL, EXECUTION, PERMISSION, CODEX_SAMPLING, *CODEX_TURN_SPANS, *BRIDGE_SPANS}
+    {
+        INTERACTION,
+        LLM,
+        TOOL,
+        EXECUTION,
+        PERMISSION,
+        CODEX_SAMPLING,
+        *CODEX_TURN_SPANS,
+        *BRIDGE_SPANS,
+    }
 )
 CODEX_PAYLOAD_LOGS = frozenset(
     f"codex.{e}"
-    for e in ("user_prompt", "agent_response", "tool_result", "turn_ttft", "sse_event",
-              "websocket_request", "api_request")
+    for e in (
+        "user_prompt",
+        "agent_response",
+        "tool_result",
+        "turn_ttft",
+        "sse_event",
+        "websocket_request",
+        "api_request",
+    )
 )
 USAGE_KEYS = (
-    "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
-    "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.total_tokens",
-    "input_tokens", "output_tokens", "cache_read_tokens", "ioc.usage.total_tokens",
+    "gen_ai.usage.input_tokens",
+    "gen_ai.usage.output_tokens",
+    "gen_ai.usage.cache_read.input_tokens",
+    "gen_ai.usage.total_tokens",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "ioc.usage.total_tokens",
 )
 # The attributes norm's rules read from an entity row. Anything else on the row is dropped
 # before the row is kept, so a kept fact is what the rules need and not the whole row.
-ENTITY_ATTRS = frozenset({
-    "a2a.context_id", "a2a.outcome", "a2a.task_id", "agent_id", "agent_name", "arguments",
-    "call_id", "cost_usd", "duration_ms", "endpoint", "event.kind", "event.name", "model",
-    "muse.model", "output", "output_truncated", "peer.did", "prompt", "prompt.id", "prompt_text",
-    "query_source", "query_source_safe", "request_id", "response", "response_truncated",
-    "stop_reason", "success", "tool_name", "tool_name_safe", "tool_namespace", "tool_use_id",
-    "turn.id", "turn_id", "user_prompt", "conversation.id", "session.id", "input_token_count",
-    "output_token_count", "cached_token_count", *USAGE_KEYS,
-})
+ENTITY_ATTRS = frozenset(
+    {
+        "a2a.context_id",
+        "a2a.outcome",
+        "a2a.task_id",
+        "agent_id",
+        "agent_name",
+        "arguments",
+        "call_id",
+        "cost_usd",
+        "duration_ms",
+        "endpoint",
+        "event.kind",
+        "event.name",
+        "model",
+        "muse.model",
+        "output",
+        "output_truncated",
+        "peer.did",
+        "prompt",
+        "prompt.id",
+        "prompt_text",
+        "query_source",
+        "query_source_safe",
+        "request_id",
+        "response",
+        "response_truncated",
+        "stop_reason",
+        "success",
+        "tool_name",
+        "tool_name_safe",
+        "tool_namespace",
+        "tool_use_id",
+        "turn.id",
+        "turn_id",
+        "user_prompt",
+        "conversation.id",
+        "session.id",
+        "input_token_count",
+        "output_token_count",
+        "cached_token_count",
+        *USAGE_KEYS,
+    }
+)
 ENTITY_PREFIXES = ("gen_ai.", "codex.", "a2a.", "ioc.")
 # Payload text lives on the State nodes only. A kept row carries a short token in its place, so
 # the rules still see "a payload is here" and pick the same one, and the real text is put back
 # into the node just before it is written.
-PAYLOAD_ATTRS = frozenset({
-    "prompt", "prompt_text", "user_prompt", "response", "arguments", "output",
-    "gen_ai.input.messages", "gen_ai.output.messages",
-    "gen_ai.tool.call.arguments", "gen_ai.tool.call.result",
-})
+PAYLOAD_ATTRS = frozenset(
+    {
+        "prompt",
+        "prompt_text",
+        "user_prompt",
+        "response",
+        "arguments",
+        "output",
+        "gen_ai.input.messages",
+        "gen_ai.output.messages",
+        "gen_ai.tool.call.arguments",
+        "gen_ai.tool.call.result",
+    }
+)
 TOKEN = re.compile(r"⟦p:[0-9a-f]{16}⟧")
 REDACTED = {"", "<redacted>", "[redacted]", "redacted", "(redacted)"}
-ROW_FIELDS = ("Timestamp", "ServiceName", "EventName", "TraceId", "SpanId", "ParentSpanId",
-              "SpanName", "Duration")
-IDENTITY_RESOURCE = ("ioc.session.id", "ioc.agent.id", "service.name", "ioc.agent.harness")
-IDENTITY_ATTRS = ("conversation.id", "session.id", "agent_id", "event.name", "ioc.agent.harness")
+ROW_FIELDS = (
+    "Timestamp",
+    "ServiceName",
+    "EventName",
+    "TraceId",
+    "SpanId",
+    "ParentSpanId",
+    "SpanName",
+    "Duration",
+)
+IDENTITY_RESOURCE = (
+    "ioc.session.id",
+    "ioc.agent.id",
+    "service.name",
+    "ioc.agent.harness",
+)
+IDENTITY_ATTRS = (
+    "conversation.id",
+    "session.id",
+    "agent_id",
+    "event.name",
+    "ioc.agent.harness",
+)
 
 
 class RowEngine:
     """Holds nothing between rows: every row goes through ``process``."""
 
-    def __init__(self, capture: str, facts: Facts, *, include_content: bool = True) -> None:
+    def __init__(
+        self,
+        capture: str,
+        facts: Facts,
+        *,
+        include_content: bool = True,
+        children_first: bool = True,
+    ) -> None:
+        """``children_first``: every parent is promised to arrive after its children (a file
+        sorted that way). Rows nothing waits for are then forgotten at once. With False, which
+        is the safe choice for a live feed, every span is kept as a skeleton, because a late
+        child may still need any of them."""
         self.capture, self.facts, self.include_content = capture, facts, include_content
+        self.children_first = children_first
         self.stats: Counter[str] = Counter()
+        self.part = ""  # the session whose facts this row belongs to
+        self._spent: list[str] = []
+        self._consumed: set[str] = set()
+        self.ns = "rn:/"
 
     def process(self, kind: str, row: Row) -> None:
         signals = _signals([row], kind, Counter())
         if not signals:
             return
         signal = signals[0]
-        key = f"rn:row:{kind}:{signal.fingerprint}"
+        # Facts are kept per SCOPE session (ioc.session.id), so one session's rebuild reads
+        # only that session's facts and not every session the exporter has seen.
+        self.part = signal.shared
+        self.ns = f"rn:{self.part}/"
+        key = f"{self.ns}row:{kind}:{signal.fingerprint}"
         if self.facts.get(key) is not None:
             return  # the same row again
         self.stats["rows"] += 1
         whole = _is_entity(kind, signal)
         usage = kind == "trace" and _has_usage(signal.attrs)
-        key_wanted = f"rn:wanted:{signal.trace}/{signal.span}"
-        wanted = kind == "trace" and bool(signal.span) and self.facts.get(key_wanted) is not None
+        key_wanted = f"{self.ns}wanted:{signal.trace}/{signal.span}"
+        wanted = (
+            kind == "trace"
+            and bool(signal.span)
+            and self.facts.get(key_wanted) is not None
+        )
         new_pair = self._new_pairing(signal)
         # A row that is not an entity is kept only when something above it needs it (a row
         # below it is waiting for this ancestor) or when it is the first row to show a
         # session pairing (the rules take a span's session from other rows of its trace).
         # Any other row is forgotten at once. This relies on children arriving before their
         # parents, as in the input file.
-        if not (whole or usage or wanted or new_pair):
+        if self.children_first and not (whole or usage or wanted or new_pair):
             self.stats["dropped"] += 1
             return
         payloads: dict[str, str] = {}
@@ -127,37 +235,57 @@ class RowEngine:
         else:
             stored = _skeleton(row, kind, usage)
         members = [[kind, stored]]
-        if kind == "trace" and signal.span:
+        if (
+            kind == "trace" and signal.span
+        ):  # folds children that came first; harmless otherwise
             members += self._adopt_children(signal)
-        self.facts.put(key, members)
+        self.facts.put(key, members, self.part)
         if kind == "trace" and signal.span and signal.parent:
-            self.facts.put(f"rn:parent:{signal.trace}/{signal.span}", signal.parent, signal.shared)
+            self.facts.put(
+                f"{self.ns}parent:{signal.trace}/{signal.span}",
+                signal.parent,
+                self.part,
+            )
         if wanted:
-            self.facts.delete(key_wanted)  # the awaited span is here: its marker is spent
+            self.facts.delete(
+                key_wanted
+            )  # the awaited span is here: its marker is spent
         if kind == "trace" and (whole or usage or wanted):
             self._want_above(signal.trace, signal.parent, signal.shared)
+        self._spent: list[str] = []
+        self._consumed: set[str] = set()
         self._reconcile(payloads)
+        # A payload no node took yet (its turn or call has not arrived) is held, by its token,
+        # until a node does; it is deleted as soon as one has written it.
+        for token, text in payloads.items():
+            if token not in self._consumed:
+                self.facts.put(f"{self.ns}payload:{token}", text, self.part)
 
     def _adopt_children(self, signal: Any) -> list[list[Any]]:
         """The row's children are folded into its fact, so one fact holds a span with
         everything below it. Their own facts and parent links go."""
         adopted: list[list[Any]] = []
-        for fact_key, members in self.facts.scan("rn:row:"):
+        for fact_key, members in self.facts.scan(f"{self.ns}row:"):
             head_kind, head = members[0]
-            if (head_kind == "trace" and head.get("TraceId") == signal.trace
-                    and head.get("ParentSpanId") == signal.span):
+            if (
+                head_kind == "trace"
+                and head.get("TraceId") == signal.trace
+                and head.get("ParentSpanId") == signal.span
+            ):
                 adopted += members
                 self.facts.delete(fact_key)
                 for member_kind, member in members:
                     if member_kind == "trace":
-                        self.facts.delete(f"rn:parent:{member.get('TraceId')}/{member.get('SpanId')}")
+                        self.facts.delete(
+                            f"{self.ns}parent:{member.get('TraceId')}/{member.get('SpanId')}"
+                        )
         return adopted
 
     def _new_pairing(self, signal: Any) -> bool:
-        pairing = f"rn:pair:{signal.source}|{signal.trace}|{signal.native}|{signal.shared}"
+        pairing = f"{self.ns}pair:{signal.source}|{signal.trace}|{signal.native}"
         if not signal.source or self.facts.get(pairing) is not None:
             return False
-        self.facts.put(pairing, 1, signal.shared)
+        self.facts.put(pairing, 1, self.part)
         return True
 
     def _want_above(self, trace: str, parent: str, shared: str = "") -> None:
@@ -166,9 +294,9 @@ class RowEngine:
         seen = set()
         while parent and parent not in seen:
             seen.add(parent)
-            up = self.facts.get(f"rn:parent:{trace}/{parent}")
+            up = self.facts.get(f"{self.ns}parent:{trace}/{parent}")
             if up is None:
-                self.facts.put(f"rn:wanted:{trace}/{parent}", 1, shared)
+                self.facts.put(f"{self.ns}wanted:{trace}/{parent}", 1, self.part)
                 return
             parent = up
 
@@ -187,24 +315,37 @@ class RowEngine:
 
     def _reconcile(self, payloads: dict[str, str]) -> None:
         traces, logs = [], []
-        for _, members in self.facts.scan("rn:row:"):
+        for _, members in self.facts.scan(f"{self.ns}row:"):
             for kind, row in members:
                 (traces if kind == "trace" else logs).append(row)
-        rp = _Replay(self.capture, traces, logs, self.include_content, placeholders=True)
+        rp = _Replay(
+            self.capture, traces, logs, self.include_content, placeholders=True
+        )
         rp.run()
         self._write(rp, payloads)
 
     def _resolve(self, nodes: dict[str, Row], payloads: dict[str, str]) -> None:
         """Put the real text back into State nodes: from this row, else from the node as written."""
-        waiting = {i: n for i, n in nodes.items() if TOKEN.search(str(n.get("content", "")))}
+        waiting = {
+            i: n for i, n in nodes.items() if TOKEN.search(str(n.get("content", "")))
+        }
         if not waiting:
             return
         known = self.facts.node_content(list(waiting))
         for node_id, node in waiting.items():
             content = node["content"]
             tokens = TOKEN.findall(content)
+            held = (
+                self.facts.get(f"{self.ns}payload:{tokens[0]}")
+                if len(tokens) == 1
+                else None
+            )
             if len(tokens) == 1 and tokens[0] in payloads:
                 node["content"] = payloads[tokens[0]]
+                self._consumed.add(tokens[0])
+            elif held is not None:
+                node["content"] = held
+                self._spent.append(f"{self.ns}payload:{tokens[0]}")
             elif (old := known.get(node_id)) is not None and not TOKEN.search(old):
                 node["content"] = old
             else:
@@ -214,23 +355,37 @@ class RowEngine:
     def _write(self, rp: _Replay, payloads: dict[str, str]) -> None:
         nodes = {i: dict(n) for i, n in rp.nodes.items()}
         self._resolve(nodes, payloads)
-        edges = {f"{e['edge_type']}|{e['from_id']}|{e['to_id']}": e for e in rp.edges.values()}
+        edges = {
+            f"{e['edge_type']}|{e['from_id']}|{e['to_id']}": e
+            for e in rp.edges.values()
+        }
         node_hash = {i: digest(n) for i, n in nodes.items()}
         edge_hash = {k: digest(e) for k, e in edges.items()}
-        before = self.facts.get("rn:manifest", {"nodes": {}, "edges": {}})
+        before = self.facts.get(f"{self.ns}manifest", {"nodes": {}, "edges": {}})
         created = [i for i in nodes if before["nodes"].get(i) != node_hash[i]]
         removed = [i for i in before["nodes"] if i not in nodes]
         new_edges = [k for k in edges if before["edges"].get(k) != edge_hash[k]]
         gone_edges = [tuple(k.split("|")) for k in before["edges"] if k not in edges]
         if not (created or removed or new_edges or gone_edges):
+            self._forget_spent()
             return
         send = {i: nodes[i] for i in created}
         for key in new_edges:
             for end in (edges[key]["from_id"], edges[key]["to_id"]):
                 send.setdefault(end, nodes[end])
-        self.facts.apply(list(send.values()), [edges[k] for k in new_edges], removed, gone_edges)
-        self.facts.put("rn:manifest", {"nodes": node_hash, "edges": edge_hash})
+        self.facts.apply(
+            list(send.values()), [edges[k] for k in new_edges], removed, gone_edges
+        )
+        self.facts.put(
+            f"{self.ns}manifest", {"nodes": node_hash, "edges": edge_hash}, self.part
+        )
         self.stats["writes"] += 1
+        self._forget_spent()
+
+    def _forget_spent(self) -> None:
+        for key in self._spent:
+            self.facts.delete(key)
+        self._spent = []
 
 
 def _has_usage(attrs: Row) -> bool:
@@ -241,7 +396,9 @@ def _is_entity(kind: str, signal: Any) -> bool:
     if signal.tap or signal.source == MUSE:
         return True
     if kind == "trace":
-        return signal.name in SPAN_ENTITIES or bool(signal.attrs.get("codex.tool.phase"))
+        return signal.name in SPAN_ENTITIES or bool(
+            signal.attrs.get("codex.tool.phase")
+        )
     if signal.source == CLAUDE:
         return signal.name in CLAUDE_LOG_EVENTS
     return signal.source == CODEX and signal.name in CODEX_PAYLOAD_LOGS
@@ -268,8 +425,9 @@ def _entity(row: Row, kind: str, payloads: dict[str, str]) -> Row:
     field = "SpanAttributes" if kind == "trace" else "LogAttributes"
     out = {k: v for k, v in row.items() if k not in (field, "ResourceAttributes")}
     out["ResourceAttributes"] = {
-        k: v for k, v in row.get("ResourceAttributes", {}).items() if k in IDENTITY_RESOURCE
-        or k.startswith(ENTITY_PREFIXES) or k == "peer.did"
+        k: v
+        for k, v in row.get("ResourceAttributes", {}).items()
+        if k in IDENTITY_RESOURCE or k.startswith(ENTITY_PREFIXES) or k == "peer.did"
     }
     out[field] = {
         k: (_token(v, payloads) if k in PAYLOAD_ATTRS else v)
@@ -286,7 +444,9 @@ def _is_muse(row: Row) -> bool:
 def _skeleton(row: Row, kind: str, usage: bool) -> Row:
     out = {k: row[k] for k in ROW_FIELDS if k in row}
     out["ResourceAttributes"] = {
-        k: v for k, v in row.get("ResourceAttributes", {}).items() if k in IDENTITY_RESOURCE
+        k: v
+        for k, v in row.get("ResourceAttributes", {}).items()
+        if k in IDENTITY_RESOURCE
     }
     attrs = row.get("SpanAttributes" if kind == "trace" else "LogAttributes", {})
     keep = IDENTITY_ATTRS + (USAGE_KEYS if usage else ())

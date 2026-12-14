@@ -22,12 +22,8 @@ class Neo4jRowStore:
 
     def __init__(self, connector: Any) -> None:
         self.db = connector
-        self.db.execute_command(
-            f"CREATE INDEX harness_raw_key IF NOT EXISTS FOR (r:{RAW}) ON (r.capture, r.key)"
-        )
-        self.db.execute_command(
-            f"CREATE INDEX harness_capture_id IF NOT EXISTS FOR (c:{CAPTURE}) ON (c.id)"
-        )
+        self.db.execute_command(f"CREATE INDEX harness_raw_key IF NOT EXISTS FOR (r:{RAW}) ON (r.capture, r.key)")
+        self.db.execute_command(f"CREATE INDEX harness_capture_id IF NOT EXISTS FOR (c:{CAPTURE}) ON (c.id)")
 
     def stage(self, capture: str, kind: str, key: str, row: Row) -> None:
         self.db.execute_command(
@@ -50,9 +46,7 @@ class Neo4jRowStore:
         )
 
     def manifest(self, capture: str) -> Manifest:
-        records = self.db.execute(
-            f"MATCH (c:{CAPTURE} {{id: $cap}}) RETURN c.manifest AS manifest", {"cap": capture}
-        )
+        records = self.db.execute(f"MATCH (c:{CAPTURE} {{id: $cap}}) RETURN c.manifest AS manifest", {"cap": capture})
         saved = json.loads(records[0]["manifest"]) if records else {}
         return {"nodes": saved.get("nodes", {}), "edges": saved.get("edges", {})}
 
@@ -78,9 +72,7 @@ class Neo4jRowStore:
                     {"a": source, "b": target},
                 )
         if delete_nodes:
-            self.db.execute_command(
-                "MATCH (n) WHERE n.id IN $ids AND NOT (n)--() DELETE n", {"ids": delete_nodes}
-            )
+            self.db.execute_command("MATCH (n) WHERE n.id IN $ids AND NOT (n)--() DELETE n", {"ids": delete_nodes})
         if (upsert_nodes or upsert_edges) and not ingest_normalized_kg(
             self.db, upsert_nodes, upsert_edges, override=False
         ):

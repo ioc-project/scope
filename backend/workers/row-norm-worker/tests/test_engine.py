@@ -8,7 +8,11 @@ SESSION = "sess-1"
 
 
 def span(span_id, parent, name, *, attrs=None, native=True, start=100.0):
-    resource = {"ioc.session.id": SESSION, "ioc.agent.id": "agent-x", "service.name": "codex_exec"}
+    resource = {
+        "ioc.session.id": SESSION,
+        "ioc.agent.id": "agent-x",
+        "service.name": "codex_exec",
+    }
     attributes = {"turn_id": "t1", **(attrs or {})}
     if native:
         attributes["conversation.id"] = "conv-1"
@@ -28,7 +32,13 @@ def span(span_id, parent, name, *, attrs=None, native=True, start=100.0):
 
 # Children first: usage span, then the model request, then the turn that owns them.
 ROWS = [
-    span("u1", "m1", "sse_usage", attrs={"gen_ai.usage.input_tokens": "11", "gen_ai.usage.output_tokens": "5"}, start=101),
+    span(
+        "u1",
+        "m1",
+        "sse_usage",
+        attrs={"gen_ai.usage.input_tokens": "11", "gen_ai.usage.output_tokens": "5"},
+        start=101,
+    ),
     span("m1", "r1", "run_sampling_request", attrs={"model": "gpt-x"}, start=102),
     span("r1", "t1s", "run_turn", native=False, start=103),
     span("t1s", "", "session_task.turn", native=False, start=104),
@@ -59,8 +69,14 @@ def test_a_call_gets_a_placeholder_turn_until_the_real_turn_arrives():
     facts = MemoryFacts()
     stream(ROWS[:2], facts)  # usage span and model request only: no turn span yet
     kinds = {n["node_type"] for n in facts.graph_nodes.values()}
-    assert {"Session", "AgentCall", "LLMCall"} <= kinds  # placeholders up to the Session
-    (placeholder,) = [n for n in facts.graph_nodes.values() if n["node_type"] == "AgentCall"]
+    assert {
+        "Session",
+        "AgentCall",
+        "LLMCall",
+    } <= kinds  # placeholders up to the Session
+    (placeholder,) = [
+        n for n in facts.graph_nodes.values() if n["node_type"] == "AgentCall"
+    ]
 
     stream(ROWS[2:], facts)  # the turn spans arrive and fill the same node
     (turn,) = [n for n in facts.graph_nodes.values() if n["node_type"] == "AgentCall"]
@@ -82,7 +98,9 @@ def test_a_late_usage_span_updates_the_call_in_place():
 
 def test_spans_without_a_session_id_wait_until_the_trace_has_one():
     facts = MemoryFacts()
-    stream(list(reversed(ROWS)), facts)  # turn spans first, before any span names the session
+    stream(
+        list(reversed(ROWS)), facts
+    )  # turn spans first, before any span names the session
     nodes, edges = batch(ROWS)
     assert facts.graph_nodes == nodes and facts.graph_edges == edges
 
@@ -102,8 +120,12 @@ def test_finish_removes_the_working_facts_and_keeps_the_graph():
 
 
 def test_a_plain_span_between_two_entities_is_kept_only_when_something_waits_for_it():
-    mid = span("mid", "m1", "build_prompt", start=100.5)  # not an entity: usage -> mid -> m1
-    below = span("u2", "mid", "sse_usage", attrs={"gen_ai.usage.input_tokens": "7"}, start=100)
+    mid = span(
+        "mid", "m1", "build_prompt", start=100.5
+    )  # not an entity: usage -> mid -> m1
+    below = span(
+        "u2", "mid", "sse_usage", attrs={"gen_ai.usage.input_tokens": "7"}, start=100
+    )
     stray = span("z1", "", "fs.read_file", start=99)
 
     rows = [below, mid, *ROWS[1:]]  # children first; the usage span hangs under `mid`
@@ -111,8 +133,10 @@ def test_a_plain_span_between_two_entities_is_kept_only_when_something_waits_for
     stream([*rows, stray], facts)  # stray adds no new session pairing
     nodes, edges = batch(rows)
     assert facts.graph_nodes == nodes and facts.graph_edges == edges
-    kept = [m for k, v in facts.scan("rn:row:") for m in v]
-    assert len(kept) == len(rows)  # `mid` was kept for the usage below it; `stray` was not
+    kept = [m for k, v in facts.scan("rn:") if "/row:" in k for m in v]
+    assert len(kept) == len(
+        rows
+    )  # `mid` was kept for the usage below it; `stray` was not
 
 
 def muse(span_id, name, session="muse-session", **attrs):
@@ -132,8 +156,15 @@ def muse(span_id, name, session="muse-session", **attrs):
 def test_muse_spans_row_by_row_equal_batch():
     rows = [
         muse("tool", "execute_tool read_file", **{"gen_ai.tool.name": "read_file"}),
-        muse("chat", "chat muse-test", **{"gen_ai.request.model": "muse-test",
-             "gen_ai.usage.input_tokens": "7", "gen_ai.input.messages": "Synthetic input"}),
+        muse(
+            "chat",
+            "chat muse-test",
+            **{
+                "gen_ai.request.model": "muse-test",
+                "gen_ai.usage.input_tokens": "7",
+                "gen_ai.input.messages": "Synthetic input",
+            },
+        ),
         muse("detached", "chat muse-test", session="other"),
         muse("turn", "turn"),
     ]
@@ -142,3 +173,15 @@ def test_muse_spans_row_by_row_equal_batch():
         RowEngine(CAP, facts).process("trace", row)
     nodes, edges = batch(rows)
     assert nodes and facts.graph_nodes == nodes and facts.graph_edges == edges
+
+
+def test_a_feed_in_any_order_works_when_children_are_not_promised_first():
+    import random
+
+    shuffled = list(ROWS)
+    random.Random(7).shuffle(shuffled)
+    facts = MemoryFacts()
+    for row in shuffled:
+        RowEngine(CAP, facts, children_first=False).process("trace", row)
+    nodes, edges = batch(ROWS)
+    assert facts.graph_nodes == nodes and facts.graph_edges == edges

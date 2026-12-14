@@ -66,7 +66,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("file", type=Path)
     parser.add_argument("--capture-id", help="capture id (default: e2e-<run_id in the file>)")
-    parser.add_argument("--every", type=int, default=1, help="reconcile after every N rows (default 1)")
+    parser.add_argument(
+        "--every", type=int, default=1, help="reconcile after every N rows (default 1)"
+    )
     args = parser.parse_args()
 
     from norm import JsonlRowSource, RowNormalizer, read_jsonl

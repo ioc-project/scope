@@ -175,17 +175,30 @@ class RowNormalizer:
         new_edges = [k for k in edges if before["edges"].get(k) != edge_hash[k]]
         gone_edges = [tuple(k.split("|")) for k in before["edges"] if k not in edges]
         delta = Delta(
-            len(created), len(updated), len(removed), len(new_edges), len(gone_edges),
-            len(nodes), len(edges),
+            len(created),
+            len(updated),
+            len(removed),
+            len(new_edges),
+            len(gone_edges),
+            len(nodes),
+            len(edges),
         )
         if delta.changed:
             send = {i: nodes[i] for i in created + updated}
             for key in new_edges:  # an edge needs both endpoints in the same batch
                 for end in (edges[key]["from_id"], edges[key]["to_id"]):
                     send.setdefault(end, nodes[end])
-            self.store.apply(list(send.values()), [edges[k] for k in new_edges], removed, gone_edges)
+            self.store.apply(
+                list(send.values()), [edges[k] for k in new_edges], removed, gone_edges
+            )
             self.store.save_manifest(self.capture, {"nodes": node_hash, "edges": edge_hash})
-            for name in ("nodes_created", "nodes_updated", "nodes_removed", "edges_written", "edges_removed"):
+            for name in (
+                "nodes_created",
+                "nodes_updated",
+                "nodes_removed",
+                "edges_written",
+                "edges_removed",
+            ):
                 self.stats[name] += getattr(delta, name)
         self.stats["final_nodes"], self.stats["final_edges"] = delta.nodes, delta.edges
         return delta
@@ -214,7 +227,9 @@ def read_jsonl(path: Path) -> tuple[str, Iterator[tuple[str, Row]]]:
     if not isinstance(head, dict) or "traces" in head or "logs" in head:
         handle.close()
         data = json.loads(path.read_text(encoding="utf-8"))
-        rows = [("trace", r) for r in data.get("traces", [])] + [("log", r) for r in data.get("logs", [])]
+        rows = [("trace", r) for r in data.get("traces", [])] + [
+            ("log", r) for r in data.get("logs", [])
+        ]
         return data.get("run_id", ""), iter(rows)
 
     run_id, pending = "", [first]

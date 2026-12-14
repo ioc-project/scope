@@ -64,10 +64,14 @@ class MemoryFacts:
         self.facts.pop(key, None)
 
     def node_content(self, ids: list[str]) -> dict[str, str]:
-        return {i: self.graph_nodes[i].get("content") for i in ids if i in self.graph_nodes}
+        return {
+            i: self.graph_nodes[i].get("content") for i in ids if i in self.graph_nodes
+        }
 
     def scan(self, prefix: str) -> list[tuple[str, Any]]:
-        return [(k, json.loads(v)) for k, v in self.facts.items() if k.startswith(prefix)]
+        return [
+            (k, json.loads(v)) for k, v in self.facts.items() if k.startswith(prefix)
+        ]
 
     def drop(self, prefix: str = "") -> None:
         for key in [k for k in self.facts if k.startswith(prefix)]:
@@ -96,8 +100,6 @@ class Neo4jFacts:
         return json.loads(rows[0]["json"]) if rows else default
 
     def put(self, key: str, value: Any, shared: str = "") -> None:
-        if not shared and key.startswith("rn:row:"):  # the session the row names
-            shared = str(value[0][1].get("ResourceAttributes", {}).get("ioc.session.id") or "")
         self.db.execute_command(
             f"MERGE (f:{self.LABEL} {{key: $key}}) SET f.json = $json"
             + (", f.shared = $shared" if shared else ""),
@@ -105,33 +107,25 @@ class Neo4jFacts:
         )
 
     def delete(self, key: str) -> None:
-        self.db.execute_command(f"MATCH (f:{self.LABEL} {{key: $key}}) DELETE f", {"key": key})
+        self.db.execute_command(
+            f"MATCH (f:{self.LABEL} {{key: $key}}) DELETE f", {"key": key}
+        )
 
     def node_content(self, ids: list[str]) -> dict[str, str]:
         rows = self.db.execute(
-            "MATCH (n) WHERE n.id IN $ids RETURN n.id AS id, n.content AS content", {"ids": ids}
+            "MATCH (n) WHERE n.id IN $ids RETURN n.id AS id, n.content AS content",
+            {"ids": ids},
         )
         return {r["id"]: r["content"] for r in rows if r["content"] is not None}
 
     def link_rows(self, session_id) -> int:
         """(Session)-[:HAS_RAW_ROW]->(RnFact) for every fact that names a session whose Session
-        node exists. A fact that belongs to no one session (the manifest) is linked to all."""
-        self.db.execute_command(
-            f"MATCH (f:{self.LABEL}) WHERE f.key = 'rn:manifest' SET f.shared = '*'"
-        )
+        node exists."""
         sessions = self.db.execute(
             f"MATCH (f:{self.LABEL}) WHERE f.shared IS NOT NULL RETURN DISTINCT f.shared AS shared"
         )
         linked = 0
         for record in sessions:
-            if record["shared"] == "*":
-                result = self.db.execute(
-                    f"MATCH (s:Session) WHERE s.id STARTS WITH 'harness:session:' "
-                    f"MATCH (f:{self.LABEL} {{shared: '*'}}) "
-                    "MERGE (s)-[:HAS_RAW_ROW]->(f) RETURN count(f) AS n"
-                )
-                linked += result[0]["n"] if result else 0
-                continue
             result = self.db.execute(
                 f"MATCH (s:Session {{id: $sid}}) MATCH (f:{self.LABEL} {{shared: $shared}}) "
                 "MERGE (s)-[:HAS_RAW_ROW]->(f) RETURN count(f) AS n",
@@ -153,5 +147,6 @@ class Neo4jFacts:
 
     def drop(self, prefix: str = "") -> None:
         self.db.execute_command(
-            f"MATCH (f:{self.LABEL}) WHERE f.key STARTS WITH $prefix DELETE f", {"prefix": prefix}
+            f"MATCH (f:{self.LABEL}) WHERE f.key STARTS WITH $prefix DELETE f",
+            {"prefix": prefix},
         )

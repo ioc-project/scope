@@ -26,7 +26,9 @@ def _neo4j_env() -> None:
 @click.command("row-norm")
 @click.argument("file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--capture-id", help="Capture id (default: e2e-<run_id in the file>).")
-@click.option("--keep-facts", is_flag=True, help="Leave the RnFact support nodes in Neo4j.")
+@click.option(
+    "--keep-facts", is_flag=True, help="Leave the RnFact support nodes in Neo4j."
+)
 def main(file: Path, capture_id: str | None, keep_facts: bool) -> None:
     """Read FILE one line at a time; each row updates the graph on its own."""
     from norm import read_jsonl
@@ -47,7 +49,9 @@ def main(file: Path, capture_id: str | None, keep_facts: bool) -> None:
             if n % 500 == 0:
                 click.echo(f"  rows {n}")
         if keep_facts:
-            click.echo(f"linked {RowEngine(capture, facts).attach()} row facts to their Session")
+            click.echo(
+                f"linked {RowEngine(capture, facts).attach()} row facts to their Session"
+            )
         else:
             RowEngine(capture, facts).finish()
     finally:

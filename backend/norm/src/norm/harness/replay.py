@@ -173,6 +173,9 @@ class Signal:
     shared: str
     scope: Key = ()
     tap: bool = False
+    # The span's events as (name, attributes). Claude Code exports a tool's output
+    # as a ``tool.output`` event on the ``claude_code.tool`` span, not as an attribute.
+    events: tuple[tuple[str, Row], ...] = ()
 
     @property
     def span_key(self) -> tuple[str, str]:
@@ -181,6 +184,29 @@ class Signal:
     @property
     def agent(self) -> str:
         return _text(self.resource.get("ioc.agent.id"), self.attrs.get("ioc.agent.id"))
+
+    @property
+    def mas(self) -> str:
+        """The MAS the agent belongs to, as ``ioc-join`` tags it (``ioc.mas``; first of a "|" list)."""
+        names = _text(self.attrs.get("ioc.mas"), self.resource.get("ioc.mas"))
+        return names.split("|")[0].strip()
+
+    @property
+    def agent_name(self) -> str:
+        """The operator-assigned agent name (e.g. ``cloclo``), when the harness is tagged."""
+        for key in ("ioc.agent", "agent.name"):
+            if name := _text(self.attrs.get(key), self.resource.get(key)):
+                return name
+        # A listener agent's service name is the agent's own.
+        service = _text(self.resource.get("service.name"))
+        return "" if service in NATIVE_SOURCES or service == TAP_SERVICE else service
+
+    def event_text(self, event: str, key: str) -> str:
+        """The first non-empty ``key`` attribute among this span's ``event`` events."""
+        return next(
+            (_text(attrs.get(key)) for name, attrs in self.events if name == event and _text(attrs.get(key))),
+            "",
+        )
 
 
 def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signal]:
@@ -219,12 +245,27 @@ def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signa
             source = harness if harness in {CLAUDE, CODEX} else ""
         else:
             source = NATIVE_SOURCES.get(service, "")
+            if not source and (
+                (kind == "trace" and name.startswith("claude_code."))
+                or (kind == "log" and (name.startswith("claude_code.") or _text(row.get("Body")).startswith("claude_code.")))
+            ):
+                # A listener agent renames its service after itself; its spans and logs keep Claude's names.
+                source = CLAUDE
         if kind == "log" and source == CLAUDE and f"claude_code.{name}" in CLAUDE_LOG_EVENTS:
             name = f"claude_code.{name}"
         native_key = "session.id" if source in {CLAUDE, MUSE} else "conversation.id"
         outcome = _success(attrs.get("success"))
         if outcome is None:
             outcome = _success(row.get("StatusCode"))
+        events: tuple[tuple[str, Row], ...] = ()
+        if kind == "trace":
+            names, event_attrs = row.get("Events.Name"), row.get("Events.Attributes")
+            if isinstance(names, list) and isinstance(event_attrs, list):
+                events = tuple(
+                    (n, a)
+                    for n, a in zip(names, event_attrs, strict=False)
+                    if isinstance(n, str) and isinstance(a, dict)
+                )
         result.append(
             Signal(
                 fingerprint,
@@ -242,6 +283,7 @@ def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signa
                 _text(attrs.get(native_key), resource.get(native_key)),
                 _text(resource.get("ioc.session.id")),
                 tap=tap,
+                events=events,
             )
         )
     return result
@@ -544,6 +586,15 @@ class _Replay:
                     provider=_label(a.get("gen_ai.provider.name")),
                     sides=_message_sides(a),
                 )
+                # Detailed beta tracing: ``new_context`` is what this call added to the
+                # conversation (the prompt or the previous tool result); the model's reply
+                # (incl. the text written before a tool call) is ``response.model_output``.
+                call.fill_sides(
+                    (
+                        ("new_context", _text(a.get("new_context"))),
+                        ("response.model_output", _text(a.get("response.model_output"))),
+                    )
+                )
                 for prop, keys in {
                     "promptTokenCount": ("gen_ai.usage.input_tokens", "input_tokens"),
                     "completionTokenCount": ("gen_ai.usage.output_tokens", "output_tokens"),
@@ -588,6 +639,25 @@ class _Replay:
                     enrichment=log
                     if log is not None and log.outcome is not None
                     else execution or log,
+                    # Input from the tool_result log (full JSON, else the summary);
+                    # output from the tool span's ``tool.output`` event. Both are
+                    # redacted unless the harness opted in to content, and the
+                    # state only keeps them when replay content is on.
+                    sides=(
+                        (
+                            "tool_input",
+                            _text(log.attrs.get("tool_input"), log.attrs.get("tool_parameters"))
+                            if log
+                            else None,
+                        ),
+                        (
+                            "tool.output",
+                            _text(
+                                span.event_text("tool.output", "output"),
+                                execution.event_text("tool.output", "output") if execution else "",
+                            ),
+                        ),
+                    ),
                 )
             calls.append(call)
         extra_owners = []
@@ -1486,6 +1556,22 @@ class _Replay:
         owner_agents = {}
         capabilities = {}
         sessions: dict[Key, list[tuple[float, float]]] = defaultdict(list)
+        # A MAS the harness is tagged with (``ioc.mas``) is one node however many sessions ran in it;
+        # without the tag, each session scope stands alone.
+        teams: dict[Key, Counter[str]] = defaultdict(Counter)
+        for call in owners + calls:
+            if call.signal.mas:
+                teams[call.signal.scope][call.signal.mas] += 1
+        mas_names = {
+            scope: min(tagged, key=lambda t: (-tagged[t], t)) for scope, tagged in teams.items()
+        }
+
+        def mas_id(scope: Key) -> str:
+            # Not scoped to the capture: the MAS is the same node in every session that names it.
+            if scope in mas_names:
+                return _id("mas", "named", mas_names[scope])
+            return self.identity("mas", *scope)
+
         # (start, end, call id) of each top-level AgentCall, per session scope.
         boundaries: dict[Key, list[tuple[float, float, str]]] = defaultdict(list)
         # Per call: (start, end, session id); per AgentCall: its LLM and tool calls.
@@ -1541,12 +1627,30 @@ class _Replay:
                 )
                 self.counts["observed_agent_identity" if call.agent else "placeholder_agent"] += 1
                 agent_id = self.identity("agent", row.source, agent_id)
-                self.node(N.Agent(id=agent_id, name=f"{row.source} [{agent_id}]"))
+                named = row.agent_name
+                label = f"{named} ({row.source})" if named else f"{row.source} [{agent_id}]"
+                # A session another Claude session started (``claude -p`` from a tool call) hangs
+                # off that session's spans: it is a sub-agent of it, not an agent of its own.
+                # (Some spans, e.g. tool executions, carry no session: the nearest one that does counts.)
+                parent = (
+                    next((a for a in self.lineage(row) if a.scope), None)
+                    if row.kind == "trace"
+                    else None
+                )
+                if (
+                    parent is not None
+                    and parent.source == row.source
+                    and parent.name.startswith("claude_code.")
+                    and parent.scope != row.scope
+                ):
+                    label = f"{parent.agent_name or named or row.source} sub-agent ({row.source})"
+                    self.counts["claude_sub_agent"] += 1
+                self.node(N.Agent(id=agent_id, name=label))
                 owner_agents[call.id] = agent_id
                 self.edge(E.executesAgent, call.id, agent_id)
                 mas_call = self.identity("mas-call", *row.scope)
                 self.edge(E.hasAgentCall, mas_call, call.id)
-                self.edge(E.belongsToMAS, agent_id, self.identity("mas", *row.scope))
+                self.edge(E.belongsToMAS, agent_id, mas_id(row.scope))
             elif call.llm:
                 extras = {k: v for k, v in call.details.items() if k not in timing}
                 if not call.label:
@@ -1587,16 +1691,15 @@ class _Replay:
             edge, target = capabilities[call.id]
             self.edge(edge, owner_agents[call.owner], target)
         for scope, bounds in sessions.items():
-            session, mas, mas_call = (
-                self.identity(k, *scope) for k in ("session", "mas", "mas-call")
-            )
+            session, mas_call = (self.identity(k, *scope) for k in ("session", "mas-call"))
+            mas = mas_id(scope)
             start = min((pair[0] for pair in bounds), default=0.0)
             end = max((pair[1] for pair in bounds), default=0.0)
             fields = dict(
                 sessionId=session, startTime=start, endTime=end, duration=(end - start) * 1000
             )
             self.node(N.Session(id=session, name=session, **fields), execution=True)
-            self.node(N.MAS(id=mas, name=mas))
+            self.node(N.MAS(id=mas, name=mas_names.get(scope, mas)))
             self.node(N.MASCall(id=mas_call, name=mas_call, **fields), execution=True)
             self.edge(E.executesSession, session, mas)
             self.edge(E.hasMASCall, session, mas_call)

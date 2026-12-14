@@ -245,6 +245,11 @@ export const CognitiveFailureMap = () => {
         sx={{
           minWidth: 0,
           width: '100%',
+          // Keep the locus in its own column when the others are filtered out.
+          gridColumn:
+            COGNITIVE_FAILURE_LOCI.findIndex(
+              (item) => item.value === locus.value
+            ) + 1,
           background: 'transparent',
           // Tight padding, so the challenge cards use most of the column.
           padding: '12px'

@@ -4,6 +4,7 @@
  */
 
 import { useMemo } from 'react';
+import { useApplicationDisplayName } from '@/api/scopeApi';
 import { Box, Typography, useTheme } from '@mui/material';
 import { Divider, Stack } from '@open-ui-kit/core';
 import { Link as RouterLink, useParams } from 'react-router-dom';
@@ -13,6 +14,7 @@ import { PATHS } from '@/routes/routes.tsx';
 
 const ApplicationDetailsCognitiveFailureMap = () => {
   const { applicationId = '' } = useParams();
+  const applicationName = useApplicationDisplayName(applicationId);
   const theme = useTheme();
 
   const encodedApplicationId = encodeURIComponent(applicationId);
@@ -32,7 +34,7 @@ const ApplicationDetailsCognitiveFailureMap = () => {
   const breadcrumbItems = useMemo(
     () => [
       { text: 'Applications', link: PATHS.applications },
-      { text: applicationId, link: applicationDetailsPath },
+      { text: applicationName, link: applicationDetailsPath },
       { text: 'Cognitive Health', link: cognitiveHealthPath },
       {
         text: 'Cognitive Failure Map',
@@ -43,7 +45,7 @@ const ApplicationDetailsCognitiveFailureMap = () => {
       }
     ],
     [
-      applicationId,
+      applicationName,
       applicationDetailsPath,
       cognitiveHealthPath,
       encodedApplicationId

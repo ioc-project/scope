@@ -6,7 +6,7 @@
 import { Box, Drawer, IconButton, Stack, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import OpenInFullIcon from '@mui/icons-material/OpenInFull';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ConversationTab } from '@/components/SessionDetails/ConversationTab';
 import { CognitiveFailureImpactedSession } from '@/types/scope.type';
 import { PATHS } from '@/routes/routes';
@@ -16,13 +16,16 @@ interface SessionDetailsDrawerProps {
   applicationId: string;
   session: CognitiveFailureImpactedSession | null;
   onClose: () => void;
+  backLabel?: string;
 }
 
 export const SessionDetailsDrawer = ({
   applicationId,
   session,
-  onClose
+  onClose,
+  backLabel = 'Cognitive Health'
 }: SessionDetailsDrawerProps) => {
+  const { pathname } = useLocation();
   const detailsPath = session
     ? PATHS.applicationSessionDetails
         .replace(':applicationId', encodeURIComponent(applicationId))
@@ -64,11 +67,8 @@ export const SessionDetailsDrawer = ({
                 to={detailsPath}
                 state={{
                   backTo: {
-                    path: PATHS.applicationCognitiveHealth.replace(
-                      ':applicationId',
-                      encodeURIComponent(applicationId)
-                    ),
-                    label: 'Cognitive Health'
+                    path: pathname,
+                    label: backLabel
                   }
                 }}
                 aria-label="Open full session details"

@@ -22,12 +22,13 @@ import {
 } from '@/api/applicationLevelMetrics';
 import { useApplicationSummaryMetrics, useSessionsIoC } from '@/api/scopeApi';
 import { ApplicationHeader } from '@/components/ApplicationHeader';
+import { SessionDetailsDrawer } from '@/components/SessionDetailsDrawer';
 import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
-import { useOpenSessionDetails } from '@/hooks/useOpenSessionDetails';
 import { useTimeRangeStore } from '@/store';
 import {
   ApplicationSummaryMetricsValue,
+  CognitiveFailureImpactedSession,
   TimelineData,
   Unit
 } from '@/types/scope.type';
@@ -63,7 +64,8 @@ const chartGridSize = { xxl: 6, xl: 12, lg: 12, md: 12, sm: 12, xs: 12 };
 const ApplicationDetailsQuality = () => {
   const { applicationId = '' } = useParams();
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const openSessionDetails = useOpenSessionDetails(applicationId, 'Quality');
+  const [selectedSession, setSelectedSession] =
+    useState<CognitiveFailureImpactedSession | null>(null);
   const navigate = useNavigate();
   const theme = useTheme();
   const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
@@ -263,7 +265,7 @@ const ApplicationDetailsQuality = () => {
             <SessionsTableIoC
               sessions={sessionsWithMetrics}
               isLoading={sessionsLoading || isLoading}
-              onSessionClick={openSessionDetails}
+              onSessionClick={setSelectedSession}
               metricKeys={SESSION_METRIC_KEYS}
               startTime={debouncedStartDate}
               endTime={debouncedEndDate}
@@ -271,6 +273,12 @@ const ApplicationDetailsQuality = () => {
           </Box>
         </Stack>
       </PageWithTitle>
+      <SessionDetailsDrawer
+        applicationId={applicationId}
+        session={selectedSession}
+        onClose={() => setSelectedSession(null)}
+        backLabel="Quality"
+      />
     </Box>
   );
 };

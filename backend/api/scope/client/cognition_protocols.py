@@ -25,11 +25,12 @@ from scope.client.applications import (
 from scope.client.constants import TASK_STATUS_DONE
 from scope.client.utils import parse_epoch_range
 from scope.connectors.base import Connector
-from scope.core.exceptions import DatabaseError, NotFoundError
+from scope.core.exceptions import DatabaseError, NotFoundError, ValidationError
 from scope.models.otel_traces import (
     ApplicationProtocolImpactMetric,
     ApplicationProtocolImpactResponse,
     SessionCognitionProtocolsResponse,
+    SessionSummary,
     SessionsWithCognitionProtocolsResponse,
     SessionWithCognitionProtocolsItem,
 )
@@ -250,6 +251,53 @@ def _get_session_cognition_protocols(
             row.get("cognitionProtocolReports"), row.get("executionReports")
         ),
     )
+
+
+def _get_application_sessions_summary(
+    db: Connector,
+    *,
+    application_id: str,
+    start_time: int | None = None,
+    end_time: int | None = None,
+    failure_code: str | None = None,
+) -> list[SessionSummary]:
+    if start_time is not None and end_time is not None and start_time > end_time:
+        raise ValidationError("start_time must not exceed end_time")
+    query, params = ui_queries.neo4j_application_sessions_summary_query(
+        application_id=application_id,
+        start_time=start_time,
+        end_time=end_time,
+        failure_code=failure_code,
+    )
+    try:
+        rows = db.execute(query, params)
+    except Exception as exc:
+        raise DatabaseError(
+            f"Failed to get session summaries for '{application_id}': {exc}"
+        ) from exc
+
+    return [
+        SessionSummary(
+            sessionId=str(row["sessionId"]),
+            timestamp=str(row["startTime"]),
+            cost=row.get("cost") or 0.0,
+            duration=row.get("duration") or 0.0,
+            agents=row.get("agents"),
+            llms=row.get("llms"),
+            tokens=row.get("tokens") or 0,
+            cognitionProtocols=[
+                {
+                    "protocol": f"L9-{protocol['protocol']}",
+                    "enabled": protocol["enabled"],
+                    "activated": protocol["activated"],
+                }
+                for protocol in _build_protocols(
+                    row.get("cognitionProtocolReports"), row.get("executionReports")
+                )
+            ],
+        )
+        for row in rows
+    ]
 
 
 def _get_application_sessions_with_cognition_protocols(

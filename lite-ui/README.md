@@ -52,7 +52,8 @@ All under the API base URL (`/api/v1`):
 | Route | Backing store |
 |---|---|
 | `GET /ui/applications-overview` | Neo4j |
-| `GET /applications/{id}/sessions_with_stateful_eval` | Neo4j |
+| `GET /applications/{id}/sessions-summary` | Neo4j |
+| `GET /applications/{id}/sessions-with-cognition-protocols` | Neo4j |
 | `GET /applications/{id}/agent-tools` | Neo4j |
 | `GET /applications/{id}/topology` | ClickHouse |
 | `GET /sessions/{id}/timeline` | Neo4j |
@@ -60,6 +61,12 @@ All under the API base URL (`/api/v1`):
 | `GET /sessions/{id}/conversation` | Neo4j |
 | `GET /metrics/sessions/{id}` | Neo4j |
 | `GET /metrics/applications/{id}/summary` | Neo4j |
+
+Quality, Performance and failure-pattern impacted-session tables use the unpaged
+`sessions-summary` list. Impacted-session requests pass `failure_code` to the backend instead
+of filtering or truncating the session list locally. Existing detection/risk columns still
+use actual failure reports from `sessions-with-cognition-protocols`; session totals and protocol
+statuses come from `sessions-summary`.
 
 The backing store column was checked by running the API with only Neo4j reachable: every route but
 `topology` answered. Without ClickHouse, the static topology view (`src/components/StaticTopology`) cannot load.

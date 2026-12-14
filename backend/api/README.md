@@ -55,6 +55,26 @@ It reads Neo4j directly through the existing clients and uses the configured Red
 per-application summary requests from the browser are needed. The existing applications endpoint
 is unchanged.
 
+## Session summaries
+
+`GET /api/v1/applications/{application_id}/sessions-summary` returns an unwrapped list of all
+matching sessions for the UI's Quality, Performance and failure-pattern impacted-session tables.
+Each item has `sessionId`, `timestamp` (epoch seconds as a string), `cost` (USD),
+`agents`, `llms`, `tokens`, `duration` (milliseconds) and `cognitionProtocols`.
+It does not load or return stateful evaluations, session metrics or aggregate success/error rates.
+
+Optional `start_time` and `end_time` are inclusive epoch-second bounds; omitted bounds are
+unbounded. Optional `failure_code` selects only sessions with that taxonomy code in their
+`CognitiveFailureReport` data (for example `IR-1`), using the same recognized confidence levels
+as the cognitive-health view. No pagination or arbitrary session limit is applied.
+
+Protocol statuses come from the latest session `CognitionProtocolReport`, with execution-report
+evidence used when a protocol has no status entry. Protocol names use the `L9-` prefix; a session
+with no protocol reports has an empty list. Results are ordered newest first, then by session ID,
+and cached separately for each application, range and failure code.
+
+The legacy `sessions_with_stateful_eval` endpoint is unchanged.
+
 ## Cognition Fabric endpoints
 
 `SCOPE_ENABLE_COGNITION_FABRIC_ENDPOINTS` is read at startup and defaults to `false`.

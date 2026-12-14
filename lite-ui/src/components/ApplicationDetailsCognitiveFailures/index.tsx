@@ -261,7 +261,6 @@ export const ApplicationDetailsCognitiveFailures = ({
           startTime={startTime}
           endTime={endTime}
           failureCode={pattern.code}
-          sessionCount={pattern.impactedSessionCount}
         />
 
         {protocolResponse && (

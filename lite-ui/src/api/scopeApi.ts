@@ -10,8 +10,8 @@ import {
   CognitiveHealth,
   CognitiveHealthDetails,
   CognitiveFailureImpactedSession,
+  SessionSummary,
   SessionWithCognitionProtocols,
-  ApplicationSessions,
   ApplicationProtocolImpact,
   SessionStatefulEval
 } from '@/types/scope.type';
@@ -19,7 +19,6 @@ import { ApplicationsIoCResponse } from '@/types/scopeApi.type';
 import {
   buildCognitiveHealth,
   buildCognitiveHealthDetails,
-  sessionsWithFailure,
   toImpactedSession,
   withSessionTotals
 } from '@/utils/cognitiveHealth';
@@ -193,20 +192,19 @@ export const useApplicationSummaryMetrics = (
   });
 };
 
-// The sessions of the application with their cognitive failures (the results of
-// the failure detection) and Cognition protocols. The cognitive health, its
-// failure patterns and the impacted sessions tables are all computed from them.
-const fetchApplicationSessionTotals = async (
+export const fetchApplicationSessionsSummary = async (
   applicationId: string,
   startTime: number,
-  endTime: number
-): Promise<ApplicationSessions> => {
+  endTime: number,
+  failureCode?: string
+): Promise<SessionSummary[]> => {
   const params = new URLSearchParams({
     start_time: String(startTime),
     end_time: String(endTime)
   });
+  if (failureCode !== undefined) params.set('failure_code', failureCode);
   const response = await fetch(
-    `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/sessions_with_stateful_eval?${params}`
+    `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/sessions-summary?${params}`
   );
 
   if (!response.ok) {
@@ -218,7 +216,7 @@ const fetchApplicationSessionTotals = async (
   return response.json();
 };
 
-const fetchSessionsWithCognition = async (
+const fetchCognitiveSessions = async (
   applicationId: string,
   startTime: number,
   endTime: number
@@ -227,12 +225,9 @@ const fetchSessionsWithCognition = async (
     start_time: String(startTime),
     end_time: String(endTime)
   });
-  const [response, totals] = await Promise.all([
-    fetch(
-      `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/sessions-with-cognition-protocols?${params}`
-    ),
-    fetchApplicationSessionTotals(applicationId, startTime, endTime)
-  ]);
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/sessions-with-cognition-protocols?${params}`
+  );
 
   if (!response.ok) {
     throw new Error(
@@ -242,11 +237,48 @@ const fetchSessionsWithCognition = async (
 
   const data: { sessions?: SessionWithCognitionProtocols[] } =
     await response.json();
-  return withSessionTotals(data.sessions ?? [], totals.sessionList ?? []);
+  return data.sessions ?? [];
 };
 
-// One query for the whole cognitive health screen (same key): the page, its
-// tables and its statistics share a single request.
+const fetchSessionsWithCognition = async (
+  applicationId: string,
+  startTime: number,
+  endTime: number
+): Promise<SessionWithCognitionProtocols[]> => {
+  const [sessions, summaries] = await Promise.all([
+    fetchCognitiveSessions(applicationId, startTime, endTime),
+    fetchApplicationSessionsSummary(applicationId, startTime, endTime)
+  ]);
+  return withSessionTotals(sessions, summaries);
+};
+
+// Keep the detection/risk columns from real failure reports; row membership,
+// session totals and protocol statuses come from the summary endpoint.
+export const fetchSessionTableRows = async (
+  applicationId: string,
+  startTime: number,
+  endTime: number,
+  failureCode?: string
+): Promise<CognitiveFailureImpactedSession[]> => {
+  const [summaries, sessions] = await Promise.all([
+    fetchApplicationSessionsSummary(
+      applicationId,
+      startTime,
+      endTime,
+      failureCode
+    ),
+    fetchCognitiveSessions(applicationId, startTime, endTime)
+  ]);
+  const byId = new Map(sessions.map((session) => [session.sessionId, session]));
+  return summaries.map((summary) =>
+    toImpactedSession({
+      ...summary,
+      cognitiveFailures: byId.get(summary.sessionId)?.cognitiveFailures
+    })
+  );
+};
+
+// The cognitive health page and its comparisons share this query.
 export const useSessionsWithCognition = (
   applicationId: string,
   startTime: number,
@@ -301,22 +333,17 @@ export const useSessionsIoC = (
 ) => {
   return useQuery<CognitiveFailureImpactedSession[]>({
     queryKey: ['sessionsIoC', applicationId, startTime, endTime],
-    queryFn: async () =>
-      (await fetchSessionsWithCognition(applicationId, startTime, endTime)).map(
-        toImpactedSession
-      ),
+    queryFn: () => fetchSessionTableRows(applicationId, startTime, endTime),
     enabled: Boolean(applicationId)
   });
 };
 
-// Sessions impacted by a cognitive failure pattern: the sessions that have the
-// failure, most recent first, at most `limit`.
+// Membership is filtered by the backend; table sorting/pagination stay local.
 export const useSessionsWithCognitiveFailures = (
   applicationId: string,
   startTime: number,
   endTime: number,
-  failureCode: string,
-  limit: number
+  failureCode: string
 ) => {
   return useQuery<CognitiveFailureImpactedSession[]>({
     queryKey: [
@@ -324,16 +351,10 @@ export const useSessionsWithCognitiveFailures = (
       applicationId,
       startTime,
       endTime,
-      failureCode,
-      limit
+      failureCode
     ],
-    queryFn: async () =>
-      sessionsWithFailure(
-        await fetchSessionsWithCognition(applicationId, startTime, endTime),
-        failureCode
-      )
-        .slice(0, limit)
-        .map(toImpactedSession),
+    queryFn: () =>
+      fetchSessionTableRows(applicationId, startTime, endTime, failureCode),
     enabled: Boolean(applicationId)
   });
 };

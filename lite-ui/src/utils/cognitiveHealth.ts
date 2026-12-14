@@ -19,6 +19,7 @@ import {
   CognitiveFailurePattern,
   CognitiveHealth,
   CognitiveHealthDetails,
+  SessionSummary,
   SessionWithCognitionProtocols
 } from '@/types/scope.type';
 
@@ -52,7 +53,7 @@ export const TOTAL_FAILURE_PATTERNS = Object.values(
 ).filter((entry) => entry.function !== undefined).length;
 
 const failuresOf = (
-  session: SessionWithCognitionProtocols
+  session: Pick<SessionWithCognitionProtocols, 'cognitiveFailures'>
 ): CognitiveFailure[] => session.cognitiveFailures ?? [];
 
 const topConfidence = (failures: CognitiveFailure[]) =>
@@ -126,7 +127,8 @@ const countLevels = (failures: CognitiveFailure[]) => {
 };
 
 export const toImpactedSession = (
-  session: SessionWithCognitionProtocols
+  session: SessionSummary &
+    Pick<SessionWithCognitionProtocols, 'cognitiveFailures'>
 ): CognitiveFailureImpactedSession => ({
   sessionId: session.sessionId,
   timestamp: session.timestamp,

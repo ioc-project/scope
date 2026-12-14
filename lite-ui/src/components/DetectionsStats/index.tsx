@@ -32,8 +32,7 @@ export const DetectionsStats = ({
     applicationId,
     startTime,
     endTime,
-    pattern.code,
-    pattern.impactedSessionCount
+    pattern.code
   );
 
   const totals = useMemo(

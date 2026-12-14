@@ -36,6 +36,18 @@ export interface CompletedSessions extends SessionWithStatefulEval {
   cognitionProtocols?: SessionCognitionProtocolStatus[] | null;
 }
 
+export type SessionSummary = Pick<
+  CompletedSessions,
+  | 'sessionId'
+  | 'timestamp'
+  | 'cost'
+  | 'agents'
+  | 'llms'
+  | 'tokens'
+  | 'duration'
+  | 'cognitionProtocols'
+>;
+
 export interface WastefulSession {
   sessionId: string;
   timestamp: string;
@@ -675,17 +687,7 @@ export type CognitiveFailurePatternLevel =
  * `cost` is in USD and `duration` in milliseconds. `detections` and `risks`
  * are the number of detections and risks found in the session.
  */
-export type CognitiveFailureImpactedSession = Pick<
-  CompletedSessions,
-  | 'sessionId'
-  | 'timestamp'
-  | 'cost'
-  | 'agents'
-  | 'llms'
-  | 'cognitionProtocols'
-  | 'tokens'
-  | 'duration'
-> & {
+export type CognitiveFailureImpactedSession = SessionSummary & {
   detections: number;
   risks: number;
 };

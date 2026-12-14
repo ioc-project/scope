@@ -40,8 +40,6 @@ export interface SessionsWithCognitiveFailuresProps {
   endTime: number;
   // Taxonomy code of the cognitive failure, e.g. 'IR-1'
   failureCode: string;
-  // Number of sessions impacted by the failure
-  sessionCount: number;
 }
 
 // The sessions impacted by a cognitive failure pattern, with a summary of
@@ -51,16 +49,14 @@ export const SessionsWithCognitiveFailures = ({
   onSessionClick,
   startTime,
   endTime,
-  failureCode,
-  sessionCount
+  failureCode
 }: SessionsWithCognitiveFailuresProps) => {
   const theme = useTheme();
   const { data, isLoading } = useSessionsWithCognitiveFailures(
     applicationId,
     startTime,
     endTime,
-    failureCode,
-    sessionCount
+    failureCode
   );
   const sessions = useMemo(() => data ?? [], [data]);
   const [columnVisibility, setColumnVisibility] = useState<MRT_VisibilityState>(

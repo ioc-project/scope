@@ -47,6 +47,7 @@ from scope.client.sessions import (
 from scope.client.cognition_protocols import (
     _get_application_protocol_impact,
     _get_application_sessions_with_cognition_protocols,
+    _get_application_sessions_summary,
     _get_session_cognition_protocols,
 )
 from scope.client.agentic_protocols import (
@@ -72,6 +73,7 @@ from scope.models.otel_traces import (
     SemanticgroupsResponse,
     ApplicationProtocolImpactResponse,
     SessionCognitionProtocolsResponse,
+    SessionSummary,
     SessionsWithCognitionProtocolsResponse,
     SessionsWithCognitiveObservabilityResponse,
     SpanDetailsResponse,
@@ -472,6 +474,22 @@ class UIClient:
             start_time=start_time,
             end_time=end_time,
             get_session_metrics_fn=self.get_session_metrics,
+        )
+
+    def get_application_sessions_summary(
+        self,
+        *,
+        application_id: str,
+        start_time: int | None = None,
+        end_time: int | None = None,
+        failure_code: str | None = None,
+    ) -> list[SessionSummary]:
+        return _get_application_sessions_summary(
+            self.db,
+            application_id=application_id,
+            start_time=start_time,
+            end_time=end_time,
+            failure_code=failure_code,
         )
 
     def get_application_sessions_with_stateful_eval(

@@ -26,6 +26,7 @@ from scope.models.otel_traces import (
     SessionsWithCognitiveObservabilityResponse,
     ApplicationProtocolImpactResponse,
     SessionsWithCognitionProtocolsResponse,
+    SessionSummary,
 )
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,43 @@ def application_sessions(
         ttl=settings.CACHE_TTL_SECONDS,
         enabled=settings.CACHE_ENABLED,
     )
+
+
+@router.get("/{application_id}/sessions-summary", response_model=list[SessionSummary])
+def application_sessions_summary(
+    application_id: str,
+    start_time: int | None = Query(None),
+    end_time: int | None = Query(None),
+    failure_code: str | None = Query(None, min_length=1),
+    ui_client=Depends(_kg_client),  # noqa: B008
+    redis_client: redis_lib.Redis = Depends(get_redis),  # noqa: B008
+) -> list[SessionSummary]:
+    """Return all session table rows, optionally restricted to a failure code."""
+    key = make_cache_key(
+        "applications:sessions-summary",
+        {
+            "app": application_id,
+            "start": start_time,
+            "end": end_time,
+            "failure": failure_code,
+        },
+    )
+    result = cached(
+        redis_client=redis_client,
+        key=key,
+        fetch=lambda: [
+            session.model_dump(mode="json")
+            for session in ui_client.get_application_sessions_summary(
+                application_id=application_id,
+                start_time=start_time,
+                end_time=end_time,
+                failure_code=failure_code,
+            )
+        ],
+        ttl=settings.CACHE_TTL_SECONDS,
+        enabled=settings.CACHE_ENABLED,
+    )
+    return [SessionSummary.model_validate(session) for session in result]
 
 
 @router.get(

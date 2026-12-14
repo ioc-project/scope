@@ -3312,6 +3312,58 @@ def slim_histogram_values_by_agent_query(
     )
 
 
+def neo4j_application_sessions_summary_query(
+    *,
+    application_id: str,
+    start_time: int | None = None,
+    end_time: int | None = None,
+    failure_code: str | None = None,
+):
+    """Unpaged session columns and protocol reports, without evaluation payloads."""
+    stmt = """
+    MATCH (s:Session)-[:executesSession]->(ma:MAS) WHERE ma.id = $application_id
+    WITH DISTINCT s
+    WHERE ($start_time IS NULL OR toFloat(s.startTime) >= $start_time)
+      AND ($end_time IS NULL OR toFloat(s.startTime) <= $end_time)
+      AND ($failure_code IS NULL OR EXISTS {
+          MATCH (f:CognitiveFailureReport)-[:reportsOn]->(s)
+          WHERE coalesce(f.name, f.code) = $failure_code
+            AND toLower(f.confidence) IN ['low', 'medium', 'high']
+      })
+    OPTIONAL MATCH (rCost:MetricResult)-[:measures]->(s),
+                   (rCost)-[:ofMetricType]->(:Metric {name: 'Cost'})
+    WITH s, head(collect(DISTINCT rCost.result)) AS cost
+    OPTIONAL MATCH (rDuration:MetricResult)-[:measures]->(s),
+                   (rDuration)-[:ofMetricType]->(:Metric {name: 'Duration'})
+    WITH s, cost, head(collect(DISTINCT rDuration.result)) AS duration
+    OPTIONAL MATCH (s)-[:hasMASCall]->(:MASCall)-[:hasAgentCall]->(ac:AgentCall)
+    OPTIONAL MATCH (ac)-[:executesAgent]->(agentNode:Agent)
+    OPTIONAL MATCH (ac)-[:hasLLMCall]->(l:LLMCall)
+    OPTIONAL MATCH (l)-[:executesLLM]->(llmNode:LLM)
+    WITH s, cost, duration,
+         [a IN collect(DISTINCT agentNode.name) WHERE a IS NOT NULL] AS agents,
+         [m IN collect(DISTINCT llmNode.name) WHERE m IS NOT NULL AND m <> ''] AS llms,
+         reduce(total = 0, llmCall IN collect(DISTINCT l) |
+             total + coalesce(llmCall.completionTokenCount, 0)
+                   + coalesce(llmCall.promptTokenCount, 0)) AS tokens
+    OPTIONAL MATCH (cpr:CognitionProtocolReport)-[:reportsOn]->(s)
+    WITH s, cost, duration, agents, llms, tokens,
+         collect(DISTINCT properties(cpr)) AS cognitionProtocolReports
+    OPTIONAL MATCH (execution:CognitionProtocolExecutionReport)-[:reportsOn]->(s)
+    RETURN s.sessionId AS sessionId, s.startTime AS startTime,
+           cost, duration, agents, llms, tokens, cognitionProtocolReports,
+           [report IN collect(DISTINCT properties(execution))
+            WHERE report IS NOT NULL | {report: report}] AS executionReports
+    ORDER BY toFloat(startTime) DESC, sessionId
+    """
+    return stmt, {
+        "application_id": application_id,
+        "start_time": start_time,
+        "end_time": end_time,
+        "failure_code": failure_code,
+    }
+
+
 def neo4j_sessions_with_cognitive_observability_query(
     *,
     application_id: str,

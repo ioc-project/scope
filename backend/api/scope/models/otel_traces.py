@@ -391,6 +391,17 @@ class SessionCognitionProtocolStatus(BaseModel):
     activated: bool
 
 
+class SessionSummary(BaseModel):
+    sessionId: str
+    timestamp: str
+    cost: float
+    agents: list[str | None] | None
+    llms: list[str | None] | None
+    tokens: int
+    duration: float
+    cognitionProtocols: list[SessionCognitionProtocolStatus] | None = None
+
+
 class SessionWithCognitionProtocolsItem(CognitiveSessionItem):
     """A session with its Cognition protocol status and cognitive observability."""
 

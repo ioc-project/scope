@@ -119,6 +119,9 @@ claim: never extract it. Extract only what the caller states or decides about th
 empty list.
 - One claim per proposition. Split compound sentences; never repeat a claim.
 - Skip greetings, filler and questions.
+- A routing or handoff decision (who acts next, who takes the work) is a "committing" claim, even \
+when it is phrased in the third person: it is the caller's decision about how the work proceeds, not a \
+fact about the world. claim_kind is null.
 
 Reply with a JSON object only:
 {"claims": [{"claim_text": "...", "claim_force": "assertive|committing|directive", \

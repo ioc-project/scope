@@ -63,6 +63,10 @@ Rules:
 understand the output; never extract claims from it.
 - One claim per proposition. Split compound sentences into separate claims; never repeat a claim.
 - Skip greetings, filler, questions and meta-talk about the format of the answer.
+- A routing or handoff decision (who acts next, who takes the work: "The next agent to act is the \
+schedule agent", "Routing this to the billing agent") is a "committing" claim, even when it is \
+phrased in the third person: it is the agent's decision about how the work proceeds, not a fact about \
+the world, and no source could confirm it. claim_kind is null and tool_call_ids is [].
 - When the output text says what the agent is about to do with a tool (it announces, plans or \
 explains a tool call, for example "Let me look up the hotel prices"), extract it as a \
 "committing" claim: claim_text names the tool action and what it is for, and tool_call_ids \

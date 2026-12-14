@@ -234,7 +234,26 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
     ) -> list[ClaimRelation]:
         for relation in relations:
             cls._record(store, relation)
+            if relation.relation == "conflict":
+                cls._log_conflict(store, relation)
         return relations
+
+    @staticmethod
+    def _log_conflict(store: SymbolicSessionStore, relation: ClaimRelation) -> None:
+        """The only trace of why a pair was judged a conflict: the edge does not keep the reasoning."""
+
+        def text(claim_id: str) -> str:
+            stored = store.get(claim_id)
+            return getattr(stored.element, "claim_text", "?") if stored else "?"
+
+        logger.info(
+            "Conflict recorded between %s %r and %s %r: %s",
+            relation.claim_id,
+            text(relation.claim_id),
+            relation.other_id,
+            text(relation.other_id),
+            relation.reasoning or "(no reasoning given)",
+        )
 
     def relate(
         self, new_claims: Sequence[Claim], earlier_claims: Sequence[Claim]

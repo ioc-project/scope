@@ -40,7 +40,9 @@ HARNESS_SERVICES = frozenset(NATIVE_SOURCES) | {TAP_SERVICE, BRIDGE_SERVICE}
 def is_harness_span(span: dict[str, Any]) -> bool:
     """A span of a coding harness (Claude Code, Codex, MUSE, harness-tap) or of the bridge between two of them."""
     service = span.get("ServiceName") or (span.get("ResourceAttributes") or {}).get("service.name")
-    return service in HARNESS_SERVICES or span.get("SpanName") in BRIDGE_SPANS
+    # A listener agent (``ioc-join listen``) renames its service after the agent, but the spans keep Claude's names.
+    native = str(span.get("SpanName") or "").startswith("claude_code.")
+    return service in HARNESS_SERVICES or native or span.get("SpanName") in BRIDGE_SPANS
 
 
 def as_run(rows: list[dict[str, Any]], run_id: str) -> list[dict[str, Any]]:

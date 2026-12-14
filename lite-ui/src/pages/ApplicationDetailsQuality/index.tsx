@@ -22,7 +22,11 @@ import {
   ApplicationLevelMetricCategoryLabels,
   applicationLevelMetrics
 } from '@/api/applicationLevelMetrics';
-import { useApplicationSummaryMetrics, useSessionsIoC } from '@/api/scopeApi';
+import {
+  useApplicationDisplayName,
+  useApplicationSummaryMetrics,
+  useSessionsIoC
+} from '@/api/scopeApi';
 import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
 import { useOpenSessionDetails } from '@/hooks/useOpenSessionDetails';
@@ -63,6 +67,7 @@ const chartGridSize = { xxl: 6, xl: 12, lg: 12, md: 12, sm: 12, xs: 12 };
 
 const ApplicationDetailsQuality = () => {
   const { applicationId = '' } = useParams();
+  const applicationName = useApplicationDisplayName(applicationId);
   const openSessionDetails = useOpenSessionDetails(applicationId, 'Quality');
   const navigate = useNavigate();
   const theme = useTheme();
@@ -145,7 +150,7 @@ const ApplicationDetailsQuality = () => {
     () => [
       { text: 'Applications', link: PATHS.applications },
       {
-        text: applicationId,
+        text: applicationName,
         link: applicationDetailsPath
       },
       {
@@ -156,7 +161,7 @@ const ApplicationDetailsQuality = () => {
         )
       }
     ],
-    [applicationId, applicationDetailsPath]
+    [applicationId, applicationName, applicationDetailsPath]
   );
 
   const renderContent = () => {

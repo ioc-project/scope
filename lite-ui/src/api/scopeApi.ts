@@ -76,6 +76,16 @@ export const useApplicationsIoC = () => {
   });
 };
 
+// The name to show for an application: its display name, or the id (what the URL carries).
+export const useApplicationDisplayName = (applicationId: string): string => {
+  const { data } = useApplicationsIoC();
+  return (
+    data?.applications.find(
+      (application) => application.applicationName === applicationId
+    )?.displayName || applicationId
+  );
+};
+
 const fetchSessionStatefulEval = async (
   sessionId: string
 ): Promise<SessionStatefulEval> => {

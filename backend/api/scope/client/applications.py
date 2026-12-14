@@ -528,6 +528,26 @@ def _get_applications_multiquery(
     return ApplicationsResponse(applications=items)
 
 
+def _add_display_names(db: Connector, items: list[ApplicationItem]) -> None:
+    """Set each application's ``displayName`` from its MAS node's ``name`` (when that is not the id)."""
+    if not items:
+        return
+    try:
+        rows = db.execute(
+            "MATCH (m:MAS) WHERE m.id IN $ids RETURN m.id AS id, m.name AS name",
+            {"ids": [item.applicationName for item in items]},
+        )
+    except Exception:  # the id is a fine fallback: a name lookup must not fail the list
+        return
+    names = {}
+    for row in rows:
+        key, name = (row["id"], row["name"]) if isinstance(row, dict) else (row[0], row[1])
+        if name and name != key:
+            names[str(key)] = str(name)
+    for item in items:
+        item.displayName = names.get(item.applicationName, "")
+
+
 def _get_applications(
     db: Connector,
     dialect: Dialect,
@@ -675,6 +695,7 @@ def _get_applications(
             )
         )
 
+    _add_display_names(db, items)
     return ApplicationsResponse(applications=items)
 
 

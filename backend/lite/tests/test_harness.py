@@ -50,6 +50,7 @@ def graph_session_ids(nodes):
         ({"ServiceName": "harness-tap"}, True),
         ({"ServiceName": "agentbridge", "SpanName": "agentbridge.a2a.send"}, True),
         ({"ServiceName": "my-app", "SpanName": "x.agent"}, False),
+        ({"ServiceName": "my-agent", "SpanName": "claude_code.llm_request"}, True),
         ({"ResourceAttributes": {"service.name": "claude_code"}}, True),
     ],
 )

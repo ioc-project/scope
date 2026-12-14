@@ -4,16 +4,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import {
-  Box,
-  Button,
-  ButtonBase,
-  IconButton,
-  Typography,
-  useTheme
-} from '@mui/material';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { Box, Button, IconButton, Typography, useTheme } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import { Card, GaugeChart, Spinner, Stack } from '@open-ui-kit/core';
 import { Link as RouterLink, useParams } from 'react-router-dom';
@@ -23,7 +14,8 @@ import {
   IntervalPicker,
   PageWithTitle
 } from '@/components';
-import { useApplicationsIoC, useCognitiveHealthDetails } from '@/api/scopeApi';
+import { useCognitiveHealthDetails } from '@/api/scopeApi';
+import { ApplicationHeader } from '@/components/ApplicationHeader';
 import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
 import { SessionDetailsDrawer } from '@/components/SessionDetailsDrawer';
@@ -41,20 +33,11 @@ const ApplicationDetailsCognitiveHealth = () => {
   const [selectedSession, setSelectedSession] =
     useState<CognitiveFailureImpactedSession | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [descriptionOpen, setDescriptionOpen] = useState(false);
   const theme = useTheme();
   const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
   const debouncedStartDate = useDebouncedValue(startDate, 500);
   const debouncedEndDate = useDebouncedValue(endDate, 500);
 
-  const {
-    data: applicationList,
-    isLoading: isApplicationLoading,
-    isError: isApplicationError
-  } = useApplicationsIoC();
-  const application = applicationList?.applications.find(
-    (item) => item.applicationName === applicationId
-  );
   const { data, isLoading, isError, error } = useCognitiveHealthDetails(
     applicationId,
     debouncedStartDate,
@@ -69,10 +52,6 @@ const ApplicationDetailsCognitiveHealth = () => {
       ),
     [applicationId]
   );
-
-  const applicationTitle = applicationId
-    .replace(/[-_]+/g, ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   const renderContent = () => {
     if (isLoading) {
@@ -236,25 +215,9 @@ const ApplicationDetailsCognitiveHealth = () => {
     <Box sx={pageGradientBottomSx}>
       <PageWithTitle
         title={
-          <Stack
-            direction="column"
-            sx={{ pb: 2, borderBottom: 1, borderColor: 'divider' }}
-          >
-            <Stack direction="row" alignItems="center" gap="8px">
-              <ButtonBase
-                aria-expanded={descriptionOpen}
-                aria-controls="application-description"
-                onClick={() => setDescriptionOpen((open) => !open)}
-                sx={{
-                  borderRadius: '4px',
-                  textAlign: 'left',
-                  '&.Mui-focusVisible': { outline: '2px solid currentColor' }
-                }}
-              >
-                <Typography variant="h5" sx={{ fontWeight: 400 }}>
-                  {applicationTitle}
-                </Typography>
-              </ButtonBase>
+          <ApplicationHeader
+            applicationId={applicationId}
+            action={
               <IconButton
                 size="small"
                 aria-label={filtersOpen ? 'Hide filters' : 'Show filters'}
@@ -265,42 +228,8 @@ const ApplicationDetailsCognitiveHealth = () => {
               >
                 <FilterListIcon fontSize="small" />
               </IconButton>
-              <Box sx={{ flex: 1 }} />
-              <IconButton
-                size="small"
-                aria-label={
-                  descriptionOpen
-                    ? 'Hide application description'
-                    : 'Show application description'
-                }
-                aria-expanded={descriptionOpen}
-                aria-controls="application-description"
-                onClick={() => setDescriptionOpen((open) => !open)}
-              >
-                {descriptionOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-              </IconButton>
-            </Stack>
-            <Box
-              id="application-description"
-              hidden={!descriptionOpen}
-              sx={{ pt: 1 }}
-            >
-              {isApplicationLoading ? (
-                <Typography variant="body2">Loading description...</Typography>
-              ) : isApplicationError ? (
-                <Typography variant="body2" color="error">
-                  Failed to load application description.
-                </Typography>
-              ) : !application ? (
-                <Typography variant="body2" color="error">
-                  Application not found.
-                </Typography>
-              ) : (
-                <Typography variant="body2">
-                  {application?.description || 'No description available.'}
-                </Typography>
-              )}
-            </Box>
+            }
+          >
             <Box
               id="cognitive-health-filters"
               hidden={!filtersOpen}
@@ -319,7 +248,7 @@ const ApplicationDetailsCognitiveHealth = () => {
                 />
               </Stack>
             </Box>
-          </Stack>
+          </ApplicationHeader>
         }
         showBreadcrumbs={false}
         sx={pageGradientContentSx}

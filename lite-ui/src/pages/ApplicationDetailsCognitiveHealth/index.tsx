@@ -22,7 +22,10 @@ import {
   IntervalPicker,
   PageWithTitle
 } from '@/components';
-import { useCognitiveHealthDetails } from '@/api/scopeApi';
+import {
+  useApplicationDisplayName,
+  useCognitiveHealthDetails
+} from '@/api/scopeApi';
 import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
 import { useOpenSessionDetails } from '@/hooks/useOpenSessionDetails';
@@ -36,6 +39,7 @@ const GAUGE_GLOW_SCALE = 0.4;
 
 const ApplicationDetailsCognitiveHealth = () => {
   const { applicationId = '' } = useParams();
+  const applicationName = useApplicationDisplayName(applicationId);
   const openSessionDetails = useOpenSessionDetails(
     applicationId,
     'Cognitive Health'
@@ -63,7 +67,7 @@ const ApplicationDetailsCognitiveHealth = () => {
   const breadcrumbItems = useMemo(
     () => [
       { text: 'Applications', link: PATHS.applications },
-      { text: applicationId, link: applicationDetailsPath },
+      { text: applicationName, link: applicationDetailsPath },
       {
         text: 'Cognitive Health',
         link: PATHS.applicationCognitiveHealth.replace(
@@ -72,7 +76,7 @@ const ApplicationDetailsCognitiveHealth = () => {
         )
       }
     ],
-    [applicationId, applicationDetailsPath]
+    [applicationId, applicationName, applicationDetailsPath]
   );
 
   const renderContent = () => {
@@ -227,7 +231,7 @@ const ApplicationDetailsCognitiveHealth = () => {
                 '&:hover': { textDecoration: 'underline' }
               }}
             >
-              {`< Back to ${applicationId}`}
+              {`< Back to ${applicationName}`}
             </Typography>
           </Stack>
         }

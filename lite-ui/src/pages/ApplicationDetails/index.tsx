@@ -22,24 +22,25 @@ const ApplicationDetails = () => {
   const { applicationId } = useParams();
 
   const { data: applicationList } = useApplicationsIoC();
-  const applicationDescription =
-    applicationList?.applications.find(
-      (application: Application) =>
-        application.applicationName === applicationId
-    )?.description ?? '';
+  const currentApplication = applicationList?.applications.find(
+    (application: Application) => application.applicationName === applicationId
+  );
+  const applicationDescription = currentApplication?.description ?? '';
+  const applicationTitle =
+    currentApplication?.displayName || (applicationId ?? '');
 
   const breadcrumbItems = useMemo(
     () => [
       { text: 'Applications', link: PATHS.applications },
       {
-        text: applicationId ?? '',
+        text: applicationTitle,
         link: PATHS.application.replace(
           ':applicationId',
           encodeURIComponent(applicationId ?? '')
         )
       }
     ],
-    [applicationId]
+    [applicationId, applicationTitle]
   );
 
   return (
@@ -53,7 +54,7 @@ const ApplicationDetails = () => {
                 color: theme.palette.vars.interactivePrimaryDefaultDefault
               }}
             >
-              {applicationId ?? ''}
+              {applicationTitle}
             </Typography>
             {applicationDescription && (
               <Typography variant={'body2'}>

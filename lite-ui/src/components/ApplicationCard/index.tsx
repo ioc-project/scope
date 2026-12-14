@@ -117,7 +117,7 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                   textOverflow: 'ellipsis'
                 }}
               >
-                {application.applicationName}
+                {application.displayName || application.applicationName}
                 {application.description && (
                   <CustomTooltip
                     title={

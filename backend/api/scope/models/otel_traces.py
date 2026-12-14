@@ -92,6 +92,8 @@ class ApplicationItem(BaseModel):
     """A single application with its computed metrics."""
 
     applicationName: str
+    # Human-readable name (the MAS node's ``name``) when it differs from the id ``applicationName``.
+    displayName: str = ""
     version: int = 1
     description: str = ""
     cost: float = 0.0

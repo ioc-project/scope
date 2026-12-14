@@ -57,6 +57,8 @@ export interface SessionWithMetrics extends Session {
 
 export interface Application {
   applicationName: string;
+  /** Human-readable name; falls back to `applicationName` (the id). */
+  displayName?: string;
   version: number;
   description: string;
   cost: number;

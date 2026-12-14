@@ -2,12 +2,7 @@
 #  SPDX-License-Identifier: Apache-2.0
 from .compare import KGCompareResult, compare_kg, read_kg_json, write_kg_json
 from .harness import (
-    Delta,
     HarnessReplay,
-    JsonlRowSource,
-    MemoryStore,
-    RowNormalizer,
-    RowStore,
     normalize_harness,
     read_jsonl,
 )
@@ -43,11 +38,6 @@ __all__ = [
     "nodes_edges_to_jsonld",
     "normalize",
     "normalize_harness",
-    "Delta",
-    "JsonlRowSource",
-    "MemoryStore",
-    "RowNormalizer",
-    "RowStore",
     "read_jsonl",
     "read_jsonld",
     "read_kg_json",

@@ -10,9 +10,11 @@ join to. ``MemoryFacts`` is for tests; ``Neo4jFacts`` keeps facts and graph in N
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Protocol
 
 Row = dict[str, Any]
+SAFE_TYPE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class Facts(Protocol):
@@ -80,15 +82,13 @@ class MemoryFacts:
 
 class Neo4jFacts:
     """Facts are RnFact nodes, separate from the graph nodes; graph writes go through the
-    same conservative upsert and delete as norm_worker's Neo4jRowStore."""
+    conservative upsert and delete: only edges this engine wrote are removed, and a node only
+    when nothing else points at it (a Processing node, for one, is shared between captures)."""
 
     LABEL = "RnFact"
 
     def __init__(self, connector: Any) -> None:
-        from norm_worker.row_store import Neo4jRowStore
-
         self.db = connector
-        self.graph = Neo4jRowStore(connector)
         self.db.execute_command(
             f"CREATE INDEX rn_fact_key IF NOT EXISTS FOR (f:{self.LABEL}) ON (f.key)"
         )
@@ -135,7 +135,23 @@ class Neo4jFacts:
         return linked
 
     def apply(self, upsert_nodes, upsert_edges, delete_nodes, delete_edges) -> None:
-        self.graph.apply(upsert_nodes, upsert_edges, delete_nodes, delete_edges)
+        from scope.client.dal import ingest_normalized_kg
+
+        for edge_type, source, target in delete_edges:
+            if SAFE_TYPE.match(edge_type):
+                self.db.execute_command(
+                    f"MATCH (a {{id: $a}})-[r:{edge_type}]->(b {{id: $b}}) DELETE r",
+                    {"a": source, "b": target},
+                )
+        if delete_nodes:
+            self.db.execute_command(
+                "MATCH (n) WHERE n.id IN $ids AND NOT (n)--() DELETE n",
+                {"ids": delete_nodes},
+            )
+        if (upsert_nodes or upsert_edges) and not ingest_normalized_kg(
+            self.db, upsert_nodes, upsert_edges, override=False
+        ):
+            raise RuntimeError("Neo4j write did not succeed.")
 
     def scan(self, prefix: str) -> list[tuple[str, Any]]:
         rows = self.db.execute(

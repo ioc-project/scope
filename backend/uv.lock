@@ -4496,7 +4496,6 @@ dependencies = [
     { name = "ioc-scope-api" },
     { name = "ioc-scope-norm", extra = ["graph"] },
     { name = "ioc-scope-ontology" },
-    { name = "norm-worker" },
     { name = "python-dotenv" },
 ]
 
@@ -4511,7 +4510,6 @@ requires-dist = [
     { name = "ioc-scope-api", editable = "api" },
     { name = "ioc-scope-norm", extras = ["graph"], editable = "norm" },
     { name = "ioc-scope-ontology", editable = "../ontology" },
-    { name = "norm-worker", editable = "workers/norm-worker" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
 ]

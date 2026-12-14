@@ -14,7 +14,6 @@ dependencies = [
     "ioc-scope-norm[graph]",
     "ioc-scope-api",
     "ioc-scope-ontology>=1.1.0",
-    "norm-worker",
     "python-dotenv>=1.0.0",
     "click>=8.0.0",
 ]

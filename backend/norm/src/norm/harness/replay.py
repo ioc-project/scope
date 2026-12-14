@@ -1497,7 +1497,9 @@ class _Replay:
         ):
             self.edge(edge, owner, state)
         transition = self.node(
-            N.Transition(id=self.identity("transition", "container-boundary", owner), sessionId=session)
+            N.Transition(
+                id=self.identity("transition", "container-boundary", owner), sessionId=session
+            )
         )
         self.edge(E.inputTo, initial, transition)
         self.edge(E.leadsTo, transition, final)

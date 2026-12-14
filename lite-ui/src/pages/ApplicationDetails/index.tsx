@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useMemo } from 'react';
 import { Box, Stack, Typography, useTheme } from '@mui/material';
 import { useParams } from 'react-router-dom';
 import {
@@ -12,62 +11,22 @@ import {
   PageWithTitle,
   StaticTopology
 } from '@/components';
-import { useApplicationsIoC } from '@/api/scopeApi';
+import { ApplicationHeader } from '@/components/ApplicationHeader';
 import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
-import { PATHS } from '@/routes/routes.tsx';
-import type { Application } from '@/types/scope.type';
 
 const ApplicationDetails = () => {
   const theme = useTheme();
-  const { applicationId } = useParams();
-
-  const { data: applicationList } = useApplicationsIoC();
-  const currentApplication = applicationList?.applications.find(
-    (application: Application) => application.applicationName === applicationId
-  );
-  const applicationDescription = currentApplication?.description ?? '';
-  const applicationTitle =
-    currentApplication?.displayName || (applicationId ?? '');
-
-  const breadcrumbItems = useMemo(
-    () => [
-      { text: 'Applications', link: PATHS.applications },
-      {
-        text: applicationTitle,
-        link: PATHS.application.replace(
-          ':applicationId',
-          encodeURIComponent(applicationId ?? '')
-        )
-      }
-    ],
-    [applicationId, applicationTitle]
-  );
+  const { applicationId = '' } = useParams();
 
   return (
     <Box sx={pageGradientBottomSx}>
       <PageWithTitle
-        title={
-          <Stack direction={'column'} alignItems={'flex-start'} gap={'4px'}>
-            <Typography
-              variant={'h5'}
-              sx={{
-                color: theme.palette.vars.interactivePrimaryDefaultDefault
-              }}
-            >
-              {applicationTitle}
-            </Typography>
-            {applicationDescription && (
-              <Typography variant={'body2'}>
-                {applicationDescription}
-              </Typography>
-            )}
-          </Stack>
-        }
-        breadcrumbItems={breadcrumbItems}
+        title={<ApplicationHeader applicationId={applicationId} />}
+        showBreadcrumbs={false}
         sx={pageGradientContentSx}
       >
         <Stack direction={'column'} gap={'32px'} sx={{ height: '100%' }}>
-          <ApplicationOverview applicationId={applicationId ?? ''} />
+          <ApplicationOverview applicationId={applicationId} />
           <Stack direction={'column'} gap={'16px'}>
             <Stack direction={'column'} gap={'4px'}>
               <Typography
@@ -78,7 +37,7 @@ const ApplicationDetails = () => {
               </Typography>
               <Typography variant={'h6'}>Protocol Impact</Typography>
             </Stack>
-            <ApplicationProtocolImpact applicationId={applicationId ?? ''} />
+            <ApplicationProtocolImpact applicationId={applicationId} />
           </Stack>
           <Stack direction={'column'} gap={'16px'} sx={{ flex: 1 }}>
             <Typography variant={'h6'}>Multi-agent system Topology</Typography>

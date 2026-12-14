@@ -88,8 +88,13 @@ const FlowDivider = ({
   );
 };
 
-export const ConversationTab = () => {
-  const { sessionId } = useParams();
+export const ConversationTab = ({
+  sessionId: selectedSessionId
+}: {
+  sessionId?: string;
+} = {}) => {
+  const { sessionId: routeSessionId } = useParams();
+  const sessionId = selectedSessionId ?? routeSessionId;
   const theme = useTheme();
   const { data, isLoading, error } = useAgentConversation(sessionId ?? '');
   // null = "not yet touched by the user" -- every agent turn starts collapsed

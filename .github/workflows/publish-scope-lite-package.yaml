@@ -62,21 +62,22 @@ jobs:
       - name: Build the UI into the package
         run: backend/lite/scripts/bundle_ui.sh
 
+      # Wheel only: the SCOPE libraries are copied in from their sibling directories (hatch force-include),
+      # which a wheel built from an sdist could not find.
       - name: Build package
-        run: pyproject-build backend/lite
+        run: pyproject-build --wheel backend/lite
 
       - name: Check package
         run: |
           uvx twine check backend/lite/dist/*
           backend/lite/scripts/check_wheel.sh backend/lite/dist/*.whl
 
-      # PyPI rejects a package that depends on a URL, and the dependencies of
-      # ioc-scope-lite may still point at git branches while it is developed.
+      # PyPI rejects a package that depends on a URL: the SCOPE libraries are bundled, not referenced.
       - name: Refuse to publish direct-URL dependencies
         if: env.PUBLISH == 'true'
         run: |
           if unzip -p backend/lite/dist/*.whl '*.dist-info/METADATA' | grep -E '^Requires-Dist: .* @ '; then
-            echo "::error::ioc-scope-lite depends on URLs; point them at released packages before publishing"
+            echo "::error::ioc-scope-lite depends on URLs; bundle or release them before publishing"
             exit 1
           fi
 

@@ -32,6 +32,23 @@ Guide and settings: [docs/tutorials/scope-lite.md](../../docs/tutorials/scope-li
 
 How a session goes from spans to the graph and the analysis jobs: [docs/how-it-works.md](docs/how-it-works.md).
 
+## Packaging
+
+The wheel is self-contained: the SCOPE libraries (`norm`, `scope` (api), `mce`, `scope_retention`,
+`symbolic_extractor`, `failure_detection`, `cognition_protocols_worker`, `worker_base`) are copied in from
+their sibling directories by hatch's `force-include` in `pyproject.toml`, and the Lite UI is copied into
+`scope_lite/ui_dist`. Only third-party packages are listed as dependencies, so keep that list in step with the
+bundled libraries' `pyproject.toml`. The ACCORD/CONCORD metric packages come from the cognition-protocols
+repository and are copied under `vendor/` (see the commit noted in `pyproject.toml`).
+
+```bash
+backend/lite/scripts/bundle_ui.sh          # build lite-ui into src/scope_lite/ui_dist
+cd backend && uv build --wheel --package ioc-scope-lite   # wheel in backend/dist
+backend/lite/scripts/check_wheel.sh backend/dist/*.whl
+```
+
+Build the wheel only, not an sdist: the copied paths are relative to the repository.
+
 ## Reuse, not copy
 
 The logic lives in the libraries the workers use: `norm`, `mce.client.MCEWorkerService`, and

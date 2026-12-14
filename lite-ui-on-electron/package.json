@@ -1,0 +1,27 @@
+{
+  "name": "scope-lite-desktop",
+  "version": "1.0.0",
+  "description": "Desktop shell (Electron) for the SCOPE Lite dashboard",
+  "private": true,
+  "main": "main.js",
+  "license": "Apache-2.0",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "build:ui": "cd ../lite-ui && corepack enable && yarn install --immutable && yarn build",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "directories": { "output": "out" },
+    "appId": "com.ioc-project.scope-lite-desktop",
+    "productName": "SCOPE Lite",
+    "files": ["main.js", "package.json"],
+    "mac": { "category": "public.app-category.developer-tools" },
+    "linux": { "target": ["AppImage"], "category": "Development" },
+    "win": { "target": ["nsis"] }
+  }
+}

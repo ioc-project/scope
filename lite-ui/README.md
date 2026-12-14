@@ -51,7 +51,7 @@ All under the API base URL (`/api/v1`):
 
 | Route | Backing store |
 |---|---|
-| `GET /ui/applications` | Neo4j |
+| `GET /ui/applications-overview` | Neo4j |
 | `GET /applications/{id}/sessions_with_stateful_eval` | Neo4j |
 | `GET /applications/{id}/agent-tools` | Neo4j |
 | `GET /applications/{id}/topology` | ClickHouse |

@@ -110,6 +110,16 @@ class ApplicationsResponse(BaseModel):
     applications: list[ApplicationItem]
 
 
+class ApplicationOverview(ApplicationItem):
+    detections: int = Field(ge=0)
+    risks: int = Field(ge=0)
+    healthScore: int = Field(ge=0, le=100)
+
+
+class ApplicationsOverviewResponse(BaseModel):
+    applications: list[ApplicationOverview]
+
+
 class UniqueAgentPerSession(BaseModel):
     """A single agent entry returned by ``get_session_agents``."""
 

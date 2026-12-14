@@ -15,10 +15,7 @@ import {
   ApplicationProtocolImpact,
   SessionStatefulEval
 } from '@/types/scope.type';
-import {
-  ApplicationsResponse,
-  ApplicationsIoCResponse
-} from '@/types/scopeApi.type';
+import { ApplicationsIoCResponse } from '@/types/scopeApi.type';
 import {
   buildCognitiveHealth,
   buildCognitiveHealthDetails,
@@ -32,42 +29,20 @@ const OCE_API_BASE_URL = window.restApiUrl ?? import.meta.env.VITE_REST_API_URL;
 
 // const OCE_API_BASE_URL_DEV = 'http://localhost:10000';
 
-const fetchApplications = async (): Promise<ApplicationsResponse> => {
-  const response = await fetch(`${OCE_API_BASE_URL}/ui/applications`);
+export const fetchApplicationsIoC =
+  async (): Promise<ApplicationsIoCResponse> => {
+    const response = await fetch(
+      `${OCE_API_BASE_URL}/ui/applications-overview`
+    );
 
-  if (!response.ok) {
-    throw new Error(`Failed to fetch applications: ${response.statusText}`);
-  }
+    if (!response.ok) {
+      throw new Error(`Failed to fetch applications: ${response.statusText}`);
+    }
 
-  const data = await response.json();
+    const data = await response.json();
 
-  return data;
-};
-
-// Mocked applications endpoint: the applications with their `detections` and
-// `risks` counts and `healthScore`. Fetches the real applications and adds the
-// three fields.
-// TODO: replace with a real endpoint (proposed: GET /ui/applications-overview).
-const fetchApplicationsIoC = async (): Promise<ApplicationsIoCResponse> => {
-  const { applications } = await fetchApplications();
-
-  return {
-    applications: applications.map((application) => {
-      const hash = hashString(application.applicationName);
-      // The health score is the average of the quality, performance and
-      // cognitive health scores (mocked here).
-      const quality = hash % 101;
-      const performance = (hash >>> 4) % 101;
-      const cognitiveHealth = (hash >>> 8) % 101;
-      return {
-        ...application,
-        detections: hash % 40,
-        risks: (hash >>> 3) % 120,
-        healthScore: Math.round((quality + performance + cognitiveHealth) / 3)
-      };
-    })
+    return data;
   };
-};
 
 export const useApplicationsIoC = () => {
   return useQuery<ApplicationsIoCResponse>({
@@ -299,15 +274,6 @@ export const useCognitiveHealth = (
       ),
     enabled: Boolean(applicationId)
   });
-};
-
-// Small stable string hash, to derive mocked values from real session ids.
-const hashString = (value: string): number => {
-  let hash = 0;
-  for (let i = 0; i < value.length; i++) {
-    hash = (hash * 31 + value.charCodeAt(i)) >>> 0;
-  }
-  return hash;
 };
 
 export const useCognitiveHealthDetails = (

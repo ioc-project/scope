@@ -26,9 +26,12 @@ from scope.client._semanticgroups import SemanticGroupsClient
 from scope.client._sessions import SessionsClient
 from scope.client._symbolic import SymbolicClient
 from scope.client._ui import UIClient
+from scope.client.applications_overview import build_application_overview
 from scope.client.base import SCOPEAPIClient
 from scope.connectors.base import Connector
+from scope.core.exceptions import ValidationError
 from scope.interfaces.metrics_provider import MetricsProvider
+from scope.models.otel_traces import ApplicationsOverviewResponse
 from scope.query_builders.types import Dialect
 
 
@@ -89,6 +92,48 @@ class LocalClient(
             from scope.providers import SCOPEMetricsProvider
 
             self.metrics_provider = SCOPEMetricsProvider(db=self.db)
+
+    def get_applications_overview(
+        self,
+        *,
+        start_time: int | None = None,
+        end_time: int | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ApplicationsOverviewResponse:
+        """Enrich the existing application list with stateful counts and health."""
+        if start_time is not None and end_time is not None and start_time > end_time:
+            raise ValidationError("start_time must not exceed end_time")
+        start = str(start_time) if start_time is not None else None
+        end = str(end_time) if end_time is not None else None
+        applications = self.get_applications(
+            start_time=start, end_time=end, limit=limit, offset=offset
+        ).applications
+        if not applications:
+            return ApplicationsOverviewResponse(applications=[])
+
+        counts = {
+            item["applicationName"]: item
+            for item in self.get_applications_with_stateful_eval(
+                start_time=start_time, end_time=end_time
+            )
+        }
+        return ApplicationsOverviewResponse(
+            applications=[
+                build_application_overview(
+                    application,
+                    self.get_application_metrics_summary(application.applicationName),
+                    self.get_application_sessions_with_cognition_protocols(
+                        application_id=application.applicationName,
+                        start_time=start or "",
+                        end_time=end or "",
+                    ).sessions,
+                    detections=counts.get(application.applicationName, {}).get("totalFatal", 0),
+                    risks=counts.get(application.applicationName, {}).get("totalMinor", 0),
+                )
+                for application in applications
+            ]
+        )
 
     @classmethod
     def from_settings(

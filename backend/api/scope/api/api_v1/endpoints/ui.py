@@ -16,6 +16,7 @@ from scope.core.config import settings
 from scope.dependencies import get_db, get_neo4j_db, get_redis
 from scope.models.otel_traces import (
     ApplicationNamesResponse,
+    ApplicationsOverviewResponse,
     ApplicationsResponse,
 )
 
@@ -78,6 +79,34 @@ def get_applications(
         fetch=lambda: ui_client.get_applications(
             start_time=start_time or None,
             end_time=end_time or None,
+            limit=limit,
+            offset=offset,
+        ),
+        ttl=settings.CACHE_TTL_SECONDS,
+        enabled=settings.CACHE_ENABLED,
+    )
+
+
+@router.get("/applications-overview", response_model=ApplicationsOverviewResponse)
+def get_applications_overview(
+    start_time: int | None = Query(None, description="Start time in epoch seconds"),
+    end_time: int | None = Query(None, description="End time in epoch seconds"),
+    limit: int = Query(50, ge=0),
+    offset: int = Query(0, ge=0),
+    ui_client=Depends(_kg_client),  # noqa: B008
+    redis_client: redis_lib.Redis = Depends(get_redis),  # noqa: B008
+) -> Any:
+    """Return applications with stateful detections, risks and overall health."""
+    key = make_cache_key(
+        "ui:applications-overview",
+        {"start": start_time, "end": end_time, "limit": limit, "offset": offset},
+    )
+    return cached(
+        redis_client=redis_client,
+        key=key,
+        fetch=lambda: ui_client.get_applications_overview(
+            start_time=start_time,
+            end_time=end_time,
             limit=limit,
             offset=offset,
         ),

@@ -32,6 +32,29 @@ The API will be available at **http://127.0.0.1:8000**.
 
 OpenAPI specification docs are available at **http://127.0.0.1:8000/docs**.
 
+## Applications overview
+
+`GET /api/v1/ui/applications-overview` returns the same applications and existing fields as
+`GET /api/v1/ui/applications`, plus:
+
+- `detections` and `risks`: respectively `totalFatal` and `totalMinor` from the stateful-evaluation
+  application totals. Applications without stateful evaluations have zero counts.
+- `healthScore`: the rounded mean of quality, performance and cognitive health (0–100).
+  Quality averages the per-metric means from the metrics summary and multiplies by 100. Performance averages
+  `1 - LLMErrorRate`, `1 - ToolErrorRate`, `WorkflowEfficiency` and `1 / (1 + CyclesCount)`,
+  each using its metric's mean value, then multiplies by 100. Cognitive health subtracts the mean
+  session failure weight from 1, then multiplies by 100; the highest-confidence failure in each session
+  supplies its weight (`low`: 1/3, `medium`: 2/3, `high`: 1; no failures: 0).
+  The three category scores are rounded before their mean, matching the Lite UI gauges.
+  An empty quality/performance category or no cognitive sessions scores zero.
+
+The endpoint accepts optional `start_time` and `end_time` (epoch seconds), `limit` (default 50)
+and `offset` (default 0). Application selection, stateful totals and cognitive sessions use the
+requested range; quality/performance use the same all-time data as the existing summary endpoint.
+It reads Neo4j directly through the existing clients and uses the configured Redis cache; no
+per-application summary requests from the browser are needed. The existing applications endpoint
+is unchanged.
+
 ## Cognition Fabric endpoints
 
 `SCOPE_ENABLE_COGNITION_FABRIC_ENDPOINTS` is read at startup and defaults to `false`.

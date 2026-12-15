@@ -21,6 +21,19 @@ def test_init_creates_state_and_keeps_existing_files(monkeypatch, tmp_path, caps
     assert env.read_text() == "NEO4J_PASSWORD=mine\n"
 
 
+def test_init_template_turns_on_content_and_sets_the_idle_timeout_and_retention(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCOPE_LITE_HOME", str(tmp_path / "home"))
+    cli.main(["init"])
+    lines = (tmp_path / "home" / ".env").read_text().splitlines()
+    for line in (line for line in lines if line and not line.startswith("#")):
+        key, _, value = line.partition("=")
+        monkeypatch.setenv(key, value)
+    config = LiteConfig.from_env()
+    assert config.harness_content_enabled()
+    assert config.idle_timeout_seconds == 120
+    assert (config.retention_max_age_days, config.retention_max_sessions) == (21, 100)
+
+
 def test_status_reports_a_running_daemon_and_a_stopped_one(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("SCOPE_LITE_HOME", str(tmp_path))
     daemon = Daemon(LiteConfig(home=tmp_path, port=0), ingest=lambda *a: True, follow_ups=())

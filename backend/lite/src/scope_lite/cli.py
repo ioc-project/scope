@@ -34,7 +34,12 @@ NEO4J_PASSWORD=change-me
 # MCE metrics scored by a judge model (AnswerRelevancy, GoalSuccessRate, ...): on, off, or auto (on when a model is set):
 # SCOPE_LITE_MCE_JUDGE=auto
 # Keep the prompts, replies and tool I/O of Claude Code and Codex in the graph (they must also export them): on or off:
-# SCOPE_LITE_HARNESS_CONTENT=off
+SCOPE_LITE_HARNESS_CONTENT=on
+# A session that has been silent this long (seconds) is closed and analysed:
+SCOPE_LITE_IDLE_TIMEOUT_SECONDS=120
+# Remove sessions older than this many days, and keep at most this many sessions (oldest go first):
+SCOPE_LITE_RETENTION_MAX_AGE_DAYS=21
+SCOPE_LITE_RETENTION_MAX_SESSIONS=100
 # The dashboard (the SCOPE API and the Lite UI) listens here; SCOPE_LITE_UI=off turns it off:
 # SCOPE_LITE_UI_PORT=8088
 """

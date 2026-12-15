@@ -41,6 +41,8 @@ class Facts(Protocol):
 
     def sessions(self) -> set[str]: ...
 
+    def set_status(self, node_ids: list[str], status: str) -> None: ...
+
     def drop(self, prefix: str = "") -> None: ...
 
 
@@ -87,6 +89,11 @@ class MemoryFacts:
         return {
             unquote(k[3:].split("/", 1)[0]) for k in self.facts if k.startswith("rn:")
         }
+
+    def set_status(self, node_ids: list[str], status: str) -> None:
+        for node_id in node_ids:
+            if node_id in self.graph_nodes:
+                self.graph_nodes[node_id]["status"] = status
 
     def drop(self, prefix: str = "") -> None:
         for key in [k for k in self.facts if k.startswith(prefix)]:
@@ -186,6 +193,13 @@ class Neo4jFacts:
             "RETURN DISTINCT split(substring(f.key, 3), '/')[0] AS session"
         )
         return {unquote(r["session"]) for r in rows}
+
+    def set_status(self, node_ids: list[str], status: str) -> None:
+        if node_ids:
+            self.db.execute_command(
+                "MATCH (n:Session) WHERE n.id IN $ids SET n.status = $status",
+                {"ids": node_ids, "status": status},
+            )
 
     def drop(self, prefix: str = "") -> None:
         self.db.execute_command(

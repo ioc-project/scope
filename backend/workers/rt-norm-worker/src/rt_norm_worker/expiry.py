@@ -25,8 +25,11 @@ class IdleExpiry:
         lock: threading.RLock,
         *,
         clock: Callable[[], float] = time.monotonic,
+        on_close: Callable[[str], bool] | None = None,
     ) -> None:
         self.facts, self.idle, self.lock, self.clock = facts, idle, lock, clock
+        # Called with the session just before its facts are deleted: marks it done.
+        self.on_close = on_close
         self.timers: dict[str, threading.Timer] = {}
         self.deadline: dict[str, float] = {}
         self.stats: Counter[str] = Counter()
@@ -64,6 +67,7 @@ class IdleExpiry:
                 self._arm(session, remaining)
                 return
             try:
+                done = self.on_close(session) if self.on_close else None
                 self.facts.drop(session_prefix(session))
             except Exception:
                 log.exception(
@@ -76,8 +80,15 @@ class IdleExpiry:
             self.deadline.pop(session, None)
             self.reopened.discard(session)
             self.stats["expired"] += 1
+            self.stats["done" if done else "kept_running"] += bool(self.on_close)
             log.info(
-                "session %r idle for %ss: working facts deleted", session, self.idle
+                "session %r idle for %ss: working facts deleted%s",
+                session,
+                self.idle,
+                {
+                    True: ", status done",
+                    False: ", status kept running (placeholders)",
+                }.get(done, ""),
             )
 
     def stop(self) -> None:

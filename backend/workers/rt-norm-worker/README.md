@@ -195,6 +195,16 @@ parent that arrived before the expiry is no longer known, and the manifest of wh
 written is gone. It can overwrite a turn with a thinner one or add a duplicate. `rt-norm`
 counts these as `late_spans`, and logs a warning once each time a session reopens.
 
+### Session status
+
+Every Session node has a `status`. rt-norm writes `running` when it creates the session and on
+every rebuild. When the idle timer fires, just before the `RnFact` nodes are deleted, the status
+becomes `done`, unless a placeholder turn is still standing in for a Codex span that never
+arrived: then the session stays `running`, because its graph is known to be incomplete. A span
+that arrives after the session was marked `done` sets it back to `running` until the next
+expiry. With `--idle-timeout 0` nothing ever marks a session done. A whole capture normalized by
+`norm` (or `row-norm`) is `done`.
+
 ## Limits
 
 - A row without `ioc.session.id` is handled on its own, apart from its session.

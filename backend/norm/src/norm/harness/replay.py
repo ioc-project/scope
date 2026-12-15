@@ -295,11 +295,14 @@ class _Replay:
         logs: Iterable[Row],
         content: bool,
         placeholders: bool = False,
+        session_status: str = "done",
     ):
         self.capture = capture
         # Row-by-row use: a Codex call whose turn span has not arrived gets a placeholder turn
         # built from the call itself; the real turn span later writes the same node ids.
         self.placeholders = placeholders
+        # A whole capture is normalized after the fact ("done"); a live feed says "running".
+        self.session_status = session_status
         self.content = content
         self.counts: Counter[str] = Counter()
         self.spans: dict[tuple[str, str], Signal] = {}
@@ -1677,7 +1680,10 @@ class _Replay:
                 endTime=end,
                 duration=(end - start) * 1000,
             )
-            self.node(N.Session(id=session, name=session, **fields), execution=True)
+            self.node(
+                N.Session(id=session, name=session, status=self.session_status, **fields),
+                execution=True,
+            )
             self.node(N.MAS(id=mas, name=mas))
             self.node(N.MASCall(id=mas_call, name=mas_call, **fields), execution=True)
             self.edge(E.executesSession, session, mas)

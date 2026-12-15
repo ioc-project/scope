@@ -9,6 +9,11 @@ Versioning starts at `1.0.0` with this open-source release.
 
 ## [Unreleased]
 
+### Added
+
+- `neurosymbolic-ontology.ttl`: `mas:status` also applies to `Session`, with the values `running` and `done`
+  (`mas:SessionStatusShape`). It is required: every Session carries one.
+
 ### Fixed
 
 - `neurosymbolic-ontology.ttl`: `successCriteria` (`Goal`) and `acceptanceCriteria` (`Task`) are marked

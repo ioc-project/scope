@@ -85,6 +85,10 @@ def post(base, path, body, content_type="application/x-protobuf", headers=None):
 
 def batch(rows):
     replay = normalize_harness(CAP, traces=rows, include_content=True)
+    # A live feed says "running"; the batch says "done" (see test_expiry for the switch).
+    for node in replay.nodes:
+        if node["node_type"] == "Session":
+            node["status"] = "running"
     return {n["id"]: n for n in replay.nodes}, {
         (e["edge_type"], e["from_id"], e["to_id"]): e for e in replay.edges
     }

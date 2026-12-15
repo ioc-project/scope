@@ -28,7 +28,11 @@ class Pipeline:
         self.capture, self.facts = capture, facts
         self.stats: Counter[str] = Counter()
         self.lock = threading.RLock()  # rows, and the timers' deletes, go one at a time
-        self.expiry = IdleExpiry(facts, idle, self.lock) if idle > 0 else None
+        self.expiry = (
+            IdleExpiry(facts, idle, self.lock, on_close=self._close)
+            if idle > 0
+            else None
+        )
         if self.expiry:
             self.expiry.start()
 
@@ -50,6 +54,11 @@ class Pipeline:
                 if self.expiry:
                     self.expiry.touch(engine.part)
 
+    def _close(self, session: str) -> bool:
+        """Before a session's facts are deleted: its Session node becomes ``done``, unless a
+        placeholder shows that a span is still missing."""
+        return RowEngine(self.capture, self.facts).close(session)
+
     def _note_late(self, row: Row) -> None:
         """A span of a session whose facts expired is placed with only what it says itself, so
         it is counted and logged: ``late_spans``, and once per reopening ``reopened_sessions``."""
@@ -63,6 +72,9 @@ class Pipeline:
             if not self.facts.has_node(node):
                 return  # a session never seen before, not one that expired
             self.expiry.reopened.add(session)
+            self.facts.set_status(
+                [node], "running"
+            )  # it is running again until it expires
             self.stats["reopened_sessions"] += 1
             log.warning(
                 "session %r sent a span after its working facts were deleted (idle %ss): "

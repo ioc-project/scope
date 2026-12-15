@@ -308,15 +308,37 @@ class RowEngine:
     # ---- run norm's rules over the facts, write the difference ------------------------------
 
     def _reconcile(self, payloads: dict[str, str]) -> None:
+        rp = self._replay()
+        self._write(rp, payloads)
+
+    def _replay(self) -> _Replay:
+        """The graph of this session's stored facts, its Session still ``running``."""
         traces, logs = [], []
         for _, members in self.facts.scan(f"{self.ns}row:"):
             for kind, row in members:
                 (traces if kind == "trace" else logs).append(row)
         rp = _Replay(
-            self.capture, traces, logs, self.include_content, placeholders=True
+            self.capture,
+            traces,
+            logs,
+            self.include_content,
+            placeholders=True,
+            session_status="running",
         )
         rp.run()
-        self._write(rp, payloads)
+        return rp
+
+    def close(self, session: str) -> bool:
+        """The session sent nothing for the idle time: mark its Session node ``done``, unless
+        a placeholder turn still stands in for a span that never arrived (then it stays
+        ``running``). Returns whether it was marked done. Call it before the facts go."""
+        self.part, self.ns = session, session_prefix(session)
+        rp = self._replay()
+        if rp.counts["placeholder_codex_turn"]:
+            return False
+        ids = [i for i, n in rp.nodes.items() if n.get("node_type") == "Session"]
+        self.facts.set_status(ids, "done")
+        return True
 
     def _resolve(self, nodes: dict[str, Row], payloads: dict[str, str]) -> None:
         """Put the real text back into State nodes: from this row, else from the node as written."""

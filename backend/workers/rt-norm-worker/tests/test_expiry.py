@@ -114,3 +114,43 @@ def test_a_new_session_and_an_ongoing_one_are_not_late():
     pipeline.handle("trace", [span("00000000000000c1", "", "fs.read_file")])
     assert pipeline.stats["late_spans"] == 0
     pipeline.close()
+
+
+def session_status(facts):
+    return {
+        n["status"] for n in facts.graph_nodes.values() if n["node_type"] == "Session"
+    }
+
+
+def test_a_session_is_running_until_its_facts_expire_then_done():
+    facts = MemoryFacts()
+    pipeline = Pipeline("c", facts, idle=0.3)
+    pipeline.handle("trace", ROWS)
+    assert session_status(facts) == {"running"}
+    assert wait_until(lambda: not of_session(facts, "sess-1"))
+    assert session_status(facts) == {"done"}
+    assert pipeline.expiry.stats["done"] == 1
+    pipeline.close()
+
+
+def test_a_placeholder_turn_keeps_the_session_running():
+    facts = MemoryFacts()
+    pipeline = Pipeline("c", facts, idle=0.3)
+    pipeline.handle(
+        "trace", ROWS[:2]
+    )  # the turn spans never arrive: a placeholder stands in
+    assert session_status(facts) == {"running"}
+    assert wait_until(lambda: not of_session(facts, "sess-1"))
+    assert session_status(facts) == {"running"}
+    assert pipeline.expiry.stats["kept_running"] == 1
+    pipeline.close()
+
+
+def test_a_new_span_after_expiry_makes_the_session_running_again():
+    facts = MemoryFacts()
+    pipeline = Pipeline("c", facts, idle=0.3)
+    pipeline.handle("trace", ROWS)
+    assert wait_until(lambda: session_status(facts) == {"done"})
+    pipeline.handle("trace", [span("00000000000000b1", "", "fs.read_file")])
+    assert session_status(facts) == {"running"}
+    pipeline.close()

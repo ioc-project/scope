@@ -31,6 +31,9 @@ const ApplicationDetailsCognitiveFailureMap = lazy(
   () => import('@/pages/ApplicationDetailsCognitiveFailureMap')
 );
 const SessionDetails = lazy(() => import('@/pages/SessionDetails'));
+const InteractiveGraphTest = lazy(() =>
+  import('@/test/graph_test').then((mod) => ({ default: mod.InteractiveGraphTest }))
+);
 
 // import AgentDetailsPopulation from '@/pages/AgentDetailsPopulation';
 // import { agentDetailsRoutes } from '@/pages/AgentDetailsPopulation/AgentDetailsSideBarItemList.tsx';
@@ -69,7 +72,8 @@ export const PATHS = {
 
   controlPanel: '/control-panel',
   kgInspector: '/kg-inspector',
-  kgInspectorG6: '/g6-kg-inspector'
+  kgInspectorG6: '/g6-kg-inspector',
+  testGraph: '/test/graph'
 };
 
 export const SETTINGS_PATHS = {};
@@ -186,6 +190,11 @@ export const routes: {
         //   children: agentDetailsRoutes
         // }
       ]
+    },
+    {
+      name: 'TestGraph',
+      path: PATHS.testGraph,
+      element: <InteractiveGraphTest />
     }
   ],
   unauthenticated: []

@@ -229,7 +229,7 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                         color: theme.palette.vars.negativeIconDefault
                       }}
                     >
-                      {application.detections ?? 0}
+                      {application.detections ?? '-'}
                     </Typography>
                     <Typography variant="caption" sx={{ textAlign: 'center' }}>
                       Cognitive Detections
@@ -259,7 +259,7 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                         color: theme.palette.vars.warningIconDefault
                       }}
                     >
-                      {application.risks ?? 0}
+                      {application.risks ?? '-'}
                     </Typography>
                     <Typography variant="caption" sx={{ textAlign: 'center' }}>
                       Cognitive Risks

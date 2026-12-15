@@ -120,7 +120,7 @@ export const withSessionTotals = (
 
 // Detections are the failures that happened, risks the ones that could. A
 // failure without a level (not from a rule-based detector) is a detection.
-const countLevels = (failures: CognitiveFailure[]) => {
+export const countLevels = (failures: CognitiveFailure[]) => {
   const risks = failures.filter((failure) => failure.level === 'risk').length;
   return { detections: failures.length - risks, risks };
 };

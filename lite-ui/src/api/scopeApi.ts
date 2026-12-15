@@ -19,6 +19,11 @@ import {
   ApplicationsResponse,
   ApplicationsIoCResponse
 } from '@/types/scopeApi.type';
+import { useTimeRangeStore } from '@/store';
+import {
+  ApplicationOverview,
+  buildApplicationOverview
+} from '@/utils/applicationOverview';
 import {
   buildCognitiveHealth,
   buildCognitiveHealthDetails,
@@ -44,35 +49,52 @@ const fetchApplications = async (): Promise<ApplicationsResponse> => {
   return data;
 };
 
-// Mocked applications endpoint: the applications with their `detections` and
-// `risks` counts and `healthScore`. Fetches the real applications and adds the
-// three fields.
-// TODO: replace with a real endpoint (proposed: GET /ui/applications-overview).
-const fetchApplicationsIoC = async (): Promise<ApplicationsIoCResponse> => {
+// The applications with their cognitive detections and risks and their health
+// score, computed for the time range of the other pages from what they show:
+// the failure detection results of the sessions, and the quality, performance
+// and cognitive health scores. A figure that cannot be computed is `null`.
+// TODO: a single endpoint (proposed: GET /ui/applications-overview) would save one
+// request pair per application.
+const fetchApplicationOverview = async (
+  applicationId: string,
+  startTime: number,
+  endTime: number
+): Promise<ApplicationOverview> => {
+  const [summary, sessions] = await Promise.allSettled([
+    fetchApplicationSummaryMetrics(applicationId, startTime, endTime),
+    fetchSessionsWithCognition(applicationId, startTime, endTime)
+  ]);
+  return buildApplicationOverview(
+    summary.status === 'fulfilled' ? summary.value : null,
+    sessions.status === 'fulfilled' ? sessions.value : null
+  );
+};
+
+const fetchApplicationsIoC = async (
+  startTime: number,
+  endTime: number
+): Promise<ApplicationsIoCResponse> => {
   const { applications } = await fetchApplications();
 
   return {
-    applications: applications.map((application) => {
-      const hash = hashString(application.applicationName);
-      // The health score is the average of the quality, performance and
-      // cognitive health scores (mocked here).
-      const quality = hash % 101;
-      const performance = (hash >>> 4) % 101;
-      const cognitiveHealth = (hash >>> 8) % 101;
-      return {
+    applications: await Promise.all(
+      applications.map(async (application) => ({
         ...application,
-        detections: hash % 40,
-        risks: (hash >>> 3) % 120,
-        healthScore: Math.round((quality + performance + cognitiveHealth) / 3)
-      };
-    })
+        ...(await fetchApplicationOverview(
+          application.applicationName,
+          startTime,
+          endTime
+        ))
+      }))
+    )
   };
 };
 
 export const useApplicationsIoC = () => {
+  const { startDate, endDate } = useTimeRangeStore();
   return useQuery<ApplicationsIoCResponse>({
-    queryKey: ['applicationsIoC'],
-    queryFn: () => fetchApplicationsIoC()
+    queryKey: ['applicationsIoC', startDate, endDate],
+    queryFn: () => fetchApplicationsIoC(startDate, endDate)
   });
 };
 
@@ -299,15 +321,6 @@ export const useCognitiveHealth = (
       ),
     enabled: Boolean(applicationId)
   });
-};
-
-// Small stable string hash, to derive mocked values from real session ids.
-const hashString = (value: string): number => {
-  let hash = 0;
-  for (let i = 0; i < value.length; i++) {
-    hash = (hash * 31 + value.charCodeAt(i)) >>> 0;
-  }
-  return hash;
 };
 
 export const useCognitiveHealthDetails = (

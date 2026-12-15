@@ -611,6 +611,9 @@ class _Replay:
                 # Detailed beta tracing: ``new_context`` is what this call added to the
                 # conversation (the prompt or the previous tool result); the model's reply
                 # (incl. the text written before a tool call) is ``response.model_output``.
+                output = _text(a.get("response.model_output"))
+                # A turn with no text (it ended in a tool call, or was cut off) says why it stopped.
+                reason = _label(_text(a.get("stop_reason")))
                 call.fill_sides(
                     (
                         ("new_context", _text(a.get("new_context"))),
@@ -1596,6 +1599,24 @@ class _Replay:
         mas_names = {
             scope: min(tagged, key=lambda t: (-tagged[t], t)) for scope, tagged in teams.items()
         }
+
+        # A Claude turn whose own span or logs carry no reply shows what its last model call said
+        # (the detailed trace's ``response.model_output``).
+        by_owner: dict[str, list[Call]] = defaultdict(list)
+        for call in calls:
+            if call.llm and call.owner and call.signal.source == CLAUDE:
+                by_owner[call.owner].append(call)
+        for owner in owners:
+            turn = sorted(by_owner.get(owner.id, []), key=lambda c: c.signal.time or 0.0)
+            last = next(
+                (
+                    c.sides[1]
+                    for c in reversed(turn)
+                    if c.sides[1][0] == "response.model_output" and _has_payload(c.sides[1])
+                ),
+                ("", ""),
+            )
+            owner.fill_sides((("", ""), last))
 
         def mas_id(scope: Key) -> str:
             # Not scoped to the capture: the MAS is the same node in every session that names it.

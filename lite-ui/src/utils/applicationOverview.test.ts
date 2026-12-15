@@ -66,16 +66,13 @@ describe('countDetectionsAndRisks', () => {
     ).toEqual({ detections: 2, risks: 2 });
   });
 
-  it('is null when no session was evaluated, zero when one was', () => {
+  it('is zero when the sessions have no failure, null without sessions', () => {
     expect(countDetectionsAndRisks(undefined)).toBeNull();
     expect(countDetectionsAndRisks([])).toBeNull();
-    expect(countDetectionsAndRisks([session([]), session(null)])).toBeNull();
-    expect(
-      countDetectionsAndRisks([
-        session([]),
-        session([], { cognitiveObservabilityMetrics: [{} as never] })
-      ])
-    ).toEqual({ detections: 0, risks: 0 });
+    expect(countDetectionsAndRisks([session([]), session(null)])).toEqual({
+      detections: 0,
+      risks: 0
+    });
   });
 });
 
@@ -84,13 +81,15 @@ describe('scores', () => {
     expect(qualityScore(undefined)).toBeNull();
     expect(qualityScore(summary(null, false))).toBeNull();
     expect(performanceScore(summary(null, false))).toBeNull();
-    expect(cognitiveScore([session([])])).toBeNull();
+    expect(cognitiveScore(null)).toBeNull();
+    expect(cognitiveScore([])).toBeNull();
   });
 
   it('are computed from the metrics and the failures', () => {
     expect(qualityScore(summary([0.8], false))).toBe(80);
     expect(performanceScore(summary(null, true))).toBe(100);
     expect(cognitiveScore([session([failure('detection')])])).toBe(0);
+    expect(cognitiveScore([session([])])).toBe(100); // none found
   });
 });
 
@@ -106,6 +105,14 @@ describe('health score', () => {
     expect(
       buildApplicationOverview(summary([1], true), [session([failure('risk')])])
     ).toEqual({ detections: 0, risks: 1, healthScore: 67 });
+    // A cognitive health of 100 means no detection and no risk.
+    expect(buildApplicationOverview(summary([1], true), [session([])])).toEqual(
+      {
+        detections: 0,
+        risks: 0,
+        healthScore: 100
+      }
+    );
     expect(buildApplicationOverview(null, null)).toEqual({
       detections: null,
       risks: null,

@@ -174,9 +174,6 @@ export const ConversationTab = ({
         {messages.map((message) => {
           const agentColor = getHierarchyColor('agent', theme);
           const isCollapsed = effectiveCollapsedIds.has(message.transition_id);
-          const lastLlmCall = [...message.calls]
-            .reverse()
-            .find((call) => call.call_type === 'llm');
 
           const renderCall = (call: AgentSubCallMessage) => {
             const callColor = getSubCallColor(call.call_type, theme);
@@ -309,11 +306,11 @@ export const ConversationTab = ({
                 />
               )}
 
-              {isCollapsed && lastLlmCall?.output && (
+              {isCollapsed && message.output && (
                 <IoSection
                   label="Response"
                   direction="output"
-                  value={lastLlmCall.output}
+                  value={message.output}
                 />
               )}
 

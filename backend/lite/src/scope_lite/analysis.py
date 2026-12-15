@@ -176,6 +176,7 @@ class FailureDetector:
                 f"No detector for cognitive failure(s) {', '.join(sorted(missing))} in {path}; "
                 f"available: {', '.join(sorted(DETECTABLE_FAILURES))}"
             )
+        self.config = config
         self._kg = kg
         self._llm = llm
         self._llm_lock = threading.Lock()

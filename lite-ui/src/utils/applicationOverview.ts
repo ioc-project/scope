@@ -30,12 +30,6 @@ export const NO_OVERVIEW: ApplicationOverview = {
 const hasValues = (metrics: ApplicationSummaryQualityMetric[] | undefined) =>
   (metrics ?? []).some((metric) => (metric.values ?? []).length > 0);
 
-// A session was evaluated when the failure detection left a trace on it: a
-// cognitive metric or a failure. Without any, there is nothing to count.
-const isEvaluated = (session: SessionWithCognitionProtocols) =>
-  (session.cognitiveObservabilityMetrics ?? []).length > 0 ||
-  (session.cognitiveFailures ?? []).length > 0;
-
 /** The score (0-100) of the quality metrics, `null` without any value. */
 export const qualityScore = (
   summary: ApplicationSummaryMetrics | null | undefined
@@ -50,17 +44,16 @@ export const performanceScore = (
     ? computeOverallPerformance(summary!.performance)
     : null;
 
-/** The cognitive health score (0-100), `null` when no session was evaluated. */
+/** The cognitive health score (0-100), `null` without sessions. No failure found is a score of 100. */
 export const cognitiveScore = (
   sessions: SessionWithCognitionProtocols[] | null | undefined
-): number | null =>
-  sessions && sessions.some(isEvaluated) ? computeHealthScore(sessions) : null;
+): number | null => (sessions ? computeHealthScore(sessions) : null);
 
-/** Detections and risks of the sessions, added up; `null` when none was evaluated. */
+/** Detections and risks of the sessions, added up (none found is zero); `null` without sessions. */
 export const countDetectionsAndRisks = (
   sessions: SessionWithCognitionProtocols[] | null | undefined
 ): { detections: number; risks: number } | null => {
-  if (!sessions || !sessions.some(isEvaluated)) {
+  if (!sessions || sessions.length === 0) {
     return null;
   }
   return sessions.reduce(

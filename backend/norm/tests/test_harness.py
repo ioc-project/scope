@@ -206,6 +206,26 @@ def test_claude_llm_call_output_from_detailed_trace_model_output():
     ]
 
 
+def test_claude_turn_shows_what_its_last_model_call_said():
+    traces = deepcopy(fixture("claude_traces"))
+    llms = [r for r in traces if r["SpanName"] == "claude_code.llm_request"]
+    assert len(llms) >= 1
+    llms[0]["SpanAttributes"]["response.model_output"] = "All done."
+    replay = normalize_harness("test", traces=traces, logs=[], include_content=True)
+    turns = [call_io(replay, n) for n in nodes(replay, "AgentCall")]
+    assert any(t["hasFinalState"] == "All done." for t in turns)
+    # a turn with no text does not borrow the stop-reason placeholder
+    del llms[0]["SpanAttributes"]["response.model_output"]
+    llms[0]["SpanAttributes"]["stop_reason"] = "tool_use"
+    replay = normalize_harness("test", traces=traces, logs=[], include_content=True)
+    assert not any(
+        "stop reason" in call_io(replay, n)["hasFinalState"] for n in nodes(replay, "AgentCall")
+    )
+    assert any(
+        "stop reason" in call_io(replay, n)["hasFinalState"] for n in nodes(replay, "LLMCall")
+    )
+
+
 def test_agent_node_is_named_after_the_ioc_agent_tag():
     traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
     agents = nodes(normalize_harness("test", traces=traces, logs=logs), "Agent")

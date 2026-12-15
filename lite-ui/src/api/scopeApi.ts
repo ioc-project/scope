@@ -392,7 +392,7 @@ export const useSessionsWithCognitiveFailures = (
 };
 
 // What the Cognition protocols bring to the application: their metrics, averaged over its sessions.
-const fetchApplicationProtocolImpact = async (
+export const fetchApplicationProtocolImpact = async (
   applicationId: string,
   startTime?: number,
   endTime?: number
@@ -402,7 +402,7 @@ const fetchApplicationProtocolImpact = async (
   if (endTime !== undefined) params.set('end_time', String(endTime));
 
   const response = await fetch(
-    `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/protocol-impact?${params}`
+    `${OCE_API_BASE_URL}/metrics/applications/${encodeURIComponent(applicationId)}/protocol-impact?${params}`
   );
 
   if (!response.ok) {

@@ -18,6 +18,7 @@ let fetchApplicationSessionsSummary: typeof import('./scopeApi').fetchApplicatio
 let fetchSessionTableRows: typeof import('./scopeApi').fetchSessionTableRows;
 let fetchCognitiveHealth: typeof import('./scopeApi').fetchCognitiveHealth;
 let fetchCognitiveHealthDetails: typeof import('./scopeApi').fetchCognitiveHealthDetails;
+let fetchApplicationProtocolImpact: typeof import('./scopeApi').fetchApplicationProtocolImpact;
 
 beforeAll(async () => {
   vi.stubGlobal('window', { restApiUrl: 'http://scope.test/api/v1' });
@@ -26,8 +27,54 @@ beforeAll(async () => {
     fetchApplicationSessionsSummary,
     fetchSessionTableRows,
     fetchCognitiveHealth,
-    fetchCognitiveHealthDetails
+    fetchCognitiveHealthDetails,
+    fetchApplicationProtocolImpact
   } = await import('./scopeApi'));
+});
+
+describe('protocol impact', () => {
+  it('uses the metrics endpoint with encoded application and epoch-zero bounds', async () => {
+    const data = {
+      applicationName: 'trip/planner',
+      metrics: [
+        {
+          id: 'concord-mean-satisfaction',
+          protocol: 'CONCORD',
+          name: 'Mean Satisfaction',
+          value: 81.5,
+          description: null
+        }
+      ]
+    };
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(data)));
+    expect(
+      await fetchApplicationProtocolImpact('trip/planner', 0, 200)
+    ).toEqual(data);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'http://scope.test/api/v1/metrics/applications/trip%2Fplanner/protocol-impact?start_time=0&end_time=200'
+    );
+  });
+
+  it('preserves empty metric lists without manufacturing values or time bounds', async () => {
+    const data = { applicationName: 'trip-planner', metrics: [] };
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(data)));
+    expect(await fetchApplicationProtocolImpact('trip-planner')).toEqual(data);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'http://scope.test/api/v1/metrics/applications/trip-planner/protocol-impact?'
+    );
+  });
+
+  it('propagates endpoint errors instead of falling back to the legacy route', async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response('', { status: 500, statusText: 'Internal Server Error' })
+    );
+    await expect(
+      fetchApplicationProtocolImpact('trip-planner')
+    ).rejects.toThrow(
+      'Failed to fetch the protocol impact: Internal Server Error'
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('session summaries', () => {

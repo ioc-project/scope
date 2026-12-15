@@ -22,6 +22,7 @@ from typing import Any
 
 from scope.client.constants import PERIODS_COUNT
 from scope.client.cognitive_health import _get_application_cognitive_health_details
+from scope.client.cognition_protocols import _get_application_protocol_impact_for_range
 from scope.core.config import settings
 from scope.core.exceptions import DatabaseError
 from scope.interfaces.metrics_provider import MetricsProvider
@@ -29,9 +30,11 @@ from scope.interfaces.models import MetricResult
 from scope.models.otel_traces import (
     ApplicationMetricsSummary,
     ApplicationMetricsTimeline,
+    ApplicationProtocolImpact,
     CognitiveHealth,
     CognitiveHealthDetails,
     MetricItem,
+    ProtocolImpactMetric,
     SessionMetricsResponse,
     SingleValueData,
     SpanMetricsResponse,
@@ -523,6 +526,33 @@ class MetricsClient:
         if ok:
             return {"written": len(results), "errors": []}
         return {"written": 0, "errors": ["provider save_metrics returned False"]}
+
+    def get_application_protocol_impact_metrics(
+        self,
+        *,
+        application_id: str,
+        start_time: int | None = None,
+        end_time: int | None = None,
+    ) -> ApplicationProtocolImpact:
+        impact = _get_application_protocol_impact_for_range(
+            self.db,
+            application_id=application_id,
+            start_epoch=start_time,
+            end_epoch=end_time,
+        )
+        return ApplicationProtocolImpact(
+            applicationName=impact.applicationName,
+            metrics=[
+                ProtocolImpactMetric(
+                    id=metric.id,
+                    protocol=metric.protocol,
+                    name=metric.name,
+                    value=metric.value,
+                    description=metric.description,
+                )
+                for metric in impact.metrics
+            ],
+        )
 
     def get_application_cognitive_health_details(
         self, *, application_id: str,

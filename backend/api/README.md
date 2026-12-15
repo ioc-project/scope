@@ -103,6 +103,24 @@ is returned in the required `protocolResponse` object. When no guidance is confi
 inventing a mitigation. Unknown reported codes remain visible with the UI's existing taxonomy fallback.
 Summary and details responses are cached separately by application and range.
 
+## Protocol impact
+
+`GET /api/v1/metrics/applications/{application_id}/protocol-impact` supplies the Protocol Impact
+cards on Application details. It returns `applicationName` and `metrics`; each metric has `id`,
+`protocol`, `name`, `value` (0–100), and optional nullable `description`, without session counts.
+
+The endpoint reuses the existing protocol-impact calculation over Neo4j
+`CognitionProtocolExecutionReport` metric results: ACCORD Glossary Uptake / Glossary Influence
+and CONCORD Mean Satisfaction / Score Fairness. A session contributes once per metric.
+Values are the per-session mean multiplied by 100, rounded to one decimal place; boolean results
+count as 0 or 1. Metrics without numeric results are omitted. An application or period with no
+protocol metric data returns `metrics: []`, not fabricated zero-valued cards.
+
+Optional `start_time` / `end_time` are inclusive epoch-second bounds; omitted bounds are unbounded,
+and an inverted range returns HTTP 422. Responses are cached by application and bounds under a
+separate metrics cache key. The legacy `GET /api/v1/applications/{application_id}/protocol-impact`
+route, its time defaults and its additional per-metric `sessions` field remain unchanged.
+
 ## Cognition Fabric endpoints
 
 `SCOPE_ENABLE_COGNITION_FABRIC_ENDPOINTS` is read at startup and defaults to `false`.

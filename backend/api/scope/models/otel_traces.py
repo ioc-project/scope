@@ -445,6 +445,19 @@ class SessionsWithCognitionProtocolsResponse(BaseModel):
     sessions: list[SessionWithCognitionProtocolsItem] = []
 
 
+class ProtocolImpactMetric(BaseModel):
+    id: str
+    protocol: str
+    name: str
+    value: float = Field(ge=0, le=100)
+    description: str | None = None
+
+
+class ApplicationProtocolImpact(BaseModel):
+    applicationName: str
+    metrics: list[ProtocolImpactMetric]
+
+
 class ApplicationProtocolImpactMetric(BaseModel):
     """One Cognition protocol metric, averaged over the sessions of an application."""
 

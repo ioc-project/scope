@@ -2,14 +2,25 @@
 #  SPDX-License-Identifier: Apache-2.0
 """Unit tests for the Cognition protocols client logic."""
 
-import pytest
+from unittest.mock import Mock
 
+import fakeredis
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from scope.api import scope_error_handler
+from scope.api.api_v1.endpoints import metrics
+from scope.client import LocalClient
 from scope.client.cognition_protocols import (
     _build_metric,
     _get_application_sessions_with_cognition_protocols,
     _get_session_cognition_protocols,
 )
-from scope.core.exceptions import NotFoundError
+from scope.connectors.base import Connector
+from scope.core.config import settings
+from scope.core.exceptions import NotFoundError, SCOPEError
+from scope.dependencies import get_redis
 from scope.query_builders.types import Dialect
 
 
@@ -355,3 +366,123 @@ def test_protocol_impact_query_filters_the_application_and_the_metrics():
         "start_epoch": 1.0,
         "end_epoch": 2.0,
     }
+
+
+@pytest.fixture
+def protocol_impact_http(monkeypatch):
+    db = Mock(spec=Connector)
+    db.execute.return_value = []
+    local_client = LocalClient(db=db, metrics_provider=Mock())
+    app = FastAPI()
+    app.include_router(metrics.router, prefix="/api/v1/metrics")
+    app.add_exception_handler(SCOPEError, scope_error_handler)
+    app.dependency_overrides[metrics._client] = lambda: local_client
+    app.dependency_overrides[get_redis] = lambda: redis
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(settings, "CACHE_ENABLED", True)
+    with TestClient(app) as client:
+        yield client, db, local_client
+
+
+IMPACT_PATH = "/api/v1/metrics/applications/trip-planner/protocol-impact"
+
+
+def test_metrics_protocol_impact_returns_slim_averages_and_caches_by_app_and_range(
+    protocol_impact_http,
+):
+    client, db, local_client = protocol_impact_http
+    db.execute.return_value = [
+        {
+            "sessionId": session,
+            "protocol": protocol,
+            "name": name,
+            "result": value,
+        }
+        for session, protocol, name, value in [
+            ("s1", "accord", "AccordGlossaryUptake", 0.25),
+            ("s1", "accord", "AccordGlossaryUptake", 0.25),
+            ("s2", "ACCORD", "AccordGlossaryUptake", 0.75),
+            ("s1", "CONCORD", "ConcordScoreFair", True),
+            ("s2", "CONCORD", "ConcordScoreFair", False),
+        ]
+    ]
+    response = client.get(IMPACT_PATH, params={"start_time": 0, "end_time": 200})
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"applicationName", "metrics"}
+    assert body["applicationName"] == "trip-planner"
+    assert [
+        (m["id"], m["protocol"], m["name"], m["value"]) for m in body["metrics"]
+    ] == [
+        ("accord-glossary-uptake", "ACCORD", "Glossary Uptake", 50.0),
+        ("concord-score-fairness", "CONCORD", "Score Fairness", 50.0),
+    ]
+    for metric in body["metrics"]:
+        assert set(metric) == {"id", "protocol", "name", "value", "description"}
+        assert metric["description"]
+    assert (
+        client.get(IMPACT_PATH, params={"start_time": 0, "end_time": 200}).json()
+        == body
+    )
+    assert db.execute.call_count == 1
+    assert client.get(IMPACT_PATH, params={"end_time": 201}).status_code == 200
+    assert client.get(IMPACT_PATH.replace("trip-planner", "other")).status_code == 200
+    assert db.execute.call_count == 3
+
+    legacy = local_client.get_application_protocol_impact(
+        application_id="trip-planner", start_time="0", end_time="200"
+    )
+    assert [(m.value, m.sessions) for m in legacy.metrics] == [(50.0, 2), (50.0, 2)]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{}, {"start_time": 0}, {"end_time": 200}, {"start_time": 0, "end_time": 200}],
+)
+def test_metrics_protocol_impact_preserves_unbounded_ranges_and_empty_data(
+    protocol_impact_http, params
+):
+    client, db, _ = protocol_impact_http
+    response = client.get(IMPACT_PATH, params=params)
+    assert response.status_code == 200
+    assert response.json() == {"applicationName": "trip-planner", "metrics": []}
+    query, bound = db.execute.call_args.args
+    assert bound["start_epoch"] == params.get("start_time")
+    assert bound["end_epoch"] == params.get("end_time")
+    assert bound["application_id"] == "trip-planner"
+    assert "toFloat(s.startTime) >= $start_epoch" in query
+    assert "toFloat(s.startTime) <= $end_epoch" in query
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"start_time": "invalid"},
+        {"end_time": "invalid"},
+        {"start_time": 2, "end_time": 1},
+    ],
+)
+def test_metrics_protocol_impact_rejects_bad_bounds_before_database_access(
+    protocol_impact_http, params
+):
+    client, db, _ = protocol_impact_http
+    assert client.get(IMPACT_PATH, params=params).status_code == 422
+    db.execute.assert_not_called()
+
+
+def test_metrics_protocol_impact_surfaces_database_failure_without_caching_it(
+    protocol_impact_http,
+):
+    client, db, _ = protocol_impact_http
+    db.execute.side_effect = RuntimeError("unavailable")
+    response = client.get(IMPACT_PATH)
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": "Failed to get the Cognition protocol impact of 'trip-planner': unavailable"
+    }
+    db.execute.side_effect = None
+    assert client.get(IMPACT_PATH).json() == {
+        "applicationName": "trip-planner",
+        "metrics": [],
+    }
+    assert db.execute.call_count == 2

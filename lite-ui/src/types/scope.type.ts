@@ -728,9 +728,7 @@ export interface ProtocolImpactMetric {
   name: string;
   /** 0-100 */
   value: number;
-  description?: string;
-  /** Sessions the value is averaged over */
-  sessions?: number;
+  description?: string | null;
 }
 
 export interface ApplicationProtocolImpact {

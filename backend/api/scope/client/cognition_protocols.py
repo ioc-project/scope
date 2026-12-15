@@ -409,6 +409,24 @@ def _get_application_protocol_impact(
     if start_epoch > end_epoch:
         raise ValueError("invalid time range")
 
+    return _get_application_protocol_impact_for_range(
+        db,
+        application_id=application_id,
+        start_epoch=start_epoch,
+        end_epoch=end_epoch,
+    )
+
+
+def _get_application_protocol_impact_for_range(
+    db: Connector,
+    *,
+    application_id: str,
+    start_epoch: float | None = None,
+    end_epoch: float | None = None,
+) -> ApplicationProtocolImpactResponse:
+    if start_epoch is not None and end_epoch is not None and start_epoch > end_epoch:
+        raise ValidationError("start_time must not exceed end_time")
+
     query, params = ui_queries.neo4j_application_protocol_metrics_query(
         application_id=application_id,
         metric_names=[name for _, name, _, _ in PROTOCOL_IMPACT_METRICS],

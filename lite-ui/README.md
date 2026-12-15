@@ -63,6 +63,7 @@ All under the API base URL (`/api/v1`):
 | `GET /metrics/applications/{id}/summary` | Neo4j |
 | `GET /metrics/applications/{id}/cognitive-health` | Neo4j |
 | `GET /metrics/applications/{id}/cognitive-health/details` | Neo4j |
+| `GET /metrics/applications/{id}/protocol-impact` | Neo4j |
 
 Quality, Performance and failure-pattern impacted-session tables use the unpaged
 `sessions-summary` list. Impacted-session requests pass `failure_code` to the backend instead
@@ -74,6 +75,10 @@ The application overview's cognitive-health arc and the Cognitive Health page's 
 use the cognitive-health summary and details endpoints respectively. Scores, counts, explanations
 and protocol guidance come from the API; pattern titles, summaries, levels and categories stay in
 the UI taxonomy. A response with `protocolResponse.protocol: "NONE"` has no guidance card.
+
+Application details' Protocol Impact section calls `/metrics/applications/{id}/protocol-impact`.
+Cards display the API's protocol, metric name, percentage and description; no cards are shown when
+`metrics` is empty. The UI no longer calls the legacy application-level protocol-impact route.
 
 The backing store column was checked by running the API with only Neo4j reachable: every route but
 `topology` answered. Without ClickHouse, the static topology view (`src/components/StaticTopology`) cannot load.

@@ -384,3 +384,11 @@ def test_a_failed_metrics_write_fails_the_job(monkeypatch):
 def test_protocols_setting(tmp_path):
     assert LiteConfig(home=tmp_path).protocols_enabled()
     assert not LiteConfig(home=tmp_path, protocols="off").protocols_enabled()
+
+
+def test_follow_ups_say_where_the_model_calls_go(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr("scope_lite.analysis.preload_model_clients", lambda: None)
+    monkeypatch.setattr("scope_lite.claude_cli.install_llm_service", lambda cli: None)
+    with caplog.at_level("INFO", logger="scope_lite.analysis"):
+        follow_ups(config(tmp_path, llm="claude-cli", claude_model="sonnet"))
+    assert any("go through the `claude` command (model: sonnet)" in m for m in caplog.messages)

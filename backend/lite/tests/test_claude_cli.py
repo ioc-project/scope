@@ -61,6 +61,14 @@ def test_the_prompt_goes_through_stdin_and_the_command_has_no_tools_or_session(f
     assert reply.model == "claude-test"
 
 
+def test_each_call_is_logged_with_its_model_and_usage(fake, caplog):
+    with caplog.at_level("INFO", logger="scope_lite.claude_cli"):
+        fake.run("q")
+    assert any(
+        "claude call: model=claude-test, 15 prompt + 5 completion token(s), cost=$0.0100" in m for m in caplog.messages
+    )
+
+
 def test_a_failing_command_raises(fake, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "fail")
     with pytest.raises(ClaudeCLIError, match="not logged in"):
@@ -121,6 +129,31 @@ def test_the_mce_service_returns_a_completion_without_logprobs(fake, monkeypatch
     assert (result.prompt_tokens, result.completion_tokens, result.model) == (15, 5, "claude-test")
     assert "--model" in fake.log()["args"] and "gpt-4o" not in fake.log()["args"]
     assert service.get_completion("judge this") == "Score: 4"
+
+
+def test_a_deepeval_metric_is_computed_through_the_claude_command(fake, monkeypatch, caplog):
+    """DeepEval's judge goes through MCE's ``LLMService``: the one installed for ``claude-cli`` answers it."""
+    pytest.importorskip("deepeval")
+    from deepeval.test_case import LLMTestCase
+    from mce.engine.llm import LLMService
+    from mce.providers.deepeval.provider import DeepEvalProvider
+
+    from scope_lite.claude_cli import install_llm_service
+
+    # One reply carries what each step of the metric reads: the statements, their verdicts and the reason.
+    reply = {"statements": ["It is 4."], "verdicts": [{"verdict": "yes", "reason": "on topic"}], "reason": "relevant"}
+    monkeypatch.setenv("FAKE_CLAUDE_TEXT", json.dumps(reply))
+    monkeypatch.setattr(LLMService, "_instance", None)
+    monkeypatch.setattr(LLMService, "configure", LLMService.configure)  # restored after install_llm_service
+    install_llm_service(fake)
+
+    metric = DeepEvalProvider().get_metric("AnswerRelevancy")
+    with caplog.at_level("INFO", logger="scope_lite.claude_cli"):
+        metric.measure(LLMTestCase(input="What is 2+2?", actual_output="It is 4."), _show_indicator=False)
+
+    assert metric.score == 1.0 and metric.reason == "relevant"
+    assert sum("claude call: model=claude-test" in m for m in caplog.messages) >= 2  # statements, verdicts, reason
+    assert fake.log()["key"] is None
 
 
 def test_the_config_reads_the_settings(monkeypatch, tmp_path):

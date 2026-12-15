@@ -369,6 +369,17 @@ def follow_ups(
         from scope_lite.claude_cli import install_llm_service
 
         install_llm_service(claude_cli(config))  # the judges of MCE and of the protocols call it
+        logger.info(
+            "Model calls go through the `%s` command (model: %s), not an API endpoint",
+            config.claude_bin,
+            config.claude_model or "the Claude Code default",
+        )
+    elif config.llm_configured():
+        logger.info(
+            "Model calls go to %s (model: %s)",
+            os.getenv("LLM_BASE_MODEL_URL_MCE") or "the OpenAI endpoint",
+            os.getenv("LLM_MODEL_NAME") or "default",
+        )
     if config.failures_enabled() or config.protocols_enabled() or (config.mce == "on" and config.judge_enabled()):
         preload_model_clients()
     if config.mce == "on":

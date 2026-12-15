@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -92,6 +93,7 @@ class ClaudeCLI:
             command += ["--json-schema", json.dumps(schema)]
         env = {k: v for k, v in os.environ.items() if k not in _CREDENTIALS}
         env.update({"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
+        started = time.monotonic()
         try:
             done = subprocess.run(  # noqa: S603: the command is built here, the prompt goes through stdin
                 command,
@@ -106,7 +108,16 @@ class ClaudeCLI:
             raise ClaudeCLIError(f"`{self.binary}` not found: install Claude Code or set SCOPE_LITE_CLAUDE_BIN") from exc
         except subprocess.TimeoutExpired as exc:
             raise ClaudeCLIError(f"`{self.binary}` did not answer within {self.timeout:g} s") from exc
-        return self._parse(done)
+        reply = self._parse(done)
+        logger.info(
+            "claude call: model=%s, %d prompt + %d completion token(s), cost=%s, %.1f s",
+            reply.model,
+            reply.prompt_tokens,
+            reply.completion_tokens,
+            f"${reply.cost_usd:.4f}" if reply.cost_usd is not None else "n/a",
+            time.monotonic() - started,
+        )
+        return reply
 
     @staticmethod
     def _parse(done: subprocess.CompletedProcess) -> CLIReply:

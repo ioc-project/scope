@@ -66,6 +66,8 @@ workspace = [
     "ioc-scope-norm[graph]",
     "ioc-scope-api",
     "ioc-scope-mce-client",
+    "ioc-scope-mce-provider-native",
+    "ioc-scope-mce-provider-sdk",
     "ioc-scope-retention",
     "symbolic-extractor",
     "failure-detection",
@@ -79,6 +81,8 @@ default-groups = ["workspace"]
 ioc-scope-norm = { workspace = true }
 ioc-scope-api = { workspace = true }
 ioc-scope-mce-client = { workspace = true }
+ioc-scope-mce-provider-native = { workspace = true }
+ioc-scope-mce-provider-sdk = { workspace = true }
 ioc-scope-retention = { workspace = true }
 symbolic-extractor = { workspace = true }
 failure-detection = { workspace = true }
@@ -107,6 +111,9 @@ artifacts = ["src/scope_lite/ui_dist"]
 "../mce/mce-client/src/mce/api" = "mce/api"
 "../mce/mce-client/src/mce/cli" = "mce/cli"
 "../mce/mce-client/src/mce/client" = "mce/client"
+# The providers of the metrics MCE computes: without them it discovers none.
+"../mce/mce-provider-native/src/mce/providers/native" = "mce/providers/native"
+"../mce/mce-provider-sdk/src/mce/providers/sdk" = "mce/providers/sdk"
 # Copied from github.com/ioc-project/cognition-protocols (protocols/{accord,concord}/mce-metrics, 45dd6cf).
 "vendor/accord_mce_metrics" = "accord_mce_metrics"
 "vendor/concord_mce_metrics" = "concord_mce_metrics"

@@ -507,12 +507,35 @@ export const InteractiveGraphTest = () => {
   }, [growDynamically, topologyType]);
 
   // Update graph when dynamic graph data changes (nodes added)
-  // We use key to force remount which ensures data updates are rendered
   useEffect(() => {
-    if (growDynamically && dynamicGraphData) {
-      // Increment reloadKey to force GenericGraph to remount with new data
-      setReloadKey((prev) => prev + 1);
-      console.log('Dynamic data changed, remounting graph with', dynamicGraphData.nodes.length, 'nodes');
+    if (growDynamically && dynamicGraphData && graphRef.current) {
+      try {
+        const graph = graphRef.current;
+        
+        console.log('Updating graph with', dynamicGraphData.nodes.length, 'nodes');
+        
+        // Transform data to G6 format
+        const g6Data = transformDataToG6Graph(dynamicGraphData);
+        
+        // Update the graph data - changeData() updates without destroying the instance
+        if (typeof graph.changeData === 'function') {
+          graph.changeData(g6Data);
+        } else if (typeof graph.setData === 'function') {
+          graph.setData(g6Data);
+        } else {
+          console.error('No data update method found on graph');
+          return;
+        }
+        
+        // Re-layout to position new node properly
+        // This recalculates positions for all nodes including the new one
+        if (typeof graph.layout === 'function') {
+          graph.layout();
+        }
+        
+      } catch (error) {
+        console.error('Error updating graph:', error);
+      }
     }
   }, [dynamicGraphData]);
 

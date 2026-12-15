@@ -191,8 +191,15 @@ def test_claude_llm_call_output_from_detailed_trace_model_output():
     assert "[USER]\nrun echo" in [
         call_io(replay, n)["hasInitialState"] for n in nodes(replay, "LLMCall")
     ]
-    # a span without the attribute (e.g. interactive REPL) keeps the placeholder
-    del llm["SpanAttributes"]["response.model_output"], llm["SpanAttributes"]["new_context"]
+    # a call without text says why it stopped, when the span has a stop reason
+    del llm["SpanAttributes"]["response.model_output"]
+    llm["SpanAttributes"]["stop_reason"] = "tool_use"
+    replay = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    assert "(no text; stop reason: tool_use)" in [
+        call_io(replay, n)["hasFinalState"] for n in nodes(replay, "LLMCall")
+    ]
+    # a span without either (e.g. interactive REPL) keeps the placeholder
+    del llm["SpanAttributes"]["stop_reason"], llm["SpanAttributes"]["new_context"]
     replay = normalize_harness("test", traces=traces, logs=logs, include_content=True)
     assert "I'll run the first echo command." not in [
         call_io(replay, n)["hasFinalState"] for n in nodes(replay, "LLMCall")
@@ -206,8 +213,72 @@ def test_agent_node_is_named_after_the_ioc_agent_tag():
     for row in [*traces, *logs]:
         row["ResourceAttributes"]["ioc.agent"] = "cloclo"
     tagged = nodes(normalize_harness("test", traces=traces, logs=logs), "Agent")
-    assert [a["id"] for a in tagged] == [a["id"] for a in agents]
+    # a named agent is one node, however many anonymous ids the session had for it
+    assert len(tagged) == 1 <= len(agents)
     assert {a["name"] for a in tagged} == {"cloclo (claude-code)"}
+
+
+def test_service_name_wins_over_an_inherited_ioc_agent_tag():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    for row in [*traces, *logs]:
+        row["ServiceName"] = "john-cena"
+        row["ResourceAttributes"] = {"service.name": "john-cena", "ioc.agent": "cloclo"}
+    replay = normalize_harness("test", traces=traces, logs=logs)
+    assert {a["name"] for a in nodes(replay, "Agent")} == {"john-cena (claude-code)"}
+
+
+def _agent_ids(capture, service=None, **tags):
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    for row in [*traces, *logs]:
+        if service:
+            row["ServiceName"] = service
+            row["ResourceAttributes"]["service.name"] = service
+        row["ResourceAttributes"].update(tags)
+    return {a["id"] for a in nodes(normalize_harness(capture, traces=traces, logs=logs), "Agent")}
+
+
+def test_a_named_agent_is_one_node_across_sessions():
+    assert len(_agent_ids("one", "john-cena")) == 1
+    assert _agent_ids("one", "john-cena") == _agent_ids("two", "john-cena")
+    assert _agent_ids("one", "john-cena") != _agent_ids("one", "t-800")
+    # the same name in another MAS is another agent
+    assert _agent_ids("one", "john-cena", **{"ioc.mas": "a"}) != _agent_ids(
+        "one", "john-cena", **{"ioc.mas": "b"}
+    )
+    # an anonymous agent stays per session
+    assert _agent_ids("one") != _agent_ids("two")
+
+
+def test_a_named_tool_is_one_node_across_sessions():
+    def tool_ids(capture):
+        traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+        replay = normalize_harness(capture, traces=traces, logs=logs)
+        return {n["id"] for n in nodes(replay, "Tool")}
+
+    assert tool_ids("one") and tool_ids("one") == tool_ids("two")
+    replay = normalize_harness(
+        "one", traces=deepcopy(fixture("claude_traces")), logs=deepcopy(fixture("claude_logs"))
+    )
+    names = {n["name"] for n in nodes(replay, "Tool")}
+    assert names and all(n.endswith(" [harness:tool]") for n in names)
+
+
+def test_tool_label_says_whether_the_tool_is_built_in_or_from_an_mcp_server():
+    from norm.harness.replay import _tool_label
+
+    assert _tool_label("Bash", "x") == "Bash [harness:tool]"
+    assert _tool_label("mcp__claude-artifacts__publish_version", "x") == (
+        "publish_version [mcp:claude-artifacts]"
+    )
+    assert _tool_label("mcp__srv__a__b", "x") == "a__b [mcp:srv]"
+    assert _tool_label("mcp__broken", "x") == "mcp__broken [harness:tool]"
+    assert _tool_label("", "x") == "Unknown tool [x]"
+
+
+def test_agent_identity_tag_is_the_agent_id():
+    did = {"ioc.agent.id": "did:key:z6Mk1"}
+    assert _agent_ids("one", "john-cena", **did) == _agent_ids("two", "renamed", **did)
+    assert _agent_ids("one", "john-cena", **did) != _agent_ids("one", "john-cena")
 
 
 def test_listener_agent_spans_with_a_renamed_service_are_still_claude():
@@ -608,7 +679,7 @@ def test_codex_exec_native_spans_build_turn_model_and_tool_calls():
     (tool,) = nodes(replay, "ToolCall")
     assert (llm["promptTokenCount"], llm["completionTokenCount"]) == (120, 8)
     assert tool["success"] is True
-    assert {n["name"].split(" [")[0] for n in nodes(replay, "Tool")} == {"exec"}
+    assert {n["name"] for n in nodes(replay, "Tool")} == {"exec [harness:tool]"}
     graph_edges = {(e["edge_type"], e["from_id"], e["to_id"]) for e in replay.edges}
     assert {
         ("hasLLMCall", turn["id"], llm["id"]),

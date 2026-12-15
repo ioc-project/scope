@@ -192,14 +192,26 @@ class Signal:
         return names.split("|")[0].strip()
 
     @property
+    def agent_identity(self) -> str:
+        """The agent's stable identity (``ioc.agent.id``, e.g. its DID), when the harness is tagged."""
+        return _text(self.attrs.get("ioc.agent.id"), self.resource.get("ioc.agent.id"))
+
+    @property
     def agent_name(self) -> str:
-        """The operator-assigned agent name (e.g. ``cloclo``), when the harness is tagged."""
+        """The agent's own name (e.g. ``john-cena``), or ``""`` when the harness is anonymous.
+
+        A listener agent's ``service.name`` is the agent's own; that wins, because a tag
+        inherited from a shared settings file (``ioc.agent``) would name every instance
+        the same. ``ioc.agent`` / ``agent.name`` name the harnesses that keep the stock
+        ``claude-code`` service name.
+        """
+        service = _text(self.resource.get("service.name"))
+        if service and service not in NATIVE_SOURCES and service != TAP_SERVICE:
+            return service
         for key in ("ioc.agent", "agent.name"):
             if name := _text(self.attrs.get(key), self.resource.get(key)):
                 return name
-        # A listener agent's service name is the agent's own.
-        service = _text(self.resource.get("service.name"))
-        return "" if service in NATIVE_SOURCES or service == TAP_SERVICE else service
+        return ""
 
     def event_text(self, event: str, key: str) -> str:
         """The first non-empty ``key`` attribute among this span's ``event`` events."""
@@ -207,6 +219,16 @@ class Signal:
             (_text(attrs.get(key)) for name, attrs in self.events if name == event and _text(attrs.get(key))),
             "",
         )
+
+
+def _tool_label(name: str, tool_id: str) -> str:
+    """Where a tool comes from, in its label: ``<tool> [harness:tool]`` for the harness's own
+    tools, ``<tool> [mcp:<server>]`` for those of an MCP server (``mcp__<server>__<tool>``)."""
+    if not name:
+        return f"Unknown tool [{tool_id}]"
+    if name.startswith("mcp__") and (parts := name.split("__", 2))[2:]:
+        return f"{parts[2]} [mcp:{parts[1]}]"
+    return f"{name} [harness:tool]"
 
 
 def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signal]:
@@ -592,7 +614,16 @@ class _Replay:
                 call.fill_sides(
                     (
                         ("new_context", _text(a.get("new_context"))),
-                        ("response.model_output", _text(a.get("response.model_output"))),
+                        (
+                            "response.model_output",
+                            _text(
+                                a.get("response.model_output"),
+                                # a turn that ends in a tool call (or is cut off) has no text
+                                f"(no text; stop reason: {reason})"
+                                if (reason := _label(_text(a.get("stop_reason"))))
+                                else None,
+                            ),
+                        ),
                     )
                 )
                 for prop, keys in {
@@ -1626,9 +1657,9 @@ class _Replay:
                     "agent-placeholder", row.source, row.native, *row.scope
                 )
                 self.counts["observed_agent_identity" if call.agent else "placeholder_agent"] += 1
-                agent_id = self.identity("agent", row.source, agent_id)
+                session_agent_id = self.identity("agent", row.source, agent_id)
                 named = row.agent_name
-                label = f"{named} ({row.source})" if named else f"{row.source} [{agent_id}]"
+                label = f"{named} ({row.source})" if named else f"{row.source} [{session_agent_id}]"
                 # A session another Claude session started (``claude -p`` from a tool call) hangs
                 # off that session's spans: it is a sub-agent of it, not an agent of its own.
                 # (Some spans, e.g. tool executions, carry no session: the nearest one that does counts.)
@@ -1637,14 +1668,26 @@ class _Replay:
                     if row.kind == "trace"
                     else None
                 )
-                if (
+                sub_agent = (
                     parent is not None
                     and parent.source == row.source
                     and parent.name.startswith("claude_code.")
                     and parent.scope != row.scope
-                ):
+                )
+                if sub_agent:
                     label = f"{parent.agent_name or named or row.source} sub-agent ({row.source})"
                     self.counts["claude_sub_agent"] += 1
+                # One agent is one node however many sessions it ran: by its stable identity when
+                # the harness reports one, else by its name within its MAS. Anonymous agents and
+                # sub-agents stay per session.
+                if sub_agent:
+                    agent_id = session_agent_id
+                elif row.agent_identity:
+                    agent_id = _id("agent", "identity", row.agent_identity)
+                elif named:
+                    agent_id = _id("agent", "named", mas_names.get(row.scope, ""), row.source, named)
+                else:
+                    agent_id = session_agent_id
                 self.node(N.Agent(id=agent_id, name=label))
                 owner_agents[call.id] = agent_id
                 self.edge(E.executesAgent, call.id, agent_id)
@@ -1672,10 +1715,14 @@ class _Replay:
             else:
                 if not call.label:
                     self.counts["missing_tool_name"] += 1
-                tool_id = self.identity(
-                    "tool", row.source, call.label, call.id if not call.label else ""
+                # A named tool is one node across sessions (not scoped to the capture);
+                # one without a name stays with its call.
+                tool_id = (
+                    _id("tool", "named", row.source, call.label)
+                    if call.label
+                    else self.identity("tool", row.source, call.id)
                 )
-                self.node(N.Tool(id=tool_id, name=f"{call.label or 'Unknown tool'} [{tool_id}]"))
+                self.node(N.Tool(id=tool_id, name=_tool_label(call.label, tool_id)))
                 self.node(N.ToolCall(**fields), execution=True)
                 self.edge(E.executesTool, call.id, tool_id)
                 self.edge(E.hasToolCall, call.owner, call.id)

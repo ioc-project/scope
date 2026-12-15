@@ -123,11 +123,11 @@ class LocalClient(
                 build_application_overview(
                     application,
                     self.get_application_metrics_summary(application.applicationName),
-                    self.get_application_sessions_with_cognition_protocols(
+                    self.get_application_cognitive_health(
                         application_id=application.applicationName,
-                        start_time=start or "",
-                        end_time=end or "",
-                    ).sessions,
+                        start_time=start_time,
+                        end_time=end_time,
+                    ).score,
                     detections=counts.get(application.applicationName, {}).get("totalFatal", 0),
                     risks=counts.get(application.applicationName, {}).get("totalMinor", 0),
                 )

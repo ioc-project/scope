@@ -3,7 +3,27 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Application } from './scope.type';
+import {
+  Application,
+  CognitiveFailurePattern,
+  CognitiveFailureProtocolResponse,
+  CognitiveHealthDetails
+} from './scope.type';
+
+export type CognitiveFailurePatternResponse = Omit<
+  CognitiveFailurePattern,
+  'level' | 'category' | 'reasoning' | 'protocolResponse'
+> & {
+  whyItHappened: string;
+  protocolResponse: CognitiveFailureProtocolResponse;
+};
+
+export type CognitiveHealthDetailsResponse = Omit<
+  CognitiveHealthDetails,
+  'failurePatterns'
+> & {
+  failurePatterns: CognitiveFailurePatternResponse[];
+};
 
 export interface ApplicationsResponse {
   applications: Application[];

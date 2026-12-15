@@ -16,13 +16,17 @@ import {
 let fetchApplicationsIoC: typeof import('./scopeApi').fetchApplicationsIoC;
 let fetchApplicationSessionsSummary: typeof import('./scopeApi').fetchApplicationSessionsSummary;
 let fetchSessionTableRows: typeof import('./scopeApi').fetchSessionTableRows;
+let fetchCognitiveHealth: typeof import('./scopeApi').fetchCognitiveHealth;
+let fetchCognitiveHealthDetails: typeof import('./scopeApi').fetchCognitiveHealthDetails;
 
 beforeAll(async () => {
   vi.stubGlobal('window', { restApiUrl: 'http://scope.test/api/v1' });
   ({
     fetchApplicationsIoC,
     fetchApplicationSessionsSummary,
-    fetchSessionTableRows
+    fetchSessionTableRows,
+    fetchCognitiveHealth,
+    fetchCognitiveHealthDetails
   } = await import('./scopeApi'));
 });
 
@@ -146,6 +150,116 @@ describe('fetchApplicationsIoC', () => {
     expect(await fetchApplicationsIoC()).toEqual(data);
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
       'http://scope.test/api/v1/ui/applications-overview'
+    );
+  });
+
+  describe('cognitive health endpoints', () => {
+    const guidance = {
+      protocol: 'ACCORD',
+      title: 'Guidance from API',
+      description: 'API guidance'
+    };
+    const details = {
+      applicationName: 'trip-planner',
+      score: 83,
+      status: 'Healthy',
+      detectedFailurePatterns: 1,
+      totalFailurePatterns: 19,
+      description: 'API description',
+      failurePatterns: [
+        {
+          code: 'IR-1',
+          confidence: 'high',
+          agentsInvolved: 1,
+          totalAlerts: 17,
+          impactedSessionCount: 9,
+          whyItHappened: 'Evidence from the backend',
+          protocolResponse: guidance
+        }
+      ]
+    };
+
+    it('fetches the overview arc without requesting or calculating session data', async () => {
+      const data = {
+        applicationName: 'trip/planner',
+        score: 83,
+        description: 'API description'
+      };
+      vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(data)));
+      expect(await fetchCognitiveHealth('trip/planner', 0, 400)).toEqual(data);
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        'http://scope.test/api/v1/metrics/applications/trip%2Fplanner/cognitive-health?start_time=0&end_time=400'
+      );
+    });
+
+    it('keeps API scores, evidence and guidance and adds only UI taxonomy fields', async () => {
+      vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(details)));
+      const result = await fetchCognitiveHealthDetails('trip-planner', 0, 400);
+      expect(result).toMatchObject({
+        ...details,
+        failurePatterns: [
+          {
+            ...details.failurePatterns[0],
+            level: 'individual',
+            category: 'Representational',
+            reasoning: 'Evidence from the backend',
+            protocolResponse: guidance
+          }
+        ]
+      });
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        'http://scope.test/api/v1/metrics/applications/trip-planner/cognitive-health/details?start_time=0&end_time=400'
+      );
+    });
+
+    it('keeps unknown patterns visible and hides explicitly unconfigured guidance', async () => {
+      vi.mocked(fetch).mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ...details,
+            failurePatterns: [
+              {
+                ...details.failurePatterns[0],
+                code: 'ZZ-9',
+                protocolResponse: {
+                  protocol: 'NONE',
+                  title: 'No protocol guidance configured',
+                  description: 'Unavailable'
+                }
+              }
+            ]
+          })
+        )
+      );
+      const result = await fetchCognitiveHealthDetails('trip-planner');
+      expect(result.failurePatterns[0]).toMatchObject({
+        code: 'ZZ-9',
+        category: 'Other',
+        level: 'collective',
+        protocolResponse: undefined
+      });
+      const [url] = vi.mocked(fetch).mock.calls[0];
+      expect(new URL(String(url)).searchParams.size).toBe(0);
+    });
+
+    it.each(['summary', 'details'])(
+      'surfaces %s failures without session-based fallback',
+      async (kind) => {
+        vi.mocked(fetch).mockResolvedValue(
+          new Response(null, {
+            status: 500,
+            statusText: 'Internal Server Error'
+          })
+        );
+        const call =
+          kind === 'summary'
+            ? fetchCognitiveHealth
+            : fetchCognitiveHealthDetails;
+        await expect(call('trip-planner', 0, 400)).rejects.toThrow(
+          'Internal Server Error'
+        );
+        expect(fetch).toHaveBeenCalledTimes(1);
+      }
     );
   });
 

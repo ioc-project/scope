@@ -11,10 +11,7 @@ from scope.models.otel_traces import (
     ApplicationMetricsSummary,
     ApplicationMetricsTimeline,
     ApplicationOverview,
-    SessionWithCognitionProtocolsItem,
 )
-
-_FAILURE_WEIGHTS = {"low": 1 / 3, "medium": 2 / 3, "high": 1.0}
 
 
 def _metric_average(metric: ApplicationMetricsTimeline) -> float:
@@ -28,15 +25,16 @@ def _metric_average(metric: ApplicationMetricsTimeline) -> float:
 def build_application_overview(
     application: ApplicationItem,
     summary: ApplicationMetricsSummary,
-    sessions: list[SessionWithCognitionProtocolsItem],
+    cognitive_health: int,
     *,
     detections: int,
     risks: int,
 ) -> ApplicationOverview:
     """Preserve application fields and add counts and the mean of the three gauges.
 
-    Empty categories and an empty session list score zero, as on the detail page.
-    Round halves upward, like JavaScript's Math.round, including each gauge.
+    Cognitive health is the score from the cognitive-health metrics source.
+    Empty quality/performance categories score zero. Round halves upward,
+    like JavaScript's Math.round, including each gauge.
     """
     quality = (
         floor(
@@ -67,20 +65,6 @@ def build_application_overview(
             * 100
             + 0.5
         )
-
-    cognitive_health = 0
-    if sessions:
-        weight = sum(
-            max(
-                (
-                    _FAILURE_WEIGHTS[failure.confidence]
-                    for failure in session.cognitiveFailures
-                ),
-                default=0.0,
-            )
-            for session in sessions
-        )
-        cognitive_health = floor(100 * (1 - weight / len(sessions)) + 0.5)
 
     return ApplicationOverview(
         **application.model_dump(exclude_unset=True),

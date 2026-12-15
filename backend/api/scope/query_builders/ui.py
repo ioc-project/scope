@@ -3312,6 +3312,25 @@ def slim_histogram_values_by_agent_query(
     )
 
 
+def neo4j_application_cognitive_health_query(
+    *, application_id: str, start_time: int | None = None, end_time: int | None = None
+):
+    """Only session identity, agents and failure reports needed by health metrics."""
+    stmt = """
+    MATCH (s:Session)-[:executesSession]->(ma:MAS) WHERE ma.id = $application_id
+    WITH DISTINCT s
+    WHERE ($start_time IS NULL OR toFloat(s.startTime) >= $start_time)
+      AND ($end_time IS NULL OR toFloat(s.startTime) <= $end_time)
+    OPTIONAL MATCH (s)-[:hasMASCall]->(:MASCall)-[:hasAgentCall]->(:AgentCall)-[:executesAgent]->(agent:Agent)
+    WITH s, collect(DISTINCT agent.name) AS agents
+    OPTIONAL MATCH (failure:CognitiveFailureReport)-[:reportsOn]->(s)
+    RETURN s.sessionId AS sessionId, s.startTime AS startTime, agents,
+           collect(DISTINCT properties(failure)) AS failures
+    ORDER BY toFloat(startTime) DESC, sessionId
+    """
+    return stmt, {"application_id": application_id, "start_time": start_time, "end_time": end_time}
+
+
 def neo4j_application_sessions_summary_query(
     *,
     application_id: str,

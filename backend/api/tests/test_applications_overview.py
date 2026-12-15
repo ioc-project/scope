@@ -21,7 +21,7 @@ from scope.models.otel_traces import (
     ApplicationItem,
     ApplicationMetricsSummary,
     ApplicationsResponse,
-    SessionsWithCognitionProtocolsResponse,
+    CognitiveHealth,
     SingleValueData,
 )
 
@@ -62,33 +62,6 @@ def overview_client(monkeypatch):
             {"metric_name": "CyclesCount", "values": [[100, 1], [200, 3]]},
         ],
     )
-    sessions = SessionsWithCognitionProtocolsResponse(
-        sessions=[
-            {
-                "sessionId": "a",
-                "timestamp": "100",
-                "cognitiveFailures": [
-                    {"name": "IE-1", "confidence": "high"},
-                    {"name": "DC-4", "confidence": "medium"},
-                ],
-            },
-            {
-                "sessionId": "b",
-                "timestamp": "100",
-                "cognitiveFailures": [
-                    {"name": "IE-1", "confidence": "low"},
-                ],
-            },
-            {
-                "sessionId": "c",
-                "timestamp": "100",
-                "cognitiveFailures": [
-                    {"name": "IE-1", "confidence": "medium", "level": "risk"},
-                ],
-            },
-            {"sessionId": "d", "timestamp": "100"},
-        ]
-    )
     methods = {
         "get_applications": Mock(return_value=applications),
         "get_applications_with_stateful_eval": Mock(
@@ -108,11 +81,11 @@ def overview_client(monkeypatch):
                 else ApplicationMetricsSummary()
             )
         ),
-        "get_application_sessions_with_cognition_protocols": Mock(
-            side_effect=lambda **kwargs: (
-                sessions
-                if kwargs["application_id"] == "trip-planner"
-                else SessionsWithCognitionProtocolsResponse()
+        "get_application_cognitive_health": Mock(
+            side_effect=lambda **kwargs: CognitiveHealth(
+                applicationName=kwargs["application_id"],
+                score=50 if kwargs["application_id"] == "trip-planner" else 0,
+                description="Cognitive health",
             )
         ),
     }
@@ -150,12 +123,10 @@ def test_overview_preserves_fields_and_uses_real_counts_and_gauge_scores(
         start_time=100, end_time=200
     )
     assert methods["get_application_metrics_summary"].call_count == 2
-    assert methods["get_application_sessions_with_cognition_protocols"].call_args_list[
-        0
-    ].kwargs == {
+    assert methods["get_application_cognitive_health"].call_args_list[0].kwargs == {
         "application_id": "trip-planner",
-        "start_time": "100",
-        "end_time": "200",
+        "start_time": 100,
+        "end_time": 200,
     }
 
 
@@ -192,7 +163,7 @@ def test_empty_and_partial_metrics_and_half_up_rounding(summary, expected):
     overview = build_application_overview(
         ApplicationItem(applicationName="app"),
         ApplicationMetricsSummary.model_validate(summary),
-        [],
+        0,
         detections=0,
         risks=0,
     )
@@ -205,7 +176,7 @@ def test_empty_application_page_does_not_query_metrics_or_counts(overview_client
     assert client.get_applications_overview().applications == []
     methods["get_applications_with_stateful_eval"].assert_not_called()
     methods["get_application_metrics_summary"].assert_not_called()
-    methods["get_application_sessions_with_cognition_protocols"].assert_not_called()
+    methods["get_application_cognitive_health"].assert_not_called()
 
 
 @pytest.fixture

@@ -356,6 +356,35 @@ class CognitiveFailure(BaseModel):
     level: Literal["detection", "risk"] | None = None
 
 
+class CognitiveHealth(BaseModel):
+    applicationName: str
+    score: int = Field(ge=0, le=100)
+    description: str
+
+
+class CognitiveFailureProtocolResponse(BaseModel):
+    protocol: str
+    title: str
+    description: str
+
+
+class CognitiveFailurePattern(BaseModel):
+    code: str
+    confidence: Literal["low", "medium", "high"]
+    agentsInvolved: int
+    totalAlerts: int
+    impactedSessionCount: int
+    whyItHappened: str
+    protocolResponse: CognitiveFailureProtocolResponse
+
+
+class CognitiveHealthDetails(CognitiveHealth):
+    status: str
+    detectedFailurePatterns: int
+    totalFailurePatterns: int
+    failurePatterns: list[CognitiveFailurePattern]
+
+
 class CognitiveSessionItem(CollectSessionItem):
     """A session with its cognitive observability metrics and failures."""
 

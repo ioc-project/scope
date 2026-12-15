@@ -75,6 +75,34 @@ and cached separately for each application, range and failure code.
 
 The legacy `sessions_with_stateful_eval` endpoint is unchanged.
 
+## Cognitive health metrics
+
+- `GET /api/v1/metrics/applications/{application_id}/cognitive-health` returns
+  `applicationName`, integer `score` (0–100), and `description` for the application overview arc.
+- `GET /api/v1/metrics/applications/{application_id}/cognitive-health/details` additionally returns
+  `status`, `detectedFailurePatterns`, `totalFailurePatterns` (19 on the map), and `failurePatterns`.
+
+Both use optional inclusive `start_time` / `end_time` epoch-second bounds, with omitted bounds
+unbounded. They query session `CognitiveFailureReport` data, not stateful-evaluation scores.
+Each session contributes only its highest-confidence failure weight (`low`: 1/3, `medium`: 2/3,
+`high`: 1; healthy: 0). The score is `round(100 * (1 - mean_weight))`, with halves rounded upward.
+An empty period returns score 0, status `No data` and no patterns; a nonempty healthy period scores 100.
+Status thresholds are Healthy >=80, Fair >=60, Weak >=40 and Critical below 40.
+Applications overview uses this same cognitive-health source in its three-score average.
+
+Patterns are deduplicated by code per session. `totalAlerts` and `impactedSessionCount` count
+impacted sessions, not repeated reports within a session. The highest-confidence report supplies
+`confidence` and `whyItHappened`, with the newest session winning a confidence tie.
+`agentsInvolved` retains the UI's locus convention: 1 for individual, 2 for dyadic, and the maximum
+distinct-agent count of impacted sessions (at least 2) for collective patterns.
+Patterns sort by confidence, then impacted-session count (both descending), then code.
+
+Static titles, summaries, levels and categories stay in the UI taxonomy. Existing protocol guidance
+is returned in the required `protocolResponse` object. When no guidance is configured,
+`protocol: "NONE"` explicitly marks its absence; the UI hides that guidance card rather than
+inventing a mitigation. Unknown reported codes remain visible with the UI's existing taxonomy fallback.
+Summary and details responses are cached separately by application and range.
+
 ## Cognition Fabric endpoints
 
 `SCOPE_ENABLE_COGNITION_FABRIC_ENDPOINTS` is read at startup and defaults to `false`.

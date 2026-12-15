@@ -12,6 +12,7 @@ import {
   getCognitiveFailureTaxonomy
 } from '@/common/cognitiveFailureTaxonomy';
 import { getCognitiveFailureProtocolResponse } from '@/common/cognitiveProtocolResponses';
+import { CognitiveHealthDetailsResponse } from '@/types/scopeApi.type';
 import {
   CognitiveFailure,
   CognitiveFailureConfidence,
@@ -28,6 +29,22 @@ const CONFIDENCE_RANK: Record<CognitiveFailureConfidence, number> = {
   medium: 1,
   high: 2
 };
+
+export const withCognitiveHealthTaxonomy = (
+  details: CognitiveHealthDetailsResponse
+): CognitiveHealthDetails => ({
+  ...details,
+  failurePatterns: details.failurePatterns.map((pattern) => ({
+    ...pattern,
+    level: getCognitiveFailureLocus(pattern.code),
+    category: getCognitiveFailureTaxonomy(pattern.code)?.function ?? 'Other',
+    reasoning: pattern.whyItHappened,
+    protocolResponse:
+      pattern.protocolResponse.protocol === 'NONE'
+        ? undefined
+        : pattern.protocolResponse
+  }))
+});
 
 // How much a session weighs on the health score, by the confidence of its most
 // confident failure: a session without any failure weighs nothing.

@@ -47,6 +47,8 @@ from scope.dependencies import get_neo4j_db, get_redis
 from scope.interfaces.metrics_provider import MetricsProvider
 from scope.interfaces.models import MetricResult
 from scope.models.otel_traces import (
+    CognitiveHealth,
+    CognitiveHealthDetails,
     MetricCatalogItem,
     MetricCatalogResponse,
     MetricInfoItemResponse,
@@ -910,9 +912,52 @@ def post_span_metrics(
 # ── Category-level metrics ───────────────────────────────────────────────────
 
 
+@router.get("/applications/{application_id}/cognitive-health", response_model=CognitiveHealth)
+def cognitive_health(
+    application_id: str,
+    start_time: int | None = Query(None),
+    end_time: int | None = Query(None),
+    metrics_client=Depends(_client),  # noqa: B008
+    redis_client: redis_lib.Redis = Depends(get_redis),  # noqa: B008
+) -> CognitiveHealth:
+    key = make_cache_key(
+        "metrics:cognitive-health",
+        {"app": application_id, "start": start_time, "end": end_time},
+    )
+    return cached(
+        redis_client=redis_client, key=key,
+        fetch=lambda: metrics_client.get_application_cognitive_health(
+            application_id=application_id, start_time=start_time, end_time=end_time
+        ),
+        ttl=settings.CACHE_TTL_SECONDS, enabled=settings.CACHE_ENABLED,
+    )
+
+
 @router.get(
-    "/applications/{application_id}/summary",
+    "/applications/{application_id}/cognitive-health/details",
+    response_model=CognitiveHealthDetails,
 )
+def cognitive_health_details(
+    application_id: str,
+    start_time: int | None = Query(None),
+    end_time: int | None = Query(None),
+    metrics_client=Depends(_client),  # noqa: B008
+    redis_client: redis_lib.Redis = Depends(get_redis),  # noqa: B008
+) -> CognitiveHealthDetails:
+    key = make_cache_key(
+        "metrics:cognitive-health-details",
+        {"app": application_id, "start": start_time, "end": end_time},
+    )
+    return cached(
+        redis_client=redis_client, key=key,
+        fetch=lambda: metrics_client.get_application_cognitive_health_details(
+            application_id=application_id, start_time=start_time, end_time=end_time
+        ),
+        ttl=settings.CACHE_TTL_SECONDS, enabled=settings.CACHE_ENABLED,
+    )
+
+
+@router.get("/applications/{application_id}/summary")
 def get_metrics_summary(
     application_id: str,
     start_time: str | None = Query(None, description="ISO-8601 start time filter"),

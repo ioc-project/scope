@@ -21,6 +21,7 @@ from numbers import Real
 from typing import Any
 
 from scope.client.constants import PERIODS_COUNT
+from scope.client.cognitive_health import _get_application_cognitive_health_details
 from scope.core.config import settings
 from scope.core.exceptions import DatabaseError
 from scope.interfaces.metrics_provider import MetricsProvider
@@ -28,6 +29,8 @@ from scope.interfaces.models import MetricResult
 from scope.models.otel_traces import (
     ApplicationMetricsSummary,
     ApplicationMetricsTimeline,
+    CognitiveHealth,
+    CognitiveHealthDetails,
     MetricItem,
     SessionMetricsResponse,
     SingleValueData,
@@ -520,6 +523,25 @@ class MetricsClient:
         if ok:
             return {"written": len(results), "errors": []}
         return {"written": 0, "errors": ["provider save_metrics returned False"]}
+
+    def get_application_cognitive_health_details(
+        self, *, application_id: str,
+        start_time: int | None = None, end_time: int | None = None,
+    ) -> CognitiveHealthDetails:
+        return _get_application_cognitive_health_details(
+            self.db, application_id=application_id, start_time=start_time, end_time=end_time
+        )
+
+    def get_application_cognitive_health(
+        self, *, application_id: str,
+        start_time: int | None = None, end_time: int | None = None,
+    ) -> CognitiveHealth:
+        details = self.get_application_cognitive_health_details(
+            application_id=application_id, start_time=start_time, end_time=end_time
+        )
+        return CognitiveHealth(
+            applicationName=details.applicationName, score=details.score, description=details.description
+        )
 
     def get_application_metrics_summary(
         self,

@@ -15,10 +15,12 @@ import {
   ApplicationProtocolImpact,
   SessionStatefulEval
 } from '@/types/scope.type';
-import { ApplicationsIoCResponse } from '@/types/scopeApi.type';
 import {
-  buildCognitiveHealth,
-  buildCognitiveHealthDetails,
+  ApplicationsIoCResponse,
+  CognitiveHealthDetailsResponse
+} from '@/types/scopeApi.type';
+import {
+  withCognitiveHealthTaxonomy,
   toImpactedSession,
   withSessionTotals
 } from '@/utils/cognitiveHealth';
@@ -292,6 +294,43 @@ export const useSessionsWithCognition = (
   });
 };
 
+export const fetchCognitiveHealth = async (
+  applicationId: string,
+  startTime?: number,
+  endTime?: number
+): Promise<CognitiveHealth> => {
+  const params = new URLSearchParams();
+  if (startTime !== undefined) params.set('start_time', String(startTime));
+  if (endTime !== undefined) params.set('end_time', String(endTime));
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/metrics/applications/${encodeURIComponent(applicationId)}/cognitive-health?${params}`
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to fetch cognitive health: ${response.statusText}`);
+  }
+  return response.json();
+};
+
+export const fetchCognitiveHealthDetails = async (
+  applicationId: string,
+  startTime?: number,
+  endTime?: number
+): Promise<CognitiveHealthDetails> => {
+  const params = new URLSearchParams();
+  if (startTime !== undefined) params.set('start_time', String(startTime));
+  if (endTime !== undefined) params.set('end_time', String(endTime));
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/metrics/applications/${encodeURIComponent(applicationId)}/cognitive-health/details?${params}`
+  );
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch cognitive health details: ${response.statusText}`
+    );
+  }
+  const data: CognitiveHealthDetailsResponse = await response.json();
+  return withCognitiveHealthTaxonomy(data);
+};
+
 export const useCognitiveHealth = (
   applicationId: string,
   startTime: number,
@@ -299,11 +338,7 @@ export const useCognitiveHealth = (
 ) => {
   return useQuery<CognitiveHealth>({
     queryKey: ['cognitiveHealth', applicationId, startTime, endTime],
-    queryFn: async () =>
-      buildCognitiveHealth(
-        applicationId,
-        await fetchSessionsWithCognition(applicationId, startTime, endTime)
-      ),
+    queryFn: () => fetchCognitiveHealth(applicationId, startTime, endTime),
     enabled: Boolean(applicationId)
   });
 };
@@ -315,11 +350,8 @@ export const useCognitiveHealthDetails = (
 ) => {
   return useQuery<CognitiveHealthDetails>({
     queryKey: ['cognitiveHealthDetails', applicationId, startTime, endTime],
-    queryFn: async () =>
-      buildCognitiveHealthDetails(
-        applicationId,
-        await fetchSessionsWithCognition(applicationId, startTime, endTime)
-      ),
+    queryFn: () =>
+      fetchCognitiveHealthDetails(applicationId, startTime, endTime),
     enabled: Boolean(applicationId)
   });
 };

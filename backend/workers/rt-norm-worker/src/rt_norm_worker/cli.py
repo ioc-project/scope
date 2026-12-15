@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import os
+import signal
 from pathlib import Path
 
 import click
@@ -28,6 +29,13 @@ def _neo4j_env() -> None:
 @click.option("--host", default="0.0.0.0", show_default=True)
 @click.option("--port", default=4320, show_default=True, type=int)
 @click.option(
+    "--grpc-port",
+    default=4321,
+    show_default=True,
+    type=int,
+    help="OTLP/gRPC port, for the collector's `otlp` exporter (0 turns gRPC off).",
+)
+@click.option(
     "--capture-id",
     default="otel",
     show_default=True,
@@ -42,12 +50,27 @@ def _neo4j_env() -> None:
     "(0 never deletes). Each new span restarts its timer.",
 )
 @click.option(
+    "--queue",
+    "queue_size",
+    default=0,
+    show_default=True,
+    type=int,
+    help="Answer 200 once a request is queued (up to this many) and normalize in the "
+    "background, in order. For senders that give up fast, like Codex's own exporter (1 s).",
+)
+@click.option(
     "--memory",
     is_flag=True,
     help="Keep the working facts in this process instead of Neo4j (not stateless).",
 )
 def main(
-    host: str, port: int, capture_id: str, idle_timeout: float, memory: bool
+    host: str,
+    port: int,
+    grpc_port: int,
+    capture_id: str,
+    idle_timeout: float,
+    queue_size: int,
+    memory: bool,
 ) -> None:
     """Serve /v1/traces and /v1/logs. Point the collector's otlphttp exporter here."""
     from .pipeline import Pipeline
@@ -65,13 +88,33 @@ def main(
         _neo4j_env()
         facts = Neo4jFacts(get_neo4j_connector())
     pipeline = Pipeline(capture_id, facts, idle=idle_timeout)
-    server = make_server(host, port, pipeline)
-    click.echo(f"rt-norm listening on {host}:{port} (capture {capture_id})")
+    server = make_server(host, port, pipeline, queue_size=queue_size)
+    grpc_server = None
+    if grpc_port:
+        from .grpc_server import make_grpc_server
+
+        grpc_server = make_grpc_server(host, grpc_port, server)
+        grpc_server.start()
+    click.echo(
+        f"rt-norm listening on {host}:{port} (HTTP)"
+        + (f" and {host}:{grpc_port} (gRPC)" if grpc_server else "")
+        + f", capture {capture_id}"
+    )
+
+    def stop(
+        *_: object,
+    ) -> None:  # SIGTERM (a container stop) ends like Ctrl-C: drain, then exit
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if grpc_server:
+            grpc_server.stop(5).wait()
         server.server_close()
+        server.drain()
         pipeline.close()
         click.echo(f"rows {dict(pipeline.stats)}")

@@ -4544,6 +4544,7 @@ version = "0.1.0"
 source = { editable = "workers/rt-norm-worker" }
 dependencies = [
     { name = "click" },
+    { name = "grpcio" },
     { name = "ioc-scope-api" },
     { name = "ioc-scope-norm", extra = ["graph"] },
     { name = "ioc-scope-ontology" },
@@ -4560,6 +4561,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.0.0" },
+    { name = "grpcio", specifier = ">=1.60.0" },
     { name = "ioc-scope-api", editable = "api" },
     { name = "ioc-scope-norm", extras = ["graph"], editable = "norm" },
     { name = "ioc-scope-ontology", editable = "../ontology" },

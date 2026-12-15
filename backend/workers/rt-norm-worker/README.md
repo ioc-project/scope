@@ -1,6 +1,6 @@
 # rt-norm-worker
 
-An OTLP/HTTP endpoint that normalizes every span and log the OpenTelemetry collector sends and
+An OTLP endpoint (HTTP and gRPC) that normalizes every span and log the OpenTelemetry collector sends and
 keeps the Neo4j graph up to date. It is the live counterpart of `row-norm-worker`: the same
 row engine, fed by the collector instead of a file.
 
@@ -50,6 +50,30 @@ processor are `deploy/docker-compose-infra/otel-collector-config.yaml`,
 `deploy/docker-compose/config/otel-collector-config.yaml` and the Helm
 `otel-collector-configmap.yaml`. Add the exporter and the two pipeline entries to the one you
 use.
+
+### Or use gRPC
+
+The collector's standard `otlp` exporter is gRPC. `rt-norm` listens for it on `--grpc-port`
+(default 4321; `0` turns it off). Use one transport or the other, not both for the same data.
+
+```yaml
+exporters:
+  otlp/rt-norm:
+    endpoint: localhost:4321            # no scheme for gRPC
+    tls:
+      insecure: true                    # rt-norm has no TLS
+    compression: gzip                   # gzip is on by default in the otlp exporter
+    retry_on_failure:
+      enabled: true                     # UNAVAILABLE / RESOURCE_EXHAUSTED are retried
+    sending_queue:
+      num_consumers: 1
+```
+
+List `otlp/rt-norm` in the `traces` and `logs` pipelines the same way. Answers: `OK` is
+normalized; `INVALID_ARGUMENT` is a bad payload (not retried); `UNAVAILABLE` is a Neo4j failure
+and `RESOURCE_EXHAUSTED` a full `--queue` (both retried). The metrics service is accepted and
+ignored. gRPC and HTTP share the same queue and the same engine, so rows are still
+normalized one request at a time.
 
 What `rt-norm` needs from the collector, and why:
 
@@ -103,9 +127,11 @@ uv run --directory backend --package rt-norm-worker rt-norm --port 4320 --captur
 | Option | Default | Meaning |
 |---|---|---|
 | `--host` | `0.0.0.0` | Address to listen on. |
-| `--port` | `4320` | Port. It does not clash with the collector's 4317 and 4318. |
+| `--port` | `4320` | OTLP/HTTP port. It does not clash with the collector's 4317 and 4318. |
+| `--grpc-port` | `4321` | OTLP/gRPC port. `0` turns gRPC off. |
 | `--capture-id` | `otel` | The node ids are built from it. **Keep it the same between runs**, or the same spans get new ids and the graph is written twice. |
 | `--idle-timeout` | `300` | Seconds a session may send nothing before its `RnFact` nodes are deleted. `0` never deletes. |
+| `--queue` | `0` | `0` answers after the span is normalized (503 on a Neo4j failure, so the sender retries). `N` answers 200 once a request is queued (up to `N` waiting, then 503) and normalizes in the background, in order. Use it when a sender exports straight to rt-norm and gives up fast (Codex waits 1 s and does not retry). A queued batch that then fails is logged and lost. Behind a collector, leave it at `0`. |
 | `--memory` | off | Keep the working facts in this process instead of Neo4j. Not stateless: a restart forgets them. |
 
 Neo4j comes from the repo-root `.env`, the same file the other workers use:
@@ -172,7 +198,7 @@ counts these as `late_spans`, and logs a warning once each time a session reopen
 ## Limits
 
 - A row without `ioc.session.id` is handled on its own, apart from its session.
-- OTLP/HTTP only (no gRPC), no authentication or TLS. Do not expose the port beyond the
+- No authentication or TLS, on HTTP or gRPC. Do not expose the port beyond the
   collector.
 - Not tested behind a real collector: it was tested by sending OTLP requests built from a
   recorded capture, in file order and shuffled.

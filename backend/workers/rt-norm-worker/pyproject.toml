@@ -8,13 +8,14 @@ build-backend = "hatchling.build"
 [project]
 name = "rt-norm-worker"
 version = "0.1.0"
-description = "OTLP/HTTP exporter endpoint: normalizes every span and log the OpenTelemetry collector sends"
+description = "OTLP/HTTP and OTLP/gRPC exporter endpoint: normalizes every span and log the OpenTelemetry collector sends"
 requires-python = ">=3.11"
 dependencies = [
     "ioc-scope-norm[graph]",
     "ioc-scope-api",
     "ioc-scope-ontology>=1.1.0",
     "opentelemetry-proto>=1.20.0",
+    "grpcio>=1.60.0",
     "protobuf>=4.21.0",
     "python-dotenv>=1.0.0",
     "click>=8.0.0",

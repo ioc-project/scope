@@ -202,3 +202,41 @@ def test_logs_and_metrics_and_bad_payloads(served):
     assert post(base, "/v1/metrics", b"")[0] == 200
     assert post(base, "/v1/traces", b"\xff\xff not protobuf")[0] == 400
     assert post(base, "/v1/nothing", b"")[0] == 404
+
+
+def test_queue_answers_at_once_and_builds_the_batch_graph():
+    facts = MemoryFacts()
+    server = make_server("127.0.0.1", 0, Pipeline(CAP, facts), queue_size=100)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    for row in ROWS:
+        assert post(base, "/v1/traces", traces_request([row]))[0] == 200
+    server.shutdown()
+    server.drain()
+    nodes, edges = batch(ROWS)
+    assert nodes and facts.graph_nodes == nodes and facts.graph_edges == edges
+
+
+def test_grpc_export_builds_the_batch_graph():
+    import grpc
+    from opentelemetry.proto.collector.trace.v1 import trace_service_pb2_grpc
+    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+        ExportTraceServiceRequest,
+    )
+    from rt_norm_worker.grpc_server import make_grpc_server
+
+    facts = MemoryFacts()
+    receiver = make_server("127.0.0.1", 0, Pipeline(CAP, facts))
+    server = make_grpc_server("127.0.0.1", 0, receiver)
+    server.start()
+    try:
+        with grpc.insecure_channel(f"127.0.0.1:{server.port}") as channel:
+            stub = trace_service_pb2_grpc.TraceServiceStub(channel)
+            for row in ROWS:
+                request = ExportTraceServiceRequest.FromString(traces_request([row]))
+                stub.Export(request, timeout=10)
+    finally:
+        server.stop(0)
+        receiver.server_close()
+    nodes, edges = batch(ROWS)
+    assert nodes and facts.graph_nodes == nodes and facts.graph_edges == edges

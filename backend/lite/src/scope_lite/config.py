@@ -101,6 +101,10 @@ class LiteConfig:
     retention_dry_run: bool = False  # report what would be removed, remove nothing
     mce_config: Path | None = None
     failure_config: Path | None = None
+    llm: str = "api"  # api | claude-cli: where model calls go (an OpenAI-compatible endpoint, or the `claude` command)
+    claude_bin: str = "claude"
+    claude_model: str | None = None  # --model of the claude command; None: its default
+    claude_timeout_seconds: float = 300.0
 
     @property
     def spool_dir(self) -> Path:
@@ -133,11 +137,19 @@ class LiteConfig:
                 return Path(candidate)
         return None
 
+    def llm_configured(self) -> bool:
+        """Whether a model can be called: the `claude` command is installed, or an endpoint or key is set."""
+        if self.llm == "claude-cli":
+            from scope_lite.claude_cli import available
+
+            return available(self.claude_bin)
+        return bool(os.getenv("OPENAI_API_KEY") or os.getenv("LLM_BASE_MODEL_URL_MCE"))
+
     def judge_enabled(self) -> bool:
         """Whether the MCE metrics scored by a judge model (the stochastic ones) are computed."""
         if self.mce_judge != "auto":
             return self.mce_judge == "on"
-        return bool(os.getenv("OPENAI_API_KEY") or os.getenv("LLM_BASE_MODEL_URL_MCE"))
+        return self.llm_configured()
 
     def harness_content_enabled(self) -> bool:
         return self.harness_content == "on"
@@ -148,7 +160,7 @@ class LiteConfig:
     def failures_enabled(self) -> bool:
         if self.failures != "auto":
             return self.failures == "on"
-        return bool(os.getenv("OPENAI_API_KEY") or os.getenv("LLM_BASE_MODEL_URL_MCE"))
+        return self.llm_configured()
 
     @classmethod
     def from_env(cls) -> "LiteConfig":
@@ -193,4 +205,8 @@ class LiteConfig:
             protocols=_flag("SCOPE_LITE_PROTOCOLS", "on"),
             mce_config=path("SCOPE_LITE_MCE_CONFIG"),
             failure_config=path("SCOPE_LITE_FAILURE_CONFIG"),
+            llm="claude-cli" if os.getenv("SCOPE_LITE_LLM", "").strip().lower() in ("claude-cli", "claude") else "api",
+            claude_bin=os.getenv("SCOPE_LITE_CLAUDE_BIN") or "claude",
+            claude_model=os.getenv("SCOPE_LITE_CLAUDE_MODEL") or None,
+            claude_timeout_seconds=max(1.0, _float("SCOPE_LITE_CLAUDE_TIMEOUT_SECONDS", 300.0)),
         )

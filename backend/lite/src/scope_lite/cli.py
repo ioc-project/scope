@@ -28,6 +28,9 @@ NEO4J_PASSWORD=change-me
 # OPENAI_API_KEY=
 # LLM_MODEL_NAME=gpt-4o
 # LLM_BASE_MODEL_URL_MCE=https://api.openai.com/v1
+# Or use the Claude Code installed on this machine (its login, no API key; one `claude -p` process per call):
+# SCOPE_LITE_LLM=claude-cli
+# SCOPE_LITE_CLAUDE_MODEL=sonnet
 # MCE metrics scored by a judge model (AnswerRelevancy, GoalSuccessRate, ...): on, off, or auto (on when a model is set):
 # SCOPE_LITE_MCE_JUDGE=auto
 # Keep the prompts, replies and tool I/O of Claude Code and Codex in the graph (they must also export them): on or off:

@@ -113,6 +113,7 @@ artifacts = ["src/scope_lite/ui_dist"]
 
 [tool.ruff]
 line-length = 120
+extend-exclude = ["vendor"]  # copied from the cognition-protocols repository: linted there
 target-version = "py313"
 
 [tool.ruff.lint]

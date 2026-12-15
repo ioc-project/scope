@@ -37,6 +37,13 @@ def neo4j_uri() -> str:
     return host if "://" in host else f"bolt://{host}:{os.getenv('NEO4J_PORT', '7687')}"
 
 
+def claude_cli(config: LiteConfig) -> Any:
+    """The runner of the `claude` command, for ``SCOPE_LITE_LLM=claude-cli``."""
+    from scope_lite.claude_cli import ClaudeCLI
+
+    return ClaudeCLI(config.claude_bin, config.claude_model, config.claude_timeout_seconds)
+
+
 def judge_metric_ids(names: Collection[str]) -> set[str]:
     """Which of the metrics ``names`` a judge model scores: the ones MCE declares stochastic.
 
@@ -113,7 +120,10 @@ class MCERunner:
                 from mce.client.worker import MCEWorkerService
                 from scope.core.config import settings
 
-                if os.getenv("OPENAI_API_KEY") or os.getenv("LLM_BASE_MODEL_URL_MCE"):
+                # With SCOPE_LITE_LLM=claude-cli the service is installed once at startup (``follow_ups``).
+                if self.config.llm != "claude-cli" and (
+                    os.getenv("OPENAI_API_KEY") or os.getenv("LLM_BASE_MODEL_URL_MCE")
+                ):
                     from mce.engine.llm import LLMService
 
                     LLMService.configure(
@@ -179,7 +189,11 @@ class FailureDetector:
 
     def _get_llm(self) -> Any:
         with self._llm_lock:
-            if self._llm is None:
+            if self._llm is None and self.config.llm == "claude-cli":
+                from scope_lite.claude_cli import ClaudeChatClient
+
+                self._llm = ClaudeChatClient(claude_cli(self.config))
+            elif self._llm is None:
                 from symbolic_extractor.llm import OpenAIChatClient
 
                 self._llm = OpenAIChatClient(
@@ -350,6 +364,10 @@ def follow_ups(
 ) -> tuple:
     """The jobs that run after a session is normalized, as the pipeline wants them: ``session_id -> Job``."""
     jobs = []
+    if config.llm == "claude-cli":
+        from scope_lite.claude_cli import install_llm_service
+
+        install_llm_service(claude_cli(config))  # the judges of MCE and of the protocols call it
     if config.failures_enabled() or config.protocols_enabled() or (config.mce == "on" and config.judge_enabled()):
         preload_model_clients()
     if config.mce == "on":

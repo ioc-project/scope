@@ -4,6 +4,7 @@ import json
 import shlex
 
 import pytest
+
 from harness_tap.muse_receiver import HOOK, receiver_command
 
 

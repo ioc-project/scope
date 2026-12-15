@@ -31,6 +31,7 @@ from pydantic import BaseModel
 
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, Goal, GoalStatus, SymbolicStateElement
+from symbolic_extractor.relations.constants import FULFILS
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import ANSWERS, SymbolicSessionStore
 from symbolic_extractor.usage import LLMUsage
@@ -39,7 +40,6 @@ logger = logging.getLogger(__name__)
 
 #: Store relation recorded by ``GoalClaimRelationExtractor.extract``: claim -> the goal it fulfils
 #: (``mas:fulfils`` of the ontology).
-FULFILS = "fulfils"
 
 SYSTEM_PROMPT = """\
 You are given the GOAL of a multi-agent system (what the user wants, with its success criteria) \

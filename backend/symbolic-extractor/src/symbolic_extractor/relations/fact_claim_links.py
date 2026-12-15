@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from symbolic_extractor.llm import StructuredOutputReply, TextLLMClient
 from symbolic_extractor.models import Claim, Fact, SymbolicStateElement
+from symbolic_extractor.relations.constants import CONFLICTS_WITH, SUPPORTED_BY
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import ANNOUNCES, SymbolicSessionStore
 from symbolic_extractor.usage import LLMUsage
@@ -32,10 +33,6 @@ logger = logging.getLogger(__name__)
 
 
 ATTEMPTS = 2  # the reply must be YES or NO
-
-#: Store relation recorded by ``FactClaimLinker.extract``: claim -> fact that supports it.
-SUPPORTED_BY = "supported_by"
-CONFLICTS_WITH = "conflicts_with"
 
 #: Added to every prompt: how to read a fact that comes with the tool, its arguments and the reason.
 FACT_CONTEXT_NOTE = """\
@@ -138,16 +135,12 @@ def describe_fact(fact: Fact, store: SymbolicSessionStore | None = None) -> str:
     if fact.tool_name:
         lines.append(f"Tool: {fact.tool_name}")
     if fact.tool_arguments:
-        lines.append(
-            f"Arguments: {json.dumps(fact.tool_arguments, ensure_ascii=False)}"
-        )
+        lines.append(f"Arguments: {json.dumps(fact.tool_arguments, ensure_ascii=False)}")
     if store is not None:
         for claim_id in store.related_from(ANNOUNCES, fact.grounded_in):
             announcing = store.get(claim_id)
             if announcing is not None and isinstance(announcing.element, Claim):
-                lines.append(
-                    f"Reason given by the agent: {announcing.element.claim_text}"
-                )
+                lines.append(f"Reason given by the agent: {announcing.element.claim_text}")
     if not lines:
         return fact.fact_text
     return "\n".join([*lines, "Output:", fact.fact_text])
@@ -260,9 +253,7 @@ class FactClaimLinker(SemanticRelationExtractor):
         )
         relationship = output.parsed_output.relationship
         return (
-            FactClaimLink(
-                fact_id=fact.id, claim_id=claim.id, relationship=relationship
-            ),
+            FactClaimLink(fact_id=fact.id, claim_id=claim.id, relationship=relationship),
             output.usage,
         )
 

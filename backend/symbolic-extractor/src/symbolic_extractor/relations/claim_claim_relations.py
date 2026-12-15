@@ -29,6 +29,7 @@ from pydantic import BaseModel
 
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, SymbolicStateElement
+from symbolic_extractor.relations.constants import CONFLICTS_WITH, DERIVED_FROM, SAME_AS
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import SymbolicSessionStore
 from symbolic_extractor.usage import LLMUsage
@@ -40,9 +41,6 @@ logger = logging.getLogger(__name__)
 #: another one (a new claim) to the claim it is built on (an input claim, or another new claim).
 #: ``same_as`` is the LLM-judged counterpart of ``same_claim``, which is the one computed from
 #: embeddings.
-CONFLICTS_WITH = "conflicts_with"
-SAME_AS = "same_as"
-DERIVED_FROM = "derived_from"
 
 RelationKind = Literal["conflict", "same", "derived_from"]
 
@@ -163,7 +161,9 @@ def parse_relations(
     for pair, variants in found.items():
         if len(variants) > 1:
             logger.warning(
-                "Claims %s got several relations %s: dropped", sorted(pair), sorted(variants)
+                "Claims %s got several relations %s: dropped",
+                sorted(pair),
+                sorted(variants),
             )
             continue
         relations.extend(variants.values())
@@ -224,7 +224,8 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
         request, and one more when the reply is not usable: not JSON at all (the client raises
         ``ValueError``) or JSON without a ``relations`` list (the model sometimes answers with
         something else). The usage of every request that returned is added to ``last_usage``. API
-        errors are not caught. Raises ``ValueError`` when the second reply is unusable too."""
+        errors are not caught. Raises ``ValueError`` when the second reply is unusable too.
+        """
         prompt = render_prompt(new_claims, earlier_claims)
         for attempt in (1, 2):
             try:
@@ -244,7 +245,8 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
                 if attempt == 2:
                     raise
                 logger.warning(
-                    "Reply without a relations list, asking again: %.200s", str(reply.data)
+                    "Reply without a relations list, asking again: %.200s",
+                    str(reply.data),
                 )
         raise AssertionError("unreachable")
 

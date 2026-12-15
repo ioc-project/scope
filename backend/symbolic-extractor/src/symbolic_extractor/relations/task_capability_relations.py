@@ -30,7 +30,13 @@ from collections.abc import Sequence
 from pydantic import BaseModel
 
 from symbolic_extractor.llm import LLMClient, usage_of
-from symbolic_extractor.models import AgentCapability, SymbolicStateElement, SystemTask, Task
+from symbolic_extractor.models import (
+    AgentCapability,
+    SymbolicStateElement,
+    SystemTask,
+    Task,
+)
+from symbolic_extractor.relations.constants import SUPPORTS
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import HAS_CAPABILITY, SymbolicSessionStore
 from symbolic_extractor.usage import LLMUsage
@@ -39,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 #: Store relation recorded by ``CapabilityTaskRelationExtractor.extract``: capability -> the task (or standing
 #: task) it supports (``mas:supports`` of the ontology, not defined yet).
-SUPPORTS = "supports"
+
 
 SYSTEM_PROMPT = """\
 You are given a TASK given to an agent of a multi-agent system (the work to be done, with the acceptance \
@@ -106,7 +112,8 @@ def parse_evaluation(
 ) -> tuple[list[AgentCapability], str]:
     """The capabilities the reply says support the task, and the reasoning. Labels that are not capabilities
     are ignored (logged), a label given twice counts once. Raises ``ValueError`` when the reply has no list
-    of labels under ``supports``, which is a failed request, not "no capability supports the task"."""
+    of labels under ``supports``, which is a failed request, not "no capability supports the task".
+    """
     labels = data.get("supports")
     if not isinstance(labels, list):
         raise ValueError(f"no 'supports' list in the reply: {str(data)[:200]}")
@@ -159,7 +166,8 @@ class CapabilityTaskRelationExtractor(SemanticRelationExtractor):
     @staticmethod
     def candidates(store: SymbolicSessionStore, task: Task | SystemTask) -> list[AgentCapability]:
         """The capabilities of the agent of ``task``: through ``has_capability`` of its agent call for a
-        ``Task``, through ``agent_id`` for a ``SystemTask``. Empty when the agent has none (yet)."""
+        ``Task``, through ``agent_id`` for a ``SystemTask``. Empty when the agent has none (yet).
+        """
         if isinstance(task, SystemTask):
             return [
                 s.element

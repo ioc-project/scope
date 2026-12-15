@@ -11,37 +11,35 @@ from symbolic_extractor.relations.argument_origin_relations import (
     ArgumentOriginExtractor,
 )
 from symbolic_extractor.relations.claim_claim_relations import (
-    CONFLICTS_WITH,
-    DERIVED_FROM,
-    SAME_AS,
     ClaimRelation,
     ClaimRelationExtractor,
 )
-from symbolic_extractor.relations.fact_claim_links import (
+from symbolic_extractor.relations.constants import (
+    ACHIEVES,
     CONFLICTS_WITH,
-    SUPPORTED_BY,
-    FactClaimLink,
-    FactClaimLinker,
-)
-from symbolic_extractor.relations.goal_claim_relations import (
+    DERIVED_FROM,
     FULFILS,
+    FULFILS_TASK,
+    IMPLEMENTS,
+    SAME_AS,
+    SUPPORTED_BY,
+    SUPPORTS,
+)
+from symbolic_extractor.relations.fact_claim_links import FactClaimLink, FactClaimLinker
+from symbolic_extractor.relations.goal_claim_relations import (
     GoalClaimRelationExtractor,
     GoalEvaluation,
 )
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.relations.task_capability_relations import (
-    SUPPORTS,
     CapabilityEvaluation,
     CapabilityTaskRelationExtractor,
 )
 from symbolic_extractor.relations.task_claim_relations import (
-    FULFILS_TASK,
     TaskClaimRelationExtractor,
     TaskEvaluation,
 )
 from symbolic_extractor.relations.task_relations import (
-    ACHIEVES,
-    IMPLEMENTS,
     TaskRelation,
     TaskRelationExtractor,
 )

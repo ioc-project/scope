@@ -31,16 +31,13 @@ from pydantic import BaseModel
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Goal, SymbolicStateElement, Task
 from symbolic_extractor.relations.claim_claim_relations import SAME_AS
+from symbolic_extractor.relations.constants import ACHIEVES, IMPLEMENTS
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import PRECEDED_BY, SymbolicSessionStore
 from symbolic_extractor.usage import LLMUsage
 
 logger = logging.getLogger(__name__)
 
-#: Store relation recorded by ``TaskRelationExtractor.extract``: task -> the task it implements.
-IMPLEMENTS = "implements"
-#: Store relation recorded by ``TaskRelationExtractor.extract``: task -> the goal it achieves.
-ACHIEVES = "achieves"
 
 _PROMPT_TEMPLATE = """\
 You are given a TASK assigned to an agent of a multi-agent system, and numbered CANDIDATES \

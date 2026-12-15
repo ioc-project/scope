@@ -48,6 +48,9 @@ dependencies = [
     "grpcio>=1.60",
     "openai>=1.0.0",
     "pyyaml>=6.0.0",
+    # Of the DeepEval metric provider bundled below.
+    "deepeval>=3.3.9",
+    "instructor>=1.11.3",
 ]
 
 [project.scripts]
@@ -66,6 +69,7 @@ workspace = [
     "ioc-scope-norm[graph]",
     "ioc-scope-api",
     "ioc-scope-mce-client",
+    "ioc-scope-mce-provider-deepeval",
     "ioc-scope-mce-provider-native",
     "ioc-scope-mce-provider-sdk",
     "ioc-scope-retention",
@@ -81,6 +85,7 @@ default-groups = ["workspace"]
 ioc-scope-norm = { workspace = true }
 ioc-scope-api = { workspace = true }
 ioc-scope-mce-client = { workspace = true }
+ioc-scope-mce-provider-deepeval = { workspace = true }
 ioc-scope-mce-provider-native = { workspace = true }
 ioc-scope-mce-provider-sdk = { workspace = true }
 ioc-scope-retention = { workspace = true }
@@ -112,6 +117,7 @@ artifacts = ["src/scope_lite/ui_dist"]
 "../mce/mce-client/src/mce/cli" = "mce/cli"
 "../mce/mce-client/src/mce/client" = "mce/client"
 # The providers of the metrics MCE computes: without them it discovers none.
+"../mce/mce-provider-deepeval/src/mce/providers/deepeval" = "mce/providers/deepeval"
 "../mce/mce-provider-native/src/mce/providers/native" = "mce/providers/native"
 "../mce/mce-provider-sdk/src/mce/providers/sdk" = "mce/providers/sdk"
 # Copied from github.com/ioc-project/cognition-protocols (protocols/{accord,concord}/mce-metrics, 45dd6cf).

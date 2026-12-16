@@ -483,6 +483,7 @@ class UIClient:
         start_time: int | None = None,
         end_time: int | None = None,
         failure_code: str | None = None,
+        session_id: str | None = None,
     ) -> list[SessionSummary]:
         return _get_application_sessions_summary(
             self.db,
@@ -490,6 +491,7 @@ class UIClient:
             start_time=start_time,
             end_time=end_time,
             failure_code=failure_code,
+            session_id=session_id,
         )
 
     def get_application_sessions_with_stateful_eval(

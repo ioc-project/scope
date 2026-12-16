@@ -30,6 +30,13 @@ def db():
             "tokens": 123,
             "agents": ["planner", None],
             "llms": ["model", None],
+            "detections": 2,
+            "risks": 1,
+            "sessionMetrics": [
+                {"name": "Groundedness", "result": 0.85},
+                {"name": "AnswerRelevancy", "result": 0.92},
+                {"name": "CyclesCount", "result": 2.0},
+            ],
             "cognitionProtocolReports": [
                 {
                     "protocolsEnabled": ["accord", "L9-CONCORD"],
@@ -45,6 +52,9 @@ def db():
             "tokens": None,
             "agents": None,
             "llms": None,
+            "detections": 0,
+            "risks": 0,
+            "sessionMetrics": [],
         },
     ]
     return connector
@@ -81,6 +91,13 @@ def test_summary_returns_only_table_fields_and_real_protocol_statuses(http_clien
             "tokens": 123,
             "agents": ["planner", None],
             "llms": ["model", None],
+            "detections": 2,
+            "risks": 1,
+            "metrics": {
+                "Groundedness": 0.85,
+                "AnswerRelevancy": 0.92,
+                "CyclesCount": 2.0,
+            },
             "cognitionProtocols": [
                 {"protocol": "L9-ACCORD", "enabled": True, "activated": True},
                 {"protocol": "L9-CONCORD", "enabled": True, "activated": False},
@@ -94,6 +111,9 @@ def test_summary_returns_only_table_fields_and_real_protocol_statuses(http_clien
             "tokens": 0,
             "agents": None,
             "llms": None,
+            "detections": 0,
+            "risks": 0,
+            "metrics": {},
             "cognitionProtocols": [],
         },
     ]

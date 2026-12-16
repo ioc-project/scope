@@ -34,18 +34,28 @@ const session = (
   sessionId: string,
   failures: CognitiveFailure[],
   extra: Partial<SessionWithCognitionProtocols> = {}
-): SessionWithCognitionProtocols => ({
-  sessionId,
-  timestamp: '1000',
-  agents: ['planner'],
-  llms: [],
-  tokens: 10,
-  status: 'done',
-  cost: 0.5,
-  duration: 100,
-  cognitiveFailures: failures,
-  ...extra
-});
+): SessionWithCognitionProtocols & {
+  detections: number;
+  risks: number;
+  metrics: Record<string, number>;
+} => {
+  const riskCount = failures.filter((f) => f.level === 'risk').length;
+  return {
+    sessionId,
+    timestamp: '1000',
+    agents: ['planner'],
+    llms: [],
+    tokens: 10,
+    status: 'done',
+    cost: 0.5,
+    duration: 100,
+    cognitiveFailures: failures,
+    detections: failures.length - riskCount,
+    risks: riskCount,
+    metrics: {},
+    ...extra
+  };
+};
 
 describe('computeHealthScore', () => {
   it('is null without sessions', () => {

@@ -46,7 +46,11 @@ export type SessionSummary = Pick<
   | 'tokens'
   | 'duration'
   | 'cognitionProtocols'
->;
+> & {
+  detections: number;
+  risks: number;
+  metrics: Record<string, number>;
+};
 
 export interface WastefulSession {
   sessionId: string;

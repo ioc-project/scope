@@ -109,10 +109,11 @@ def application_sessions_summary(
     start_time: int | None = Query(None),
     end_time: int | None = Query(None),
     failure_code: str | None = Query(None, min_length=1),
+    session_id: str | None = Query(None),
     ui_client=Depends(_kg_client),  # noqa: B008
     redis_client: redis_lib.Redis = Depends(get_redis),  # noqa: B008
 ) -> list[SessionSummary]:
-    """Return all session table rows, optionally restricted to a failure code."""
+    """Return session table rows, optionally restricted to a session or failure code."""
     key = make_cache_key(
         "applications:sessions-summary",
         {
@@ -120,6 +121,7 @@ def application_sessions_summary(
             "start": start_time,
             "end": end_time,
             "failure": failure_code,
+            "session": session_id,
         },
     )
     result = cached(
@@ -132,6 +134,7 @@ def application_sessions_summary(
                 start_time=start_time,
                 end_time=end_time,
                 failure_code=failure_code,
+                session_id=session_id,
             )
         ],
         ttl=settings.CACHE_TTL_SECONDS,

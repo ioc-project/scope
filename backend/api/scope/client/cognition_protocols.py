@@ -253,6 +253,40 @@ def _get_session_cognition_protocols(
     )
 
 
+def _build_session_metrics_dict(raw_metrics: object) -> dict[str, float]:
+    """Build a simplified metric name -> value dictionary.
+    
+    Averages multiple values per metric if multiple results exist for the same metric.
+    Returns only metrics with valid numeric values.
+    """
+    if not isinstance(raw_metrics, (list, tuple)):
+        return {}
+    
+    metrics_by_name: dict[str, list[float]] = {}
+    for metric in raw_metrics:
+        if not isinstance(metric, dict):
+            continue
+        
+        name = metric.get("name")
+        if not name:
+            continue
+        
+        value = metric.get("result")
+        # Try to convert to float, handle various numeric types
+        try:
+            numeric_value = float(value) if value is not None else None
+            if numeric_value is not None:
+                if name not in metrics_by_name:
+                    metrics_by_name[name] = []
+                metrics_by_name[name].append(numeric_value)
+        except (ValueError, TypeError):
+            # Skip metrics that can't be converted to float
+            continue
+    
+    # Average multiple values per metric
+    return {name: sum(values) / len(values) for name, values in metrics_by_name.items()}
+
+
 def _get_application_sessions_summary(
     db: Connector,
     *,
@@ -260,6 +294,7 @@ def _get_application_sessions_summary(
     start_time: int | None = None,
     end_time: int | None = None,
     failure_code: str | None = None,
+    session_id: str | None = None,
 ) -> list[SessionSummary]:
     if start_time is not None and end_time is not None and start_time > end_time:
         raise ValidationError("start_time must not exceed end_time")
@@ -268,6 +303,7 @@ def _get_application_sessions_summary(
         start_time=start_time,
         end_time=end_time,
         failure_code=failure_code,
+        session_id=session_id,
     )
     try:
         rows = db.execute(query, params)
@@ -285,6 +321,9 @@ def _get_application_sessions_summary(
             agents=row.get("agents"),
             llms=row.get("llms"),
             tokens=row.get("tokens") or 0,
+            detections=row.get("detections") or 0,
+            risks=row.get("risks") or 0,
+            metrics=_build_session_metrics_dict(row.get("sessionMetrics")),
             cognitionProtocols=[
                 {
                     "protocol": f"L9-{protocol['protocol']}",

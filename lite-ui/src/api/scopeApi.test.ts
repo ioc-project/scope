@@ -86,6 +86,9 @@ describe('session summaries', () => {
     llms: ['model'],
     tokens: 123,
     duration: 2500,
+    detections: 0,
+    risks: 0,
+    metrics: {},
     cognitionProtocols: [
       { protocol: 'L9-CONCORD', enabled: true, activated: false }
     ]
@@ -134,7 +137,7 @@ describe('session summaries', () => {
       throw new Error(`Unexpected request: ${url}`);
     });
     const rows = await fetchSessionTableRows('trip-planner', 0, 200, 'IR-1');
-    expect(rows).toEqual([{ ...summary, detections: 1, risks: 1 }]);
+    expect(rows).toEqual([{ ...summary }]);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(
       vi
@@ -152,7 +155,7 @@ describe('session summaries', () => {
       )
       .mockResolvedValueOnce(new Response(JSON.stringify({ sessions: [] })));
     expect(await fetchSessionTableRows('trip-planner', 0, 200)).toEqual([
-      { ...summary, cognitionProtocols: [], detections: 0, risks: 0 }
+      { ...summary, cognitionProtocols: [], detections: 0, risks: 0, metrics: {} }
     ]);
   });
 

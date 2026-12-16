@@ -3337,6 +3337,7 @@ def neo4j_application_sessions_summary_query(
     start_time: int | None = None,
     end_time: int | None = None,
     failure_code: str | None = None,
+    session_id: str | None = None,
 ):
     """Unpaged session columns and protocol reports, without evaluation payloads."""
     stmt = """
@@ -3344,6 +3345,7 @@ def neo4j_application_sessions_summary_query(
     WITH DISTINCT s
     WHERE ($start_time IS NULL OR toFloat(s.startTime) >= $start_time)
       AND ($end_time IS NULL OR toFloat(s.startTime) <= $end_time)
+      AND ($session_id IS NULL OR s.sessionId = $session_id)
       AND ($failure_code IS NULL OR EXISTS {
           MATCH (f:CognitiveFailureReport)-[:reportsOn]->(s)
           WHERE coalesce(f.name, f.code) = $failure_code
@@ -3369,10 +3371,29 @@ def neo4j_application_sessions_summary_query(
     WITH s, cost, duration, agents, llms, tokens,
          collect(DISTINCT properties(cpr)) AS cognitionProtocolReports
     OPTIONAL MATCH (execution:CognitionProtocolExecutionReport)-[:reportsOn]->(s)
+    WITH s, cost, duration, agents, llms, tokens, cognitionProtocolReports,
+         [report IN collect(DISTINCT properties(execution))
+          WHERE report IS NOT NULL | {report: report}] AS executionReports
+    OPTIONAL MATCH (f:CognitiveFailureReport)-[:reportsOn]->(s)
+    WITH s, cost, duration, agents, llms, tokens, cognitionProtocolReports, executionReports,
+         size(collect(DISTINCT f)) AS detections
+    OPTIONAL MATCH (risk:Risk)-[:identifiedIn]->(s)
+    WITH s, cost, duration, agents, llms, tokens, cognitionProtocolReports, executionReports, detections,
+         size(collect(DISTINCT risk)) AS risks
+    OPTIONAL MATCH (s)-[:hasMetric]->(sm:Metric)
+    WITH s, cost, duration, agents, llms, tokens, cognitionProtocolReports, executionReports, detections, risks,
+         [x IN collect(DISTINCT {
+            name: sm.metricName,
+            result: sm.metricResult,
+            value: sm.value,
+            provider: sm.provider,
+            metric_id: coalesce(sm.metricId, sm.metricName),
+            source: sm.source,
+            reasoning: sm.reasoning
+         }) WHERE x.name IS NOT NULL] AS sessionMetrics
     RETURN s.sessionId AS sessionId, s.startTime AS startTime,
            cost, duration, agents, llms, tokens, cognitionProtocolReports,
-           [report IN collect(DISTINCT properties(execution))
-            WHERE report IS NOT NULL | {report: report}] AS executionReports
+           executionReports, detections, risks, sessionMetrics
     ORDER BY toFloat(startTime) DESC, sessionId
     """
     return stmt, {
@@ -3380,6 +3401,7 @@ def neo4j_application_sessions_summary_query(
         "start_time": start_time,
         "end_time": end_time,
         "failure_code": failure_code,
+        "session_id": session_id,
     }
 
 

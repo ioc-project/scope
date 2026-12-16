@@ -428,6 +428,9 @@ class SessionSummary(BaseModel):
     llms: list[str | None] | None
     tokens: int
     duration: float
+    detections: int
+    risks: int
+    metrics: dict[str, float]
     cognitionProtocols: list[SessionCognitionProtocolStatus] | None = None
 
 

@@ -155,7 +155,9 @@ export const toImpactedSession = (
   tokens: session.tokens,
   duration: session.duration,
   cognitionProtocols: session.cognitionProtocols ?? [],
-  ...countLevels(failuresOf(session))
+  detections: session.detections ?? countLevels(failuresOf(session)).detections,
+  risks: session.risks ?? countLevels(failuresOf(session)).risks,
+  metrics: session.metrics ?? {}
 });
 
 // Most recent first.

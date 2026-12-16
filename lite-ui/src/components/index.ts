@@ -25,6 +25,7 @@ export * from './CognitiveFailureMap';
 export * from './SessionsTableIoC';
 export * from './DateInterval';
 export * from './DetectionsStats';
+export * from './SessionFailures';
 export * from './SessionMetrics';
 
 export { ApplicationCard, Tags };

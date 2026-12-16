@@ -192,6 +192,11 @@ class Signal:
         return names.split("|")[0].strip()
 
     @property
+    def mas_ref(self) -> str:
+        """The id of the MAS the emitter declares, as a resource attribute (``ioc.mas.id``)."""
+        return _text(self.resource.get("ioc.mas.id"))
+
+    @property
     def agent_identity(self) -> str:
         """The agent's stable identity (``ioc.agent.id``, e.g. its DID), when the harness is tagged."""
         return _text(self.attrs.get("ioc.agent.id"), self.resource.get("ioc.agent.id"))
@@ -1599,6 +1604,13 @@ class _Replay:
         mas_names = {
             scope: min(tagged, key=lambda t: (-tagged[t], t)) for scope, tagged in teams.items()
         }
+        declared: dict[Key, Counter[str]] = defaultdict(Counter)
+        for call in owners + calls:
+            if call.signal.mas_ref:
+                declared[call.signal.scope][call.signal.mas_ref] += 1
+        mas_refs = {
+            scope: min(found, key=lambda t: (-found[t], t)) for scope, found in declared.items()
+        }
 
         # A Claude turn whose own span or logs carry no reply shows what its last model call said
         # (the detailed trace's ``response.model_output``).
@@ -1620,6 +1632,9 @@ class _Replay:
 
         def mas_id(scope: Key) -> str:
             # Not scoped to the capture: the MAS is the same node in every session that names it.
+            # The id the emitter declares (``ioc.mas.id``) wins over a name.
+            if scope in mas_refs:
+                return _id("mas", "id", mas_refs[scope])
             if scope in mas_names:
                 return _id("mas", "named", mas_names[scope])
             return self.identity("mas", *scope)
@@ -1706,7 +1721,10 @@ class _Replay:
                 elif row.agent_identity:
                     agent_id = _id("agent", "identity", row.agent_identity)
                 elif named:
-                    agent_id = _id("agent", "named", mas_names.get(row.scope, ""), row.source, named)
+                    agent_id = _id(
+                        "agent", "named", mas_refs.get(row.scope) or mas_names.get(row.scope, ""),
+                        row.source, named,
+                    )
                 else:
                     agent_id = session_agent_id
                 self.node(N.Agent(id=agent_id, name=label))
@@ -1767,7 +1785,7 @@ class _Replay:
                 sessionId=session, startTime=start, endTime=end, duration=(end - start) * 1000
             )
             self.node(N.Session(id=session, name=session, **fields), execution=True)
-            self.node(N.MAS(id=mas, name=mas_names.get(scope, mas)))
+            self.node(N.MAS(id=mas, name=mas_names.get(scope, mas_refs.get(scope, mas))))
             self.node(N.MASCall(id=mas_call, name=mas_call, **fields), execution=True)
             self.edge(E.executesSession, session, mas)
             self.edge(E.hasMASCall, session, mas_call)

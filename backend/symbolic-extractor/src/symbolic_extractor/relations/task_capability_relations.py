@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from functools import partial
 
 from pydantic import BaseModel
 
@@ -37,9 +38,9 @@ from symbolic_extractor.models import (
     Task,
 )
 from symbolic_extractor.relations.constants import SUPPORTS
+from symbolic_extractor.relations.jobs import RelationJob, UsageMeter
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import HAS_CAPABILITY, SymbolicSessionStore
-from symbolic_extractor.usage import LLMUsage
 
 logger = logging.getLogger(__name__)
 
@@ -149,19 +150,37 @@ class CapabilityTaskRelationExtractor(SemanticRelationExtractor):
         the total usage. Tasks that are not in the store, or whose agent has no capability, are ignored.
         Raises ``ValueError`` when a reply is unusable twice (the evaluations of the tasks already done
         are kept in the store)."""
-        self.last_usage = LLMUsage()
-        evaluations: list[CapabilityEvaluation] = []
+        return self.run_jobs(store, self.jobs(store, elements))
+
+    def jobs(
+        self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
+    ) -> list[RelationJob]:
+        """One job per ``Task`` or ``SystemTask`` of ``elements`` whose agent has capabilities (see
+        ``candidates``). The subject of a job is the task."""
+        jobs: list[RelationJob] = []
         for element in elements:
             if not isinstance(element, (Task, SystemTask)) or store.get(element.id) is None:
                 continue
             capabilities = self.candidates(store, element)
             if not capabilities:
                 continue
-            evaluation = self.evaluate(element, capabilities)
-            for capability_id in evaluation.supports:
-                store.link(SUPPORTS, capability_id, element.id)
-            evaluations.append(evaluation)
-        return evaluations
+            jobs.append(
+                RelationJob(
+                    label=f"task {element.id}",
+                    ask=partial(self._evaluate, element, capabilities),
+                    record=self._record_evaluation,
+                    subject_id=element.id,
+                )
+            )
+        return jobs
+
+    @staticmethod
+    def _record_evaluation(
+        store: SymbolicSessionStore, evaluation: CapabilityEvaluation
+    ) -> list[CapabilityEvaluation]:
+        for capability_id in evaluation.supports:
+            store.link(SUPPORTS, capability_id, evaluation.task_id)
+        return [evaluation]
 
     @staticmethod
     def candidates(store: SymbolicSessionStore, task: Task | SystemTask) -> list[AgentCapability]:
@@ -188,6 +207,15 @@ class CapabilityTaskRelationExtractor(SemanticRelationExtractor):
         usable (not JSON at all, the client raises ``ValueError``, or JSON that ``parse_evaluation``
         rejects). The usage of every request that returned is added to ``last_usage``. API errors are not
         caught. Raises ``ValueError`` when the second reply is unusable too."""
+        return self._counted(partial(self._evaluate, task, capabilities))
+
+    def _evaluate(
+        self,
+        task: Task | SystemTask,
+        capabilities: Sequence[AgentCapability],
+        meter: UsageMeter,
+    ) -> CapabilityEvaluation:
+        """``evaluate``, with the usage of the requests added to ``meter``."""
         prompt = render_prompt(task, capabilities)
         for attempt in (1, 2):
             try:
@@ -195,12 +223,12 @@ class CapabilityTaskRelationExtractor(SemanticRelationExtractor):
                     SYSTEM_PROMPT, prompt if attempt == 1 else prompt + retry_reminder()
                 )
             except ValueError as exc:
-                self.last_usage = self.last_usage + usage_of(exc)
+                meter.add(usage_of(exc))
                 if attempt == 2:
                     raise
                 logger.warning("Reply is not valid JSON, asking again: %.200s", exc)
                 continue
-            self.last_usage = self.last_usage + reply.usage
+            meter.add(reply.usage)
             try:
                 found, reasoning = parse_evaluation(reply.data, capabilities)
             except ValueError:

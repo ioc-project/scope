@@ -106,6 +106,7 @@ class GoalExtractionPrompt(ExtractionPrompt[GoalItem, Goal]):
     """The goal is what the user asked for, so only the ``Conversation`` node applies."""
 
     element_key = "goals"
+    independent = True
     node_types = frozenset({CONVERSATION_NODE_TYPE})
     item_model = GoalItem
     system_prompt = SYSTEM_PROMPT

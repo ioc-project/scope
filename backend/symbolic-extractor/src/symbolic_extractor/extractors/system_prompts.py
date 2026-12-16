@@ -139,6 +139,9 @@ class AgentSystemPromptExtractor:
     element_key = "system_prompts"
     node_types = frozenset({"LLMCall"})
     uses_trajectory = True
+    #: Runs first, in the thread of the caller: the extractors of system tasks, constraints and
+    #: capabilities read the prompt it records from the same node (see ``SymbolicExtractor._extract_node``).
+    runs_first = True
 
     def __init__(self) -> None:
         #: No LLM is called: always zero. Present to match ``ElementExtractor``.

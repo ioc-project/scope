@@ -208,8 +208,14 @@ For each task return:
 sentence written as an assignment. Stay faithful to the wording and meaning of the input and do \
 not add information it does not contain.
 - acceptance_criteria: a list of the conditions the input states for the deliverable to count \
-as done (scope, format, limits, checks to make). Use only what the input states: an empty list \
-when it states none. Never invent criteria.
+as done (scope, format, limits, checks to make, what the deliverable must contain, what it must \
+not do). Use only what the input states: an empty list when it states none. Never invent \
+criteria. Keep the task_text to the work and the deliverable: a condition goes in \
+acceptance_criteria, one item each, and is not repeated in task_text.
+Example: "Draft a release note for version 2.3. Mention each breaking change with the affected \
+endpoint, and do not include internal ticket numbers." -> task_text "Draft the release note for \
+version 2.3", acceptance_criteria ["Mention each breaking change with the affected endpoint", \
+"Do not include internal ticket numbers"].
 - inferred: true when the assignment itself is not stated in the input and you deduced it from \
 the context: there is no instruction addressed to this agent, or the input ends before it (the \
 header says "Input looks cut off: yes"), so you wrote the task from what the other agents said or \

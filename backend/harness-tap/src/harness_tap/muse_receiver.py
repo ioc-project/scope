@@ -11,6 +11,10 @@ from pathlib import Path
 from .ids import parse_traceparent
 
 HOOK = "~/.local/share/muse-otel/muse_otel_hook.py"
+# Launch this hook instead of HOOK where MUSE's settings name HOOK. A test run points it at a
+# copy of the hook whose config.json exports to another endpoint (the hook reads the
+# config.json next to it first); MUSE's settings and the installed hook stay untouched.
+HOOK_OVERRIDE = "MUSE_OTEL_HOOK"
 
 
 def receiver_command(options: list[str], prompt: str) -> list[str]:
@@ -27,7 +31,10 @@ def receiver_command(options: list[str], prompt: str) -> list[str]:
     if not isinstance(hooks, dict):
         raise ValueError("MUSE settings must define a hooks object")
 
-    launch = shlex.join(["env", f"MUSE_OTEL_TRACEPARENT={parent}", str(hook)])
+    launched = Path(os.environ.get(HOOK_OVERRIDE) or hook).expanduser()
+    if not launched.is_file():
+        raise ValueError(f"{HOOK_OVERRIDE} hook not found: {launched}")
+    launch = shlex.join(["env", f"MUSE_OTEL_TRACEPARENT={parent}", str(launched)])
     matched = set()
     for event, groups in hooks.items():
         if not isinstance(groups, list):

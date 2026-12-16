@@ -146,6 +146,20 @@ def test_a_placeholder_turn_keeps_the_session_running():
     pipeline.close()
 
 
+def test_a_missing_parent_span_keeps_the_session_running():
+    # Every turn span is here, so there is no placeholder, but the turn names a parent that
+    # never arrived (still open, or lost): the graph is known to be incomplete.
+    child = dict(ROWS[3], ParentSpanId="00000000000000ff")
+    facts = MemoryFacts()
+    pipeline = Pipeline("c", facts, idle=0.3)
+    pipeline.handle("trace", [*ROWS[:3], child])
+    assert any("/wanted:" in k for k in facts.facts)
+    assert wait_until(lambda: not of_session(facts, "sess-1"))
+    assert session_status(facts) == {"running"}
+    assert pipeline.expiry.stats["kept_running"] == 1
+    pipeline.close()
+
+
 def test_a_new_span_after_expiry_makes_the_session_running_again():
     facts = MemoryFacts()
     pipeline = Pipeline("c", facts, idle=0.3)
@@ -153,4 +167,6 @@ def test_a_new_span_after_expiry_makes_the_session_running_again():
     assert wait_until(lambda: session_status(facts) == {"done"})
     pipeline.handle("trace", [span("00000000000000b1", "", "fs.read_file")])
     assert session_status(facts) == {"running"}
+    # the late span's own facts expire too, and the session closes again
+    assert wait_until(lambda: session_status(facts) == {"done"})
     pipeline.close()

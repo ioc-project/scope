@@ -2,7 +2,7 @@
 # End-to-end check of rt-norm-worker: Claude Code -> AgentBridge -> Codex -> rt-norm -> Neo4j.
 #
 # From the SCOPE root:
-#   bash backend/harness-tap/e2e-agentbridge-rt.sh [--keep]
+#   bash backend/harness-tap/e2e-agentbridge-rt.sh [--with-muse] [--late] [--keep]
 #
 # Same scenario as e2e-agentbridge.sh (one Claude Code session runs `agentbridge delegate`
 # three times: twice with A2A context A, once with context B), but nothing goes through
@@ -18,22 +18,40 @@
 # AgentBridge v0.7.0 and shadictl v0.6.0 are downloaded and checksum-verified into
 # ~/.cache/scope-e2e; nothing on PATH named agentbridge or shadictl is used.
 #
-# Costs three Claude turns and three Codex turns.
+# Costs three Claude turns and three Codex turns. --with-muse adds a fourth Claude turn
+# (a new Claude session) that delegates to a MUSE echo listener, as e2e-agentbridge.sh
+# does, and checks that rt-norm links it: one hop, one Task owned by the MUSE call.
+#
+# --late runs rt-norm with an idle timeout (IDLE seconds, default 45) instead of none, then
+# checks what happens when a session goes quiet and speaks again: the Session is `running`
+# during the run; once the timeout expires its RnFact nodes are deleted and it becomes
+# `done` while the graph stays as it was; a span that then arrives (a probe span, sent by
+# curl) is accepted, logged as late, and puts the session back to `running`; the next
+# expiry makes it `done` again, with the same graph. It adds about two idle periods. Keep
+# IDLE longer than the quietest gap of the run, or the timer fires mid-run.
+#
+# MUSE: its telemetry hook (~/.local/share/muse-otel) exports to the endpoint in its own
+# config.json, not to OTEL_EXPORTER_OTLP_ENDPOINT. The run uses a copy of the hook whose
+# config.json points at rt-norm (MUSE_OTEL_HOOK, read by harness_tap.muse_receiver); the
+# installed hook and its config are not changed. The hook sets no ioc.session.id, so the
+# whole MUSE leg (its Claude call, AgentBridge, MUSE) goes without one, as in
+# e2e-agentbridge.sh. rt-norm keeps such rows in one session-less partition (RnFact keys
+# "rn:/"): it must be empty before the run, and it is deleted after it.
 set -euo pipefail
 umask 077
 
-KEEP=0
+KEEP=0 WITH_MUSE=0 LATE=0 IDLE=${IDLE:-45}
 for arg in "$@"; do
   case $arg in
     --keep) KEEP=1 ;;
-    *) echo "Usage: $0 [--keep]" >&2; exit 2 ;;
+    --with-muse) WITH_MUSE=1 ;;
+    --late) LATE=1 ;;
+    *) echo "Usage: $0 [--with-muse] [--late] [--keep]" >&2; exit 2 ;;
   esac
 done
 
 AB_TAG=agntcy-agentbridge-cli-v0.7.0 AB_VER=0.7.0
 SHADI_TAG=agntcy-shadi-cli-v0.6.0 SHADI_VER=0.6.0
-RT_PORT=${RT_PORT:-4320}
-RT=http://127.0.0.1:$RT_PORT
 SLIM_PORT=${SLIM_PORT:-46892}
 ROOT=$(pwd -P)
 [[ -f $ROOT/AGENTS.md && -d $ROOT/backend/norm ]] || { echo "Run from the SCOPE root." >&2; exit 2; }
@@ -68,6 +86,23 @@ CODEX_AUTH_FILE=${CODEX_AUTH_FILE:-$HOME/.codex/auth.json}
 [[ -n ${NEO4J_USERNAME:-} && -n ${NEO4J_PASSWORD:-} ]] ||
   fail "set NEO4J_USERNAME and NEO4J_PASSWORD (in $ENV_FILE)"
 cypher 'RETURN 1' >/dev/null || fail "Neo4j HTTP API not reachable at $NEO4J_HTTP"
+if [[ $WITH_MUSE == 1 ]]; then
+  need muse
+  muse_hook="$HOME/.local/share/muse-otel/muse_otel_hook.py"
+  [[ -x $muse_hook ]] && grep -q 'MUSE_OTEL_TRACEPARENT' "$muse_hook" ||
+    fail "--with-muse requires the executable, trace-aware MUSE hook (see three-harness-handoff.md)"
+  # The hook's config: the first of these files it finds (its own lookup order).
+  muse_config=""
+  for f in "$(dirname "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$muse_hook")")/config.json" \
+           "$HOME/.config/muse-otel/config.json"; do
+    [[ -f $f ]] && { muse_config=$f; break; }
+  done
+  stale=$(cypher "MATCH (f:RnFact) WHERE f.key STARTS WITH 'rn:/' RETURN count(f)")
+  [[ $stale == 0 ]] || fail "$stale session-less RnFact nodes (key rn:/) are left from an earlier run; \
+delete them first: MATCH (f:RnFact) WHERE f.key STARTS WITH 'rn:/' DETACH DELETE f"
+fi
+RT_PORT=${RT_PORT:-4320}
+RT=http://127.0.0.1:$RT_PORT
 nc -z 127.0.0.1 "$RT_PORT" 2>/dev/null && fail "port $RT_PORT is already in use (set RT_PORT)"
 echo "claude $(claude --version | head -1); codex $("$CODEX_BIN" --version | head -1)"
 
@@ -124,10 +159,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The receiver: every producer below exports straight to it. The idle timeout is off so
-# no timer deletes the working facts while the run is still going.
+# The receiver: every producer below exports straight to it. The idle timeout is off (0)
+# so no timer deletes the working facts while the run is still going, except with --late.
+RT_IDLE=0
+[[ $LATE == 0 ]] || RT_IDLE=$IDLE
 (cd "$ROOT/backend" && RT_NORM_DUMP="$OUT/received.jsonl" exec uv run --quiet --package rt-norm-worker rt-norm \
-  --host 127.0.0.1 --port "$RT_PORT" --capture-id "e2e-$RUN" --idle-timeout 0 --queue 100000) \
+  --host 127.0.0.1 --port "$RT_PORT" --capture-id "e2e-$RUN" --idle-timeout "$RT_IDLE" --queue 100000) \
   >"$OUT/rt-norm.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 120); do
@@ -146,6 +183,11 @@ unset SHADI_SLIM_AUTH SLIM_HUMAN_SEED SHADI_SLIM_ADMISSION SHADI_MEMBER_HUMAN_DI
 did() { POLIS_AGENT_ID="$1" agentbridge slim whoami | awk '$1=="did:" {print $2}'; }
 SLIM_MEMBER_DIDS="$(did e2e-caller),$(did e2e-codex)"
 [[ $SLIM_MEMBER_DIDS =~ ^did:key:[^,]+,did:key:[^,]+$ ]] || fail "could not derive caller/Codex DIDs"
+if [[ $WITH_MUSE == 1 ]]; then
+  muse_did=$(did e2e-muse)
+  [[ $muse_did =~ ^did:key:[^,]+$ ]] || fail "could not derive MUSE DID"
+  SLIM_MEMBER_DIDS="$SLIM_MEMBER_DIDS,$muse_did"
+fi
 export SLIM_MEMBER_DIDS # closed admission: only this run's participants
 gh api "repos/agntcy/agentbridge/contents/tools/generate_slim_mtls_certs.sh?ref=$AB_TAG" \
   --jq .content | base64 -d >"$OUT/generate-certs.sh"
@@ -212,6 +254,38 @@ for _ in $(seq 120); do
 done
 grep -rqs '"e2e-codex"' "$OUT/agentbridge-local" 2>/dev/null || {
   tail -20 "$OUT/codex-listener.log" >&2; fail "e2e-codex listener not ready"; }
+if [[ $WITH_MUSE == 1 ]]; then
+  # The same echo listener as e2e-agentbridge.sh. Its resource has no ioc.session.id (see
+  # the header): the MUSE hook cannot set one, so the whole MUSE leg goes without.
+  mkdir -p "$OUT/muse" "$OUT/muse-otel" "$HOME/.local/state/muse-otel"
+  # A copy of the installed hook, unchanged, next to a config.json that exports to rt-norm.
+  install -m 700 "$muse_hook" "$OUT/muse-otel/muse_otel_hook.py"
+  { [[ -n $muse_config ]] && cat "$muse_config" || echo '{}'; } |
+    jq --arg e "$RT" '.endpoint = $e' >"$OUT/muse-otel/config.json"
+  jq -n --arg src "$ROOT/backend/harness-tap/src" --arg python "$(command -v python3)" \
+    --arg hook "$OUT/muse-otel/muse_otel_hook.py" '
+    {id:"e2e-muse",bin:"/usr/bin/env",execute:{args:[
+      ("PYTHONPATH="+$src),("MUSE_OTEL_HOOK="+$hook),$python,"-m","harness_tap.muse_receiver",
+      "--provider","echo","--preset","empty","--disable-shell","--disable-write",
+      "--disable-web-tools","--disable-reminders","--disable-request-user-input",
+      "--no-foreign-personal-context","--no-session-log","--max-model-steps","1","--","{prompt}"
+    ]},result:{kind:"stdout"}}' >"$OUT/profiles/e2e-muse.json"
+  (cd "$OUT/muse" && OTEL_RESOURCE_ATTRIBUTES="test.run.id=$RUN-muse" \
+    exec shadictl --net-block --net-allow "$SLIM_ENDPOINT" \
+    --net-allow "127.0.0.1:$RT_PORT" --read "$HOME" --read "$ROOT" --write "$OUT" \
+    --write "$HOME/.local/state/muse-otel" -- agentbridge register \
+    --tool e2e-muse --name e2e-muse --slim-endpoint "$SLIM_ENDPOINT") >"$OUT/muse-listener.log" 2>&1 &
+  muse_listener=$!
+  pids+=("$muse_listener")
+  for _ in $(seq 120); do
+    kill -0 "$muse_listener" 2>/dev/null || break
+    grep -rqs '"e2e-muse"' "$OUT/agentbridge-local" 2>/dev/null && break
+    sleep 0.5
+  done
+  grep -rqs '"e2e-muse"' "$OUT/agentbridge-local" 2>/dev/null || {
+    tail -20 "$OUT/muse-listener.log" >&2; fail "e2e-muse listener not ready"; }
+  echo "e2e-muse listener ready (MUSE hook copy exports to $RT)"
+fi
 
 step "5/6 Claude Code -> agentbridge delegate (A, A, B)"
 # Claude's Bash tool passes TRACEPARENT but not the OTLP settings, so the wrapper
@@ -223,33 +297,42 @@ cat >"$OUT/caller/delegate" <<EOF
 set -euo pipefail
 [[ \$# == 0 ]]
 step=\$(cat "$OUT/step")
+target=e2e-codex
+resource="$CALLER_RESOURCE"
 case \$step in
   1) ctx="$RUN-A"; prompt="Use no tools. Remember the synthetic token $TOKEN. Reply only OK." ;;
   2) ctx="$RUN-A"; prompt="Use no tools. Reply only with the earlier synthetic token, or UNKNOWN." ;;
   3) ctx="$RUN-B"; prompt="Use no tools. Reply only with the earlier synthetic token, or UNKNOWN." ;;
+  muse)
+    target=e2e-muse
+    resource="test.run.id=$RUN-muse,ioc.agent.id=e2e-caller"
+    ctx="$RUN-muse"; prompt="Synthetic MUSE probe $TOKEN"
+    ;;
   *) exit 2 ;;
 esac
 parent=\${TRACEPARENT:-}
 [[ \$parent =~ ^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}\$ ]] || {
   echo "Claude Bash did not supply a valid TRACEPARENT" >&2; exit 1;
 }
-printf '%s\t%s\t%s\n' "\$step" "\$ctx" "\$parent" >>"$OUT/handoffs.tsv"
+handoffs="$OUT/handoffs.tsv"
+[[ \$step != muse ]] || handoffs="$OUT/muse-handoff.tsv"
+printf '%s\t%s\t%s\n' "\$step" "\$ctx" "\$parent" >>"\$handoffs"
 export PATH="$PATH"
 export OTEL_EXPORTER_OTLP_ENDPOINT="$RT" OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export OTEL_RESOURCE_ATTRIBUTES="$CALLER_RESOURCE"
+export OTEL_RESOURCE_ATTRIBUTES="\$resource"
 export AGENTBRIDGE_TMP_DIR="$OUT" POLIS_AUTH=did POLIS_HUMAN_SEED="\$(cat "$OUT/.seed")"
 export SLIM_MEMBER_DIDS="$SLIM_MEMBER_DIDS" SLIM_TLS_CA="$SLIM_TLS_CA"
 export SLIM_TLS_CERT="$SLIM_TLS_CERT" SLIM_TLS_KEY="$SLIM_TLS_KEY"
-agentbridge delegate --agent-id e2e-caller --to e2e-codex --endpoint "$SLIM_ENDPOINT" \
+agentbridge delegate --agent-id e2e-caller --to "\$target" --endpoint "$SLIM_ENDPOINT" \
   --context-id "\$ctx" "\$prompt" | tee "$OUT/delegate-\$step.out"
 EOF
 chmod 700 "$OUT/caller/delegate"
 (umask 077; printf '%s' "$POLIS_HUMAN_SEED" >"$OUT/.seed") # read by the wrapper, removed below
 resume=()
 run_claude() {
-  local step=$1
+  local step=$1 resource=$2
   echo "$step" >"$OUT/step"
-  (cd "$OUT/caller" && OTEL_RESOURCE_ATTRIBUTES="$CALLER_RESOURCE" claude -p --output-format json \
+  (cd "$OUT/caller" && OTEL_RESOURCE_ATTRIBUTES="$resource" claude -p --output-format json \
     --setting-sources project,local --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
     --tools Bash --allowedTools 'Bash(./delegate)' ${resume[@]+"${resume[@]}"} -- \
     'Use Bash to run exactly ./delegate once, without any arguments or other commands. Report its result.') \
@@ -260,21 +343,33 @@ run_claude() {
   [[ -s $OUT/delegate-$step.out ]] || fail "Claude did not run the delegate wrapper on call $step"
 }
 for call in 1 2 3; do
-  run_claude "$call"
+  run_claude "$call" "$CALLER_RESOURCE"
   echo "call $call: Codex replied: $(tr '\n' ' ' <"$OUT/delegate-$call.out" | cut -c1-120)"
   resume=(--resume "$sid")
 done
+if [[ $WITH_MUSE == 1 ]]; then
+  # A new Claude session keeps the MUSE leg out of the Codex session, as in e2e-agentbridge.sh.
+  resume=()
+  run_claude muse "test.run.id=$RUN-muse,ioc.agent.id=e2e-caller"
+  grep -Fq "echo: Synthetic MUSE probe $TOKEN" "$OUT/delegate-muse.out" ||
+    fail "MUSE did not echo the synthetic probe (see $OUT/muse-listener.log)"
+  echo "muse: MUSE replied: $(tr '\n' ' ' <"$OUT/delegate-muse.out" | cut -c1-120)"
+fi
 rm -f "$OUT/.seed"
 grep -Fq "$TOKEN" "$OUT/delegate-3.out" && fail "context B recalled the token"
 grep -Fq "$TOKEN" "$OUT/delegate-2.out" ||
   echo "note: Codex did not recall the token on the resumed call (the graph check below is the proof)"
 
 step "6/6 Reading the graph back from Neo4j"
-# The session this run created: the newest Session that started after the script did.
+# The Session id is derived from the capture id and ioc.session.id, as rt-norm derives it.
+# (Not "the newest Session": with --with-muse the MUSE leg makes a newer one.)
+want_sid=$(cd "$ROOT/backend" && uv run --quiet --package rt-norm-worker python -c '
+import sys; from norm.harness.replay import _Replay
+print(_Replay(sys.argv[1], [], [], False).identity("session", "shared", sys.argv[2]))' "e2e-$RUN" "$SESSION")
 sid=""
 for _ in $(seq 60); do
-  sid=$(cypher 'MATCH (s:Session) WHERE s.startTime >= $t0 RETURN s.sessionId ORDER BY s.startTime DESC LIMIT 1' \
-    "{\"t0\": $T0}") || fail "Neo4j query failed"
+  sid=$(cypher 'MATCH (s:Session {id: $id}) RETURN s.sessionId' "{\"id\": \"$want_sid\"}") ||
+    fail "Neo4j query failed"
   [[ -n $sid ]] && break
   sleep 2
 done
@@ -301,6 +396,100 @@ echo "session $sid: sessions $sessions, agents $agents, delegation tasks $tasks"
 [[ $tasks == 3 ]] || fail "expected three delegation Tasks (createdBy caller, ownedBy Codex), found $tasks"
 echo "agent calls linked to the Session: $(cypher "$calls_q" "$P")"
 
+if [[ $WITH_MUSE == 1 ]]; then
+  # The MUSE leg, as e2e-agentbridge.sh checks it, but from what rt-norm received and the
+  # graph it wrote: exact Claude tool -> send -> receive -> MUSE turn ancestry in the
+  # handoff's trace, then one Task created by the Claude call and owned by the MUSE call.
+  IFS=$'\t' read -r _ muse_context muse_parent <"$OUT/muse-handoff.tsv"
+  muse_trace=${muse_parent:3:32}
+  [[ $muse_trace =~ ^[0-9a-f]{32}$ ]] || fail "invalid MUSE handoff trace ID"
+  muse_turn=""
+  for _ in $(seq 30); do # the MUSE hook exports from a detached process: give it time
+    muse_turn=$(jq -rs --arg trace "$muse_trace" --arg parent "${muse_parent:36:16}" --arg context "$muse_context" '
+      [.[] | select(.kind == "trace") | .rows[] | select(.TraceId == $trace)] |
+      (map({key: .SpanId, value: .}) | from_entries) as $by |
+      [.[] | select(.ServiceName == "muse-code" and .SpanName == "turn") |
+        $by[.ParentSpanId] as $receive | $by[$receive.ParentSpanId] as $send |
+        select($receive.SpanName == "agentbridge.a2a.receive" and
+               $receive.SpanAttributes["a2a.context_id"] == $context and
+               $send.SpanName == "agentbridge.a2a.send" and $send.ParentSpanId == $parent and
+               $by[$parent].SpanName == "claude_code.tool.execution") | .SpanId] |
+      if length == 1 then .[0] else "" end' "$OUT/received.jsonl")
+    [[ -n $muse_turn ]] && break
+    sleep 1
+  done
+  [[ -n $muse_turn ]] ||
+    fail "rt-norm did not receive a MUSE turn with exact Claude tool -> send -> receive -> turn ancestry"
+  muse_q='MATCH (t:Task)-[:ownedBy]->(o:AgentCall {spanId: $turn})-[:executesAgent]->(m:Agent)
+    MATCH (t)-[:createdBy]->(c:AgentCall)-[:executesAgent]->(a:Agent)
+    WHERE m.name STARTS WITH "muse-code" AND a.name STARTS WITH "claude-code"
+    RETURN count(DISTINCT t)'
+  muse_tasks=0
+  for _ in $(seq 15); do
+    muse_tasks=$(cypher "$muse_q" "{\"turn\": \"$muse_turn\"}")
+    [[ $muse_tasks -ge 1 ]] && break
+    sleep 2
+  done
+  [[ $muse_tasks == 1 ]] ||
+    fail "expected one MUSE Task (createdBy the Claude call, ownedBy the MUSE turn), found $muse_tasks"
+  echo "MUSE: exact span ancestry; one Task createdBy the Claude call, ownedBy the MUSE turn $muse_turn"
+fi
+
+if [[ $LATE == 1 ]]; then
+  step "Late span after the idle timeout (${IDLE}s)"
+  status_q='MATCH (s:Session {sessionId: $sid}) RETURN s.status'
+  nodes_q='MATCH (n {sessionId: $sid}) RETURN count(n)'
+  edges_q='MATCH ({sessionId: $sid})-[r]->() RETURN count(r)'
+  facts_q='MATCH (f:RnFact) WHERE f.key STARTS WITH $p RETURN count(f)'
+  FP="{\"p\": \"rn:$SESSION/\"}"
+  wait_for() { # seconds, then a command that succeeds when the wait is over
+    local end=$((SECONDS + $1)); shift
+    while ((SECONDS < end)); do "$@" && return 0; sleep 2; done
+    "$@"
+  }
+  facts_gone() { [[ $(cypher "$facts_q" "$FP") == 0 ]]; }
+  status_is() { [[ $(cypher "$status_q" "$P") == "$1" ]]; }
+  [[ $(cypher "$status_q" "$P") == running || $(cypher "$status_q" "$P") == done ]] ||
+    fail "the Session has no status"
+  nodes_before=$(cypher "$nodes_q" "$P"); edges_before=$(cypher "$edges_q" "$P")
+  echo "graph of the session: $nodes_before nodes, $edges_before edges; status $(cypher "$status_q" "$P")"
+
+  echo "waiting for the first expiry..."
+  wait_for $((IDLE + 90)) facts_gone || fail "the working facts were not deleted after the idle timeout"
+  status_is done || fail "after expiry the status is '$(cypher "$status_q" "$P")', expected done (placeholders left? see $OUT/rt-norm.log)"
+  [[ $(cypher "$nodes_q" "$P") == "$nodes_before" && $(cypher "$edges_q" "$P") == "$edges_before" ]] ||
+    fail "expiry changed the graph of the session"
+  echo "expired: facts deleted, status done, graph unchanged"
+
+  # A span of the same session, after its facts are gone. A plain span: it makes no node
+  # of its own, so a changed graph would mean the late span damaged what was there.
+  now=$(python3 -c 'import time; print(int(time.time() * 1e9))')
+  jq -n --arg s "$SESSION" --arg run "$RUN" --arg t "$(openssl rand -hex 16)" --arg id "$(openssl rand -hex 8)" \
+    --argjson now "$now" '
+    def attr($k; $v): {key: $k, value: {stringValue: $v}};
+    {resourceSpans: [{
+      resource: {attributes: [attr("service.name"; "claude-code"), attr("ioc.session.id"; $s),
+                              attr("ioc.agent.id"; "e2e-caller"), attr("test.run.id"; $run)]},
+      scopeSpans: [{scope: {name: "e2e.late"}, spans: [{
+        traceId: $t, spanId: $id, name: "late.probe", kind: 1,
+        startTimeUnixNano: ($now | tostring), endTimeUnixNano: (($now + 1000000) | tostring)}]}]}]}' |
+    curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d @- "$RT/v1/traces" |
+    grep -q 200 || fail "rt-norm did not accept the late span"
+  wait_for 30 status_is running || fail "a late span did not put the session back to running (status '$(cypher "$status_q" "$P")')"
+  grep -q "sent a span after its working facts were deleted" "$OUT/rt-norm.log" ||
+    fail "rt-norm did not log the late span"
+  [[ $(cypher "$nodes_q" "$P") == "$nodes_before" && $(cypher "$edges_q" "$P") == "$edges_before" ]] ||
+    fail "the late span changed the graph of the session"
+  echo "late span: accepted and logged, status running again, graph unchanged"
+
+  echo "waiting for the second expiry..."
+  wait_for $((IDLE + 90)) facts_gone || fail "the facts of the late span were not deleted"
+  wait_for 30 status_is done || fail "after the second expiry the status is '$(cypher "$status_q" "$P")', expected done"
+  [[ $(cypher "$nodes_q" "$P") == "$nodes_before" && $(cypher "$edges_q" "$P") == "$edges_before" ]] ||
+    fail "the second expiry changed the graph of the session"
+  echo "second expiry: status done, graph unchanged ($nodes_before nodes, $edges_before edges)"
+fi
+
 # The receiver's own bookkeeping: spans accepted, none dropped for a malformed body.
 for p in $(lsof -ti "tcp:$RT_PORT" -sTCP:LISTEN 2>/dev/null || true); do kill -TERM "$p" 2>/dev/null || true; done
 sleep 2
@@ -310,6 +499,9 @@ if grep -q 'ERROR' "$OUT/rt-norm.log"; then fail "rt-norm logged errors (see $OU
 # The working facts are only the receiver's scratch space; the graph stays.
 cypher 'MATCH (f:RnFact) WHERE f.key STARTS WITH $p DETACH DELETE f RETURN 0' \
   "{\"p\": \"rn:$SESSION/\"}" >/dev/null || true
+if [[ $WITH_MUSE == 1 ]]; then # the session-less partition, checked empty at the start
+  cypher "MATCH (f:RnFact) WHERE f.key STARTS WITH 'rn:/' DETACH DELETE f RETURN 0" >/dev/null || true
+fi
 
 printf '\nPASS run %s\n  capture: %s\n' "$RUN" "$OUT"
 cat <<EOF

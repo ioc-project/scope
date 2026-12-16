@@ -191,8 +191,6 @@ class RowEngine:
         self.capture, self.facts, self.include_content = capture, facts, include_content
         self.stats: Counter[str] = Counter()
         self.part = ""  # the session whose facts this row belongs to
-        self._spent: list[str] = []
-        self._consumed: set[str] = set()
         self.ns = session_prefix("")
 
     def process(self, kind: str, row: Row) -> None:
@@ -230,10 +228,12 @@ class RowEngine:
         ):  # folds children that came first; harmless otherwise
             members += self._adopt_children(signal)
         self.facts.put(key, members, self.part)
-        if kind == "trace" and signal.span and signal.parent:
+        if kind == "trace" and signal.span:
+            # Every stored span keeps its parent link ("" for a root): it is also the record
+            # that the span is here, so a later child never marks it as missing.
             self.facts.put(
                 f"{self.ns}parent:{signal.trace}/{signal.span}",
-                signal.parent,
+                signal.parent or "",
                 self.part,
             )
         if wanted:
@@ -242,22 +242,21 @@ class RowEngine:
             )  # the awaited span is here: its marker is spent
         if kind == "trace" and (whole or usage or wanted):
             self._want_above(signal.trace, signal.parent, signal.shared)
-        self._spent: list[str] = []
-        self._consumed: set[str] = set()
         # A plain span changes the graph only when it is an entity, carries usage, is the
         # missing link above a span already stored, or shows a new session pairing. Any other
         # span is kept (a later span may need it) but needs no rebuild now.
         if whole or usage or wanted or new_pair:
             self._reconcile(payloads)
-        # A payload no node took yet (its turn or call has not arrived) is held, by its token,
-        # until a node does; it is deleted as soon as one has written it.
+        # Every payload is held, by its token, until the session's facts are dropped. A token is
+        # a hash of the text, so two nodes can share one (the same prompt sent to two turns): the
+        # first node writing the text must leave it for a node that has not arrived yet.
         for token, text in payloads.items():
-            if token not in self._consumed:
-                self.facts.put(f"{self.ns}payload:{token}", text, self.part)
+            self.facts.put(f"{self.ns}payload:{token}", text, self.part)
 
     def _adopt_children(self, signal: Any) -> list[list[Any]]:
         """The row's children are folded into its fact, so one fact holds a span with
-        everything below it. Their own facts and parent links go."""
+        everything below it. Their own facts go; their parent links stay, because a late
+        child of an adopted span must still find it."""
         adopted: list[list[Any]] = []
         for fact_key, members in self.facts.scan(f"{self.ns}row:"):
             head_kind, head = members[0]
@@ -268,11 +267,6 @@ class RowEngine:
             ):
                 adopted += members
                 self.facts.delete(fact_key)
-                for member_kind, member in members:
-                    if member_kind == "trace":
-                        self.facts.delete(
-                            f"{self.ns}parent:{member.get('TraceId')}/{member.get('SpanId')}"
-                        )
         return adopted
 
     def _new_pairing(self, signal: Any) -> bool:
@@ -284,7 +278,8 @@ class RowEngine:
 
     def _want_above(self, trace: str, parent: str, shared: str = "") -> None:
         """Walk up from ``parent`` through spans already known and mark the first unknown one:
-        when that span arrives, what hangs below it has to be placed again."""
+        when that span arrives, what hangs below it has to be placed again. The walk stops at
+        a root, whose link is ""."""
         seen = set()
         while parent and parent not in seen:
             seen.add(parent)
@@ -330,14 +325,22 @@ class RowEngine:
 
     def close(self, session: str) -> bool:
         """The session sent nothing for the idle time: mark its Session node ``done``, unless
-        a placeholder turn still stands in for a span that never arrived (then it stays
-        ``running``). Returns whether it was marked done. Call it before the facts go."""
+        its graph is known to be incomplete, and then it stays ``running``: a span that was
+        named as a parent never arrived (a ``wanted`` marker), or a placeholder turn still
+        stands in for a Codex span. Returns whether it was marked done. Call it before the
+        facts go."""
         self.part, self.ns = session, session_prefix(session)
+        if self.facts.scan(f"{self.ns}wanted:"):
+            return False
         rp = self._replay()
         if rp.counts["placeholder_codex_turn"]:
             return False
-        ids = [i for i, n in rp.nodes.items() if n.get("node_type") == "Session"]
-        self.facts.set_status(ids, "done")
+        # By identity, not from the rebuild: after an earlier expiry only a late span's facts
+        # are left, and they make no Session node, but the one in the graph must still close.
+        node = _Replay(self.capture, [], [], False).identity(
+            "session", "shared", session
+        )
+        self.facts.set_status([node], "done")
         return True
 
     def _resolve(self, nodes: dict[str, Row], payloads: dict[str, str]) -> None:
@@ -358,10 +361,8 @@ class RowEngine:
             )
             if len(tokens) == 1 and tokens[0] in payloads:
                 node["content"] = payloads[tokens[0]]
-                self._consumed.add(tokens[0])
             elif held is not None:
                 node["content"] = held
-                self._spent.append(f"{self.ns}payload:{tokens[0]}")
             elif (old := known.get(node_id)) is not None and not TOKEN.search(old):
                 node["content"] = old
             else:
@@ -383,7 +384,6 @@ class RowEngine:
         new_edges = [k for k in edges if before["edges"].get(k) != edge_hash[k]]
         gone_edges = [tuple(k.split("|")) for k in before["edges"] if k not in edges]
         if not (created or removed or new_edges or gone_edges):
-            self._forget_spent()
             return
         send = {i: nodes[i] for i in created}
         for key in new_edges:
@@ -396,12 +396,6 @@ class RowEngine:
             f"{self.ns}manifest", {"nodes": node_hash, "edges": edge_hash}, self.part
         )
         self.stats["writes"] += 1
-        self._forget_spent()
-
-    def _forget_spent(self) -> None:
-        for key in self._spent:
-            self.facts.delete(key)
-        self._spent = []
 
 
 def _has_usage(attrs: Row) -> bool:

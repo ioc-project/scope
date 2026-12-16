@@ -41,7 +41,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from symbolic_extractor.limits import DEFAULT_ARGUMENT_CANDIDATES, DEFAULT_VALUE_CHARS, Bounds
+from symbolic_extractor.limits import DEFAULT_CLAIMS_PER_PROMPT, DEFAULT_VALUE_CHARS, Bounds
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, Fact, SessionTrajectory, SymbolicStateElement
 from symbolic_extractor.relations.fact_claim_links import SUPPORTED_BY
@@ -53,7 +53,7 @@ from symbolic_extractor.tool_calls import _time
 logger = logging.getLogger(__name__)
 
 #: At most this many candidate claims are shown (the most recent ones): the prompt lists them all.
-MAX_CANDIDATES = DEFAULT_ARGUMENT_CANDIDATES
+MAX_CANDIDATES = DEFAULT_CLAIMS_PER_PROMPT
 #: An argument value longer than this (in characters) is cut in the prompt.
 MAX_VALUE_CHARS = DEFAULT_VALUE_CHARS
 
@@ -134,7 +134,7 @@ def candidate_claims(
     """The claims the agent had made when it called tool ``tool_call_id``: the delegation claims of the brief
     of its agent call, then the claims of the LLM calls of that agent call that started before the tool call
     (the LLM call that requested it included), in order. At most the ``limit`` most recent, or, with
-    ``bounds``, the ``argument_candidates`` limit of ``bounds``, which reports what it cut. ``[]`` when the
+    ``bounds``, the ``claims_per_prompt`` limit of ``bounds``, which reports what it cut. ``[]`` when the
     tool call or its agent call is not in the trajectory."""
     step = trajectory.step_for(tool_call_id)
     if step is None or step.get("kind") != "tool" or not step.get("parent_id"):
@@ -154,7 +154,7 @@ def candidate_claims(
     if bounds is not None:
         return bounds.cap(
             claims,
-            "argument_candidates",
+            "claims_per_prompt",
             subject=f"claims the arguments of tool call {tool_call_id} are compared with",
             keep="last",
         )

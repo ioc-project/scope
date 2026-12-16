@@ -3,6 +3,7 @@
 
 """``limits``: the bounds on the LLM work of a session, and where the extractors apply them."""
 
+import dataclasses
 import logging
 
 import pytest
@@ -380,7 +381,7 @@ def test_the_earlier_tasks_shown_for_reuse_are_cut_and_reported(caplog):
     store = SymbolicSessionStore("s1")
     for i in range(6):
         store.add("tasks", Task(id=f"t{i}", task_text=f"Task {i}.", owned_by=f"a{i}"), f"a{i}")
-    bounds = Bounds(ExtractionLimits(earlier_tasks=2))
+    bounds = Bounds(ExtractionLimits(tasks_per_prompt=2))
     llm = JsonLLM({"tasks": []})
 
     with caplog.at_level(logging.WARNING, logger="symbolic_extractor.limits"):
@@ -388,8 +389,8 @@ def test_the_earlier_tasks_shown_for_reuse_are_cut_and_reported(caplog):
 
     assert "Task 5." in llm.prompts[0] and "Task 4." in llm.prompts[0]
     assert "Task 3." not in llm.prompts[0]
-    assert bounds.dropped == {"earlier_tasks": 4}
-    assert "earlier_tasks=2" in caplog.records[0].getMessage()
+    assert bounds.dropped == {"tasks_per_prompt": 4}
+    assert "tasks_per_prompt=2" in caplog.records[0].getMessage()
 
 
 def test_the_tasks_a_task_is_compared_with_are_cut_to_the_most_recent_and_reported():
@@ -404,13 +405,13 @@ def test_the_tasks_a_task_is_compared_with_are_cut_to_the_most_recent_and_report
     for i in range(6):
         store.link(PRECEDED_BY, "t1", f"p{i}")
     llm = JsonLLM({"implements": []})
-    bounds = Bounds(ExtractionLimits(task_candidates=2))
+    bounds = Bounds(ExtractionLimits(tasks_per_prompt=2))
 
     TaskRelationExtractor(llm, bounds).extract(store, [mine])
 
     (prompt,) = llm.prompts
     assert "Earlier 5." in prompt and "Earlier 4." in prompt and "Earlier 3." not in prompt
-    assert bounds.dropped == {"task_candidates": 4}
+    assert bounds.dropped == {"tasks_per_prompt": 4}
 
 
 def _trajectory(*steps):
@@ -432,13 +433,13 @@ def test_the_source_claims_of_a_brief_are_cut_to_the_most_recent_and_reported(ca
     for i in range(10):
         store.add("claims", claim(f"x{i}"), "l0")
     trajectory = _trajectory(("a0", "agent", "", 0), ("l0", "llm", "a0", 1), ("l1", "llm", "a1", 5))
-    bounds = Bounds(ExtractionLimits(source_claims=4))
+    bounds = Bounds(ExtractionLimits(claims_per_prompt=4))
 
     with caplog.at_level(logging.WARNING, logger="symbolic_extractor.limits"):
         found = source_claims(store, trajectory, Caller("l1", "a1", "agent"), bounds)
 
     assert [c.id for c in found] == ["x6", "x7", "x8", "x9"]
-    assert bounds.dropped == {"source_claims": 6}
+    assert bounds.dropped == {"claims_per_prompt": 6}
     assert "source claims" in caplog.records[0].getMessage()
 
 
@@ -451,14 +452,39 @@ def test_the_claims_the_arguments_of_a_tool_call_are_compared_with_are_cut_and_r
     trajectory = _trajectory(
         ("a1", "agent", "", 0), ("l1", "llm", "a1", 1), ("t1", "tool", "a1", 2)
     )
-    bounds = Bounds(ExtractionLimits(argument_candidates=3))
+    bounds = Bounds(ExtractionLimits(claims_per_prompt=3))
 
     found = candidate_claims(store, trajectory, "t1", bounds=bounds)
 
     assert [c.id for c in found] == ["c4", "c5", "c6"]
-    assert bounds.dropped == {"argument_candidates": 4}
+    assert bounds.dropped == {"claims_per_prompt": 4}
     # without bounds the module default applies and nothing is reported
     assert len(candidate_claims(store, trajectory, "t1")) == 7
+
+
+def test_one_claims_limit_and_one_tasks_limit_serve_every_prompt_that_lists_them():
+    from symbolic_extractor.extractors.delegation_claims import Caller, source_claims
+    from symbolic_extractor.relations.argument_origin_relations import candidate_claims
+
+    store = SymbolicSessionStore("s1")
+    for i in range(10):
+        store.add("claims", claim(f"x{i}"), "l1")
+    trajectory = _trajectory(
+        ("a1", "agent", "", 0),
+        ("l1", "llm", "a1", 1),
+        ("t1", "tool", "a1", 2),
+        ("l2", "llm", "a2", 5),
+    )
+    bounds = Bounds(ExtractionLimits(claims_per_prompt=4))
+
+    source_claims(store, trajectory, Caller("l2", "a2", "agent"), bounds)
+    candidate_claims(store, trajectory, "t1", bounds=bounds)
+
+    # the two cuts of 6 are counted under the same name
+    assert bounds.dropped == {"claims_per_prompt": 12}
+    assert not {"source_claims", "argument_candidates", "earlier_tasks", "task_candidates"} & {
+        field.name for field in dataclasses.fields(ExtractionLimits)
+    }
 
 
 def test_a_long_prompt_text_is_cut_with_a_warning(caplog):

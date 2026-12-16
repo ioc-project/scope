@@ -778,11 +778,8 @@ workers:
     limits:
       itemsPerCall: "" # 30: elements kept from what an LLM returns for one call
       tasksPerCall: "" # 10: tasks kept from the reply for one call
-      claimsPerPrompt: "" # 40: claims listed in one relation, task or goal prompt
-      sourceClaims: "" # 30: claims a delegation brief is compared with
-      earlierTasks: "" # 10: earlier tasks shown to a task extraction
-      argumentCandidates: "" # 40: claims the arguments of a tool call are compared with
-      taskCandidates: "" # 10: tasks of the preceding agent calls a task is compared with
+      claimsPerPrompt: "" # 40: claims listed in one prompt (relations, delegation briefs, tool arguments)
+      tasksPerPrompt: "" # 10: tasks listed in one prompt (earlier tasks, tasks a task is compared with)
       factChars: "" # 20000: characters of a tool output in a prompt
       promptChars: "" # 12000: characters of one text (input, output, brief) in a prompt
       valueChars: "" # 500: characters of one argument value of a tool call in a prompt

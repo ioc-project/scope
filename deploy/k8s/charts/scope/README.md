@@ -126,8 +126,8 @@ time, for all its sessions together; it only changes the time), `factClaimsPerRe
 in one LLM request: fewer tokens and requests, but a harder question for the model) and `matchInputFacts` (`false` to
 not check that a fact occurs in the input of an LLM call, when the stored inputs are cut); see the
 [worker README](../../../../backend/workers/symbolic-extractor-worker/README.md#settings). `limits` bounds the LLM work
-of a session (`itemsPerCall`, `tasksPerCall`, `claimsPerPrompt`, `sourceClaims`, `earlierTasks`, `argumentCandidates`,
-`taskCandidates`, `factChars`, `promptChars`, `valueChars`, `pairsPerNode`): each is a whole number given as a string,
+of a session (`itemsPerCall`, `tasksPerCall`, `claimsPerPrompt`, `tasksPerPrompt`, `factChars`, `promptChars`,
+`valueChars`, `pairsPerNode`): each is a whole number given as a string,
 or `"none"` to remove the bound, and `""` keeps the default; each one set becomes a `SYMBOLIC_LIMIT_<NAME>` variable
 of the worker, and what a limit cuts is logged as a warning. The two workers replace the
 `cognitive-failure` worker (a judge model reading the trace), which the chart no longer deploys.

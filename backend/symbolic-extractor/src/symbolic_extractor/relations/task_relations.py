@@ -186,7 +186,7 @@ class TaskRelationExtractor(SemanticRelationExtractor):
             if isinstance(candidates[0], Task):
                 candidates = self._bounds.cap(
                     candidates,
-                    "task_candidates",
+                    "tasks_per_prompt",
                     subject=f"tasks the task {element.id} is compared with",
                     keep="last",
                 )

@@ -209,10 +209,7 @@ def test_the_limits_make_a_difference():
         items_per_call=None,
         tasks_per_call=None,
         claims_per_prompt=None,
-        source_claims=None,
-        earlier_tasks=None,
-        argument_candidates=None,
-        task_candidates=None,
+        tasks_per_prompt=None,
         fact_chars=None,
         pairs_per_node=None,
     )

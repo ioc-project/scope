@@ -59,7 +59,7 @@ from symbolic_extractor.extractors.claims import (
     recover_verbatim,
 )
 from symbolic_extractor.extractors.tasks import _MARKER_RE, assignment_text, output_text
-from symbolic_extractor.limits import DEFAULT_SOURCE_CLAIMS, Bounds
+from symbolic_extractor.limits import DEFAULT_CLAIMS_PER_PROMPT, Bounds
 from symbolic_extractor.llm import LLMClient
 from symbolic_extractor.models import Claim, ClaimItem, DelegationClaim, KGNode, SessionTrajectory
 from symbolic_extractor.store import SymbolicSessionStore
@@ -79,7 +79,7 @@ HISTORY_MIN_WORDS = 20
 HISTORY_MIN_COVER = 0.9
 #: At most this many source claims are given to the relation extractor (the most recent ones): the
 #: prompt lists them all, and the pairs to judge grow with their number.
-MAX_SOURCE_CLAIMS = DEFAULT_SOURCE_CLAIMS
+MAX_SOURCE_CLAIMS = DEFAULT_CLAIMS_PER_PROMPT
 
 SYSTEM_PROMPT = """\
 You extract CLAIMS from the brief that one agent (the caller) wrote to another agent (the receiver) \
@@ -275,7 +275,7 @@ def source_claims(
     caller: Caller,
     bounds: Bounds | None = None,
 ) -> list[Claim]:
-    """The claims a brief of ``caller`` could restate, oldest first, at most ``source_claims`` of ``bounds``
+    """The claims a brief of ``caller`` could restate, oldest first, at most ``claims_per_prompt`` of ``bounds``
     (``MAX_SOURCE_CLAIMS`` without; what is cut is reported by ``bounds``):
 
     * always: the delegation claims of the brief the caller itself received (A->B when looking at
@@ -298,7 +298,7 @@ def source_claims(
     everything = list({c.id: c for c in [*others, *brief, *own]}.values())
     return (bounds if bounds is not None else Bounds()).cap(
         everything,
-        "source_claims",
+        "claims_per_prompt",
         subject=f"source claims of the brief after {caller.llm_call}",
         keep="last",
     )

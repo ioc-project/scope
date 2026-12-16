@@ -29,14 +29,14 @@ import uuid
 from symbolic_extractor.extractors.base import ExtractionPrompt
 from symbolic_extractor.extractors.claims import NO_CONTENT as _NO_CONTENT
 from symbolic_extractor.extractors.claims import _clip, _first_text
-from symbolic_extractor.limits import DEFAULT_EARLIER_TASKS, Bounds
+from symbolic_extractor.limits import DEFAULT_TASKS_PER_PROMPT, Bounds
 from symbolic_extractor.models import KGNode, Task, TaskItem
 from symbolic_extractor.store import SymbolicSessionStore
 
 logger = logging.getLogger(__name__)
 
 #: How many earlier tasks of the session are shown to the LLM for reuse (the most recent ones).
-MAX_EARLIER_TASKS = DEFAULT_EARLIER_TASKS
+MAX_EARLIER_TASKS = DEFAULT_TASKS_PER_PROMPT
 
 #: An input at least this long that does not end like a finished text is taken to be cut off (the
 #: trace stores long inputs capped, for example at about 2000 characters). Short inputs are often
@@ -138,7 +138,7 @@ def earlier_tasks(
     store: SymbolicSessionStore, node_id: str | None, bounds: Bounds | None = None
 ) -> list[Task]:
     """The tasks already extracted in the session from other agent calls, oldest first, at most
-    ``earlier_tasks`` of ``bounds`` (the most recent; ``MAX_EARLIER_TASKS`` without ``bounds``, and the cut is
+    ``tasks_per_prompt`` of ``bounds`` (the most recent; ``MAX_EARLIER_TASKS`` without ``bounds``, and the cut is
     reported by ``bounds``). A task is listed once however many calls have it
     (agent A has T1, agent B has T2 = T1: only T1), with the wording and criteria of the first
     one, which is the one later calls are asked to reuse. The nodes are processed in time order,
@@ -153,7 +153,7 @@ def earlier_tasks(
         seen[key] = seen.pop(key, task)
     return (bounds if bounds is not None else Bounds()).cap(
         list(seen.values()),
-        "earlier_tasks",
+        "tasks_per_prompt",
         subject=f"tasks shown for reuse to the call {node_id}",
         keep="last",
     )

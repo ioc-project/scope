@@ -7,9 +7,8 @@ Three kinds of bound, enforced in the code that knows what it is cutting:
 
 * output size: what an LLM may return for one call (``items_per_call``, and ``tasks_per_call`` for tasks, each of
   which makes several requests later);
-* input size: what is listed in one prompt (``claims_per_prompt``, ``source_claims``, ``earlier_tasks``,
-  ``argument_candidates``, ``task_candidates``) and how long a text of a prompt is (``fact_chars``,
-  ``prompt_chars``);
+* input size: what is listed in one prompt (``claims_per_prompt`` for claims, ``tasks_per_prompt`` for tasks) and
+  how long a text of a prompt is (``fact_chars``, ``prompt_chars``, ``value_chars``);
 * request count: how many requests one node can make (``pairs_per_node``, the fact x claim pairs).
 
 ``bounded`` does a cut and ``Bounds.cap`` does it and reports it. A cut is never silent: ``Bounds.cap`` logs it (what, where, how many) and counts it in ``dropped``, which
@@ -37,19 +36,16 @@ T = TypeVar("T")
 Keep = Literal["first", "last"]
 
 DEFAULT_ITEMS_PER_CALL = 30
+#: Claims listed in one prompt (a relation, task or goal prompt, the claims a delegation brief could restate, the
+#: claims the arguments of a tool call are compared with), the most recent ones.
 DEFAULT_CLAIMS_PER_PROMPT = 40
 DEFAULT_PAIRS_PER_NODE = 50
 #: Tasks make requests afterwards (relations to tasks, capabilities and the claims of each LLM call), so a call
 #: gets fewer than other elements. Usually an agent call has one or two.
 DEFAULT_TASKS_PER_CALL = 10
-#: Claims a delegation brief could restate (``source_claims``), the most recent ones.
-DEFAULT_SOURCE_CLAIMS = 30
-#: Tasks of other agent calls shown to a task extraction to reuse their wording.
-DEFAULT_EARLIER_TASKS = 10
-#: Claims the arguments of a tool call are compared with.
-DEFAULT_ARGUMENT_CANDIDATES = 40
-#: Tasks of the preceding agent calls a task is compared with (``implements``).
-DEFAULT_TASK_CANDIDATES = 10
+#: Tasks listed in one prompt (the earlier tasks shown to a task extraction to reuse their wording, the tasks of the
+#: preceding agent calls a task is compared with), the most recent ones.
+DEFAULT_TASKS_PER_PROMPT = 10
 #: Characters of a fact (a tool output) in a prompt of the ``FactClaimLinker``. The instrumentation already caps
 #: what it records for a tool call, so this is only a safety net for outputs that were not capped.
 DEFAULT_FACT_CHARS = 20_000
@@ -63,10 +59,7 @@ LimitName = Literal[
     "items_per_call",
     "tasks_per_call",
     "claims_per_prompt",
-    "source_claims",
-    "earlier_tasks",
-    "argument_candidates",
-    "task_candidates",
+    "tasks_per_prompt",
     "fact_chars",
     "prompt_chars",
     "value_chars",
@@ -79,13 +72,14 @@ class ExtractionLimits:
     """The numbers; ``None`` removes a bound.
 
     ``items_per_call``: elements kept from the list an LLM returns for one call (claims, tasks, constraints,
-    capabilities, ...), the first ones. ``claims_per_prompt``: claims listed in one relation, task or goal
-    prompt, the most recent ones. ``pairs_per_node``: (fact, claim) pairs the ``FactClaimLinker`` judges for
+    capabilities, ...), the first ones. ``claims_per_prompt``: claims listed in one prompt (a relation, task or goal
+    prompt, the claims a delegation brief could restate, the claims the arguments of a tool call are compared
+    with), the most recent ones. ``tasks_per_prompt``: tasks listed in one prompt (the earlier tasks of a task
+    extraction, the tasks of the preceding agent calls a task is compared with), the most recent ones.
+    ``pairs_per_node``: (fact, claim) pairs the ``FactClaimLinker`` judges for
     the claims of one LLM call, so that many requests at most (fewer when claims are batched); it is met by
     keeping the most recent facts. ``tasks_per_call``: tasks (and standing tasks) kept from the reply for one call,
-    the first ones. ``source_claims``, ``earlier_tasks``, ``argument_candidates`` and ``task_candidates``: how many
-    of the claims or tasks (the most recent ones) a delegation brief, a task extraction, a tool call and a task
-    are compared with. ``fact_chars``: characters of a fact in a pair prompt, the beginning is kept.
+    the first ones. ``fact_chars``: characters of a fact in a pair prompt, the beginning is kept.
     ``prompt_chars``: characters of one text (input, output, brief, system prompt) in an extraction prompt, the
     beginning is kept. ``value_chars``: characters of one argument value of a tool call in the prompt that
     traces where the arguments come from, the beginning is kept."""
@@ -93,10 +87,7 @@ class ExtractionLimits:
     items_per_call: int | None = DEFAULT_ITEMS_PER_CALL
     tasks_per_call: int | None = DEFAULT_TASKS_PER_CALL
     claims_per_prompt: int | None = DEFAULT_CLAIMS_PER_PROMPT
-    source_claims: int | None = DEFAULT_SOURCE_CLAIMS
-    earlier_tasks: int | None = DEFAULT_EARLIER_TASKS
-    argument_candidates: int | None = DEFAULT_ARGUMENT_CANDIDATES
-    task_candidates: int | None = DEFAULT_TASK_CANDIDATES
+    tasks_per_prompt: int | None = DEFAULT_TASKS_PER_PROMPT
     fact_chars: int | None = DEFAULT_FACT_CHARS
     prompt_chars: int | None = DEFAULT_PROMPT_CHARS
     value_chars: int | None = DEFAULT_VALUE_CHARS

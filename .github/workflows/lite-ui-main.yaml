@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+# SPDX-License-Identifier: Apache-2.0
+
+name: Image Builder for SCOPE Lite UI
+
+on:
+  # a tag push is what actually triggers a registry push in the reusable workflow
+  push:
+    tags:
+      - 'lite-ui-v*'
+  workflow_dispatch:
+
+jobs:
+  prep:
+    name: Compute image tag
+    runs-on: ubuntu-latest
+    outputs:
+      image-tag: ${{ steps.tag.outputs.value }}
+    steps:
+      - name: Strip lite-ui-v prefix from tag
+        id: tag
+        run: echo "value=${GITHUB_REF_NAME#lite-ui-v}" >> "$GITHUB_OUTPUT"
+
+  call-docker-build-push:
+    name: Build and push SCOPE Lite UI image
+    needs: prep
+    permissions:
+      contents: read  # required for actions/checkout
+      packages: write # required to push the image to GHCR
+    uses: ./.github/workflows/reusable-docker-build-push.yml
+    with:
+      bake-targets: lite-ui
+      image-tag: ${{ needs.prep.outputs.image-tag }}
+      image-repo: ghcr.io/ioc-project/container-images/scope-lite-ui
+    secrets:
+      github-token: ${{ secrets.GITHUB_TOKEN }}

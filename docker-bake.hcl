@@ -53,6 +53,13 @@ target "ui" {
   platforms  = ["linux/amd64", "linux/arm64"]
 }
 
+target "lite-ui" {
+  inherits   = ["docker-metadata-action"]
+  context    = "lite-ui"
+  dockerfile = "Dockerfile"
+  platforms  = ["linux/amd64", "linux/arm64"]
+}
+
 # All backend images share the same build context (the backend/ workspace root)
 # because their Dockerfiles COPY sibling packages (worker-base, dem, mce, norm,
 # api, ...) alongside the component being built.

@@ -5,14 +5,14 @@
 
 import json
 
+from relation_fakes import pair_reply, text_of
+
 from symbolic_extractor import SymbolicExtractor
 from symbolic_extractor.extractors import ToolResultFactExtractor
 from symbolic_extractor.extractors.facts import tool_arguments, tool_name
-from symbolic_extractor.llm import TextReply
 from symbolic_extractor.models import AnnotatedNode, Claim, Fact, KGNode, SessionTrajectory
 from symbolic_extractor.relations.fact_claim_links import (
     SYSTEM_PROMPT,
-    BatchFactClaimLinker,
     FactClaimLinker,
     describe_fact,
 )
@@ -106,11 +106,9 @@ class RecordingLLM:
     def __init__(self):
         self.prompts = []
 
-    def complete_text(self, system, user):
-        self.prompts.append((system, user))
-        if "PAIR P1" in user:
-            return TextReply(text="P1: YES", usage=LLMUsage(calls=1))
-        return TextReply(text="YES", usage=LLMUsage(calls=1))
+    def complete_structured_output(self, llm_input, structured_output_schema):
+        self.prompts.append(text_of(llm_input))
+        return pair_reply("YES", usage=LLMUsage(calls=1))
 
 
 def test_the_linker_shows_the_model_the_enriched_fact():
@@ -130,10 +128,6 @@ def test_the_linker_shows_the_model_the_enriched_fact():
     assert "Tool: calculate" in user and 'Arguments: {"expression": "3 + 2"}' in user
     assert "Reason given by the agent: The agent will calculate" in user
     assert "never evidence" in system
-
-    batch = RecordingLLM()
-    BatchFactClaimLinker(batch).link([(fact, claim)], store)
-    assert "Tool: calculate" in batch.prompts[0][1]
 
 
 def test_the_system_prompt_still_asks_for_one_word():

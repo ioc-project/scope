@@ -75,6 +75,12 @@ spec:
             - name: SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS
               value: "1"
             {{- end }}
+            - name: SYMBOLIC_LLM_CONCURRENCY
+              value: {{ $worker.llmConcurrency | quote }}
+            - name: SYMBOLIC_FACT_CLAIMS_PER_REQUEST
+              value: {{ $worker.factClaimsPerRequest | quote }}
+            - name: SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS
+              value: {{ $worker.matchInputFacts | quote }}
             - name: MAX_INFLIGHT_MESSAGES
               value: {{ $worker.maxInflightMessages | quote }}
             {{- if $workerOverrides.aiGatewayApiKey }}

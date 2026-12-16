@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
+
 import pytest
 
 from symbolic_extractor import SymbolicSessionStore
@@ -79,6 +81,27 @@ def test_relations_are_parsed_and_recorded_in_the_store():
     assert store.related(CONFLICTS_WITH, "e1") == ["n2"]
     assert store.related(SAME_AS, "n1") == []
     assert extractor.last_usage.calls == 1 and len(llm.prompts) == 1
+
+
+def test_a_recorded_conflict_is_logged_with_the_claims_and_the_reasoning(caplog):
+    store, _, (n1, n2) = session()
+    llm = JsonLLM(
+        {
+            "relations": [
+                {"new": "N2", "other": "E1", "relation": "conflict", "reasoning": "80 is not 100"},
+                {"new": "N1", "other": "E1", "relation": "contributes", "reasoning": "x"},
+                {"new": "N1", "other": "N2", "relation": "conflict"},
+            ]
+        }
+    )
+    with caplog.at_level(logging.INFO, logger="symbolic_extractor.relations.claim_claim_relations"):
+        ClaimRelationExtractor(llm).extract(store, [n1, n2])
+
+    messages = [r.getMessage() for r in caplog.records if "Conflict recorded" in r.getMessage()]
+    assert len(messages) == 2  # the contributes pair is not logged
+    assert "n2" in messages[0] and "e1" in messages[0]
+    assert "The hotel costs $80 a night." in messages[0] and "80 is not 100" in messages[0]
+    assert "(no reasoning given)" in messages[1]
 
 
 def test_same_is_recorded_both_ways():

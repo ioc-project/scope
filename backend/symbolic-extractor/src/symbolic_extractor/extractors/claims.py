@@ -23,6 +23,11 @@ logger = logging.getLogger(__name__)
 # Truncate very long texts so a single node cannot blow the context window (``prompt_chars`` of the limits).
 MAX_CHARS = DEFAULT_PROMPT_CHARS
 
+#: Text the instrumentation writes when it recorded nothing.
+NO_CONTENT = "(no content recorded)"
+#: Bare reference to an LLM output kept elsewhere (``llm-output:<agent>:<id>``): no text to read.
+_OUTPUT_REFERENCE_RE = re.compile(r"llm-output:\S*")
+
 
 SYSTEM_PROMPT = """\
 You extract CLAIMS from the output of one LLM call in a multi-agent system trajectory.
@@ -136,6 +141,13 @@ def readable_output(output: str) -> str:
     parts = _text_parts(output)
     text = "\n".join(p for p in parts if p.strip()) if parts else output
     return _final_answer(text) or text
+
+
+def has_output_text(output: str) -> bool:
+    """Whether ``output`` holds text an agent wrote. A blank output, the ``(no content recorded)``
+    placeholder and a bare ``llm-output:`` reference hold none: the LLM has nothing to read."""
+    text = output.strip()
+    return bool(text) and text != NO_CONTENT and _OUTPUT_REFERENCE_RE.fullmatch(text) is None
 
 
 def is_verbatim(snippet: str, output: str) -> bool:
@@ -274,7 +286,7 @@ class ClaimExtractionPrompt(ExtractionPrompt[ClaimItem, Claim]):
 
     def render(self, node: KGNode) -> str | None:
         output = _first_text(node.node, "completion", "outputContent")
-        if not output.strip():
+        if not has_output_text(output):
             return None
         calls = requested_tool_calls(output)
         if calls and not _text_parts(output):

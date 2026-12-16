@@ -27,6 +27,7 @@ import re
 import uuid
 
 from symbolic_extractor.extractors.base import ExtractionPrompt
+from symbolic_extractor.extractors.claims import NO_CONTENT as _NO_CONTENT
 from symbolic_extractor.extractors.claims import _clip, _first_text
 from symbolic_extractor.limits import DEFAULT_EARLIER_TASKS, Bounds
 from symbolic_extractor.models import KGNode, Task, TaskItem
@@ -48,8 +49,6 @@ _PREFIX_RE = re.compile(r"^(?:input|output):[^:\s]*:")
 _DEBATE_HEADER_RE = re.compile(r"^\s*(?:[A-Z_]+=[^;\n]*;\s*)+")
 #: Bare resume marker of a router ("sre-u1-exec-resume-2-resume-3"): no sentence, no assignment.
 _MARKER_RE = re.compile(r"^\S*resume(?:-\d+)*$")
-#: Output the instrumentation writes when it recorded nothing.
-_NO_CONTENT = "(no content recorded)"
 #: Keys of a routing command ({"next": ...} or {"type": "Command", "goto": ...}).
 _ROUTING_KEYS = {"next", "goto", "update", "type", "final_answer"}
 

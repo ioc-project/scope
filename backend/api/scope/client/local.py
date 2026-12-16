@@ -112,12 +112,19 @@ class LocalClient(
         if not applications:
             return ApplicationsOverviewResponse(applications=[])
 
-        counts = {
-            item["applicationName"]: item
-            for item in self.get_applications_with_stateful_eval(
-                start_time=start_time, end_time=end_time
+        # Calculate detections and risks from all sessions of each application
+        application_stats = {}
+        for application in applications:
+            sessions = self.get_application_sessions_summary(
+                application_id=application.applicationName,
+                start_time=start_time,
+                end_time=end_time,
             )
-        }
+            application_stats[application.applicationName] = {
+                "detections": sum(s.detections for s in sessions),
+                "risks": sum(s.risks for s in sessions),
+            }
+
         return ApplicationsOverviewResponse(
             applications=[
                 build_application_overview(
@@ -128,8 +135,8 @@ class LocalClient(
                         start_time=start_time,
                         end_time=end_time,
                     ).score,
-                    detections=counts.get(application.applicationName, {}).get("totalFatal", 0),
-                    risks=counts.get(application.applicationName, {}).get("totalMinor", 0),
+                    detections=application_stats.get(application.applicationName, {}).get("detections", 0),
+                    risks=application_stats.get(application.applicationName, {}).get("risks", 0),
                 )
                 for application in applications
             ]

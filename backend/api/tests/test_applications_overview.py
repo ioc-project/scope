@@ -22,6 +22,7 @@ from scope.models.otel_traces import (
     ApplicationMetricsSummary,
     ApplicationsResponse,
     CognitiveHealth,
+    SessionSummary,
     SingleValueData,
 )
 
@@ -62,17 +63,45 @@ def overview_client(monkeypatch):
             {"metric_name": "CyclesCount", "values": [[100, 1], [200, 3]]},
         ],
     )
+    
+    # Create mock sessions with detections and risks
+    trip_planner_sessions = [
+        SessionSummary(
+            sessionId="s1",
+            timestamp="100",
+            cost=0.0,
+            duration=1000.0,
+            agents=None,
+            llms=None,
+            tokens=0,
+            detections=4,
+            risks=5,
+            metrics={},
+            cognitionProtocols=[],
+        ),
+        SessionSummary(
+            sessionId="s2",
+            timestamp="150",
+            cost=0.0,
+            duration=1500.0,
+            agents=None,
+            llms=None,
+            tokens=0,
+            detections=3,
+            risks=6,
+            metrics={},
+            cognitionProtocols=[],
+        ),
+    ]
+    
     methods = {
         "get_applications": Mock(return_value=applications),
-        "get_applications_with_stateful_eval": Mock(
-            return_value=[
-                {"applicationName": "trip-planner", "totalFatal": 7, "totalMinor": 11},
-                {
-                    "applicationName": "not-in-page",
-                    "totalFatal": 100,
-                    "totalMinor": 200,
-                },
-            ]
+        "get_application_sessions_summary": Mock(
+            side_effect=lambda application_id, **kwargs: (
+                trip_planner_sessions
+                if application_id == "trip-planner"
+                else []
+            )
         ),
         "get_application_metrics_summary": Mock(
             side_effect=lambda application_id: (
@@ -119,8 +148,15 @@ def test_overview_preserves_fields_and_uses_real_counts_and_gauge_scores(
     methods["get_applications"].assert_called_once_with(
         start_time="100", end_time="200", limit=2, offset=3
     )
-    methods["get_applications_with_stateful_eval"].assert_called_once_with(
-        start_time=100, end_time=200
+    methods["get_application_sessions_summary"].assert_any_call(
+        application_id="trip-planner",
+        start_time=100,
+        end_time=200,
+    )
+    methods["get_application_sessions_summary"].assert_any_call(
+        application_id="empty",
+        start_time=100,
+        end_time=200,
     )
     assert methods["get_application_metrics_summary"].call_count == 2
     assert methods["get_application_cognitive_health"].call_args_list[0].kwargs == {
@@ -174,7 +210,7 @@ def test_empty_application_page_does_not_query_metrics_or_counts(overview_client
     client, methods = overview_client
     methods["get_applications"].return_value = ApplicationsResponse(applications=[])
     assert client.get_applications_overview().applications == []
-    methods["get_applications_with_stateful_eval"].assert_not_called()
+    methods["get_application_sessions_summary"].assert_not_called()
     methods["get_application_metrics_summary"].assert_not_called()
     methods["get_application_cognitive_health"].assert_not_called()
 
@@ -212,7 +248,8 @@ def test_http_overview_contract_cache_and_unchanged_legacy_endpoint(
     assert legacy.json() == methods["get_applications"].return_value.model_dump()
     different_page = http_client.get(path, params={**params, "offset": 4})
     assert different_page.status_code == 200
-    assert methods["get_applications_with_stateful_eval"].call_count == 2
+    # 2 apps per first request + 2 apps per third request (different cache key) = 4
+    assert methods["get_application_sessions_summary"].call_count == 4
 
 
 def test_database_failure_is_not_replaced_with_mock_scores(

@@ -41,7 +41,6 @@ members = [
     "mce-worker",
     "norm-worker",
     "normal-behaviour-worker",
-    "row-norm-worker",
     "rt-norm-worker",
     "semantic-analysis-worker",
     "stateful-eval-worker",
@@ -4486,34 +4485,6 @@ dependencies = [
     { name = "six" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/e2/c5/9136736c37022a6ad27fea38f3111eb8f02fe75d067f9a985cc358653102/rouge_score-0.1.2.tar.gz", hash = "sha256:c7d4da2683e68c9abf0135ef915d63a46643666f848e558a1b9f7ead17ff0f04", size = 17400, upload-time = "2022-07-22T22:46:22.909Z" }
-
-[[package]]
-name = "row-norm-worker"
-version = "0.1.0"
-source = { editable = "workers/row-norm-worker" }
-dependencies = [
-    { name = "click" },
-    { name = "ioc-scope-api" },
-    { name = "ioc-scope-norm", extra = ["graph"] },
-    { name = "ioc-scope-ontology" },
-    { name = "python-dotenv" },
-]
-
-[package.optional-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "click", specifier = ">=8.0.0" },
-    { name = "ioc-scope-api", editable = "api" },
-    { name = "ioc-scope-norm", extras = ["graph"], editable = "norm" },
-    { name = "ioc-scope-ontology", editable = "../ontology" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
-    { name = "python-dotenv", specifier = ">=1.0.0" },
-]
-provides-extras = ["dev"]
 
 [[package]]
 name = "rpds-py"

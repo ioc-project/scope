@@ -1,8 +1,7 @@
 # rt-norm-worker
 
 An OTLP endpoint (HTTP and gRPC) that normalizes every span and log the OpenTelemetry collector sends and
-keeps the Neo4j graph up to date. It is the live counterpart of `row-norm-worker`: the same
-row engine, fed by the collector instead of a file.
+keeps the Neo4j graph up to date. It runs norm's rules one row at a time, fed by the collector.
 
 ```
  harness / agent ──OTLP──▶ OpenTelemetry collector ──┬──▶ ClickHouse   (clickhouse exporter)
@@ -210,7 +209,7 @@ becomes `done`, unless the graph is known to be incomplete, and then the session
 left), or when a placeholder turn still stands in for a Codex span that never arrived. A span
 that arrives after the session was marked `done` sets it back to `running` until the next
 expiry. With `--idle-timeout 0` nothing ever marks a session done. A whole capture normalized by
-`norm` (or `row-norm`) is `done`.
+`norm` is `done`.
 
 ## Limits
 

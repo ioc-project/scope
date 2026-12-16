@@ -7,7 +7,7 @@ import { useMemo } from 'react';
 import { Box, Typography, useTheme } from '@mui/material';
 import { Stack } from '@open-ui-kit/core';
 import { Link as RouterLink, useLocation, useParams } from 'react-router-dom';
-import { PageWithTitle, SessionMetrics } from '@/components';
+import { PageWithTitle, SessionFailures, SessionMetrics } from '@/components';
 import { ConversationTab } from '@/components/SessionDetails/ConversationTab';
 import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
@@ -78,6 +78,7 @@ const SessionDetails = () => {
         {/* Both read the session id from the route params */}
         <Stack direction="column" gap="24px" sx={{ width: '100%' }}>
           <SessionMetrics />
+          <SessionFailures />
           <ConversationTab />
         </Stack>
       </PageWithTitle>

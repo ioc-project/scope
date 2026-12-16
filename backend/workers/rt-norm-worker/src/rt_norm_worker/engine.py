@@ -335,8 +335,12 @@ class RowEngine:
         rp = self._replay()
         if rp.counts["placeholder_codex_turn"]:
             return False
-        ids = [i for i, n in rp.nodes.items() if n.get("node_type") == "Session"]
-        self.facts.set_status(ids, "done")
+        # By identity, not from the rebuild: after an earlier expiry only a late span's facts
+        # are left, and they make no Session node, but the one in the graph must still close.
+        node = _Replay(self.capture, [], [], False).identity(
+            "session", "shared", session
+        )
+        self.facts.set_status([node], "done")
         return True
 
     def _resolve(self, nodes: dict[str, Row], payloads: dict[str, str]) -> None:

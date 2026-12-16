@@ -2,7 +2,7 @@
 # End-to-end check of rt-norm-worker: Claude Code -> AgentBridge -> Codex -> rt-norm -> Neo4j.
 #
 # From the SCOPE root:
-#   bash backend/harness-tap/e2e-agentbridge-rt.sh [--with-muse] [--keep]
+#   bash backend/harness-tap/e2e-agentbridge-rt.sh [--with-muse] [--late] [--keep]
 #
 # Same scenario as e2e-agentbridge.sh (one Claude Code session runs `agentbridge delegate`
 # three times: twice with A2A context A, once with context B), but nothing goes through
@@ -22,6 +22,14 @@
 # (a new Claude session) that delegates to a MUSE echo listener, as e2e-agentbridge.sh
 # does, and checks that rt-norm links it: one hop, one Task owned by the MUSE call.
 #
+# --late runs rt-norm with an idle timeout (IDLE seconds, default 45) instead of none, then
+# checks what happens when a session goes quiet and speaks again: the Session is `running`
+# during the run; once the timeout expires its RnFact nodes are deleted and it becomes
+# `done` while the graph stays as it was; a span that then arrives (a probe span, sent by
+# curl) is accepted, logged as late, and puts the session back to `running`; the next
+# expiry makes it `done` again, with the same graph. It adds about two idle periods. Keep
+# IDLE longer than the quietest gap of the run, or the timer fires mid-run.
+#
 # MUSE: its telemetry hook (~/.local/share/muse-otel) exports to the endpoint in its own
 # config.json, not to OTEL_EXPORTER_OTLP_ENDPOINT. The run uses a copy of the hook whose
 # config.json points at rt-norm (MUSE_OTEL_HOOK, read by harness_tap.muse_receiver); the
@@ -32,12 +40,13 @@
 set -euo pipefail
 umask 077
 
-KEEP=0 WITH_MUSE=0
+KEEP=0 WITH_MUSE=0 LATE=0 IDLE=${IDLE:-45}
 for arg in "$@"; do
   case $arg in
     --keep) KEEP=1 ;;
     --with-muse) WITH_MUSE=1 ;;
-    *) echo "Usage: $0 [--with-muse] [--keep]" >&2; exit 2 ;;
+    --late) LATE=1 ;;
+    *) echo "Usage: $0 [--with-muse] [--late] [--keep]" >&2; exit 2 ;;
   esac
 done
 
@@ -150,10 +159,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The receiver: every producer below exports straight to it. The idle timeout is off so
-# no timer deletes the working facts while the run is still going.
+# The receiver: every producer below exports straight to it. The idle timeout is off (0)
+# so no timer deletes the working facts while the run is still going, except with --late.
+RT_IDLE=0
+[[ $LATE == 0 ]] || RT_IDLE=$IDLE
 (cd "$ROOT/backend" && RT_NORM_DUMP="$OUT/received.jsonl" exec uv run --quiet --package rt-norm-worker rt-norm \
-  --host 127.0.0.1 --port "$RT_PORT" --capture-id "e2e-$RUN" --idle-timeout 0 --queue 100000) \
+  --host 127.0.0.1 --port "$RT_PORT" --capture-id "e2e-$RUN" --idle-timeout "$RT_IDLE" --queue 100000) \
   >"$OUT/rt-norm.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 120); do
@@ -422,6 +433,61 @@ if [[ $WITH_MUSE == 1 ]]; then
   [[ $muse_tasks == 1 ]] ||
     fail "expected one MUSE Task (createdBy the Claude call, ownedBy the MUSE turn), found $muse_tasks"
   echo "MUSE: exact span ancestry; one Task createdBy the Claude call, ownedBy the MUSE turn $muse_turn"
+fi
+
+if [[ $LATE == 1 ]]; then
+  step "Late span after the idle timeout (${IDLE}s)"
+  status_q='MATCH (s:Session {sessionId: $sid}) RETURN s.status'
+  nodes_q='MATCH (n {sessionId: $sid}) RETURN count(n)'
+  edges_q='MATCH ({sessionId: $sid})-[r]->() RETURN count(r)'
+  facts_q='MATCH (f:RnFact) WHERE f.key STARTS WITH $p RETURN count(f)'
+  FP="{\"p\": \"rn:$SESSION/\"}"
+  wait_for() { # seconds, then a command that succeeds when the wait is over
+    local end=$((SECONDS + $1)); shift
+    while ((SECONDS < end)); do "$@" && return 0; sleep 2; done
+    "$@"
+  }
+  facts_gone() { [[ $(cypher "$facts_q" "$FP") == 0 ]]; }
+  status_is() { [[ $(cypher "$status_q" "$P") == "$1" ]]; }
+  [[ $(cypher "$status_q" "$P") == running || $(cypher "$status_q" "$P") == done ]] ||
+    fail "the Session has no status"
+  nodes_before=$(cypher "$nodes_q" "$P"); edges_before=$(cypher "$edges_q" "$P")
+  echo "graph of the session: $nodes_before nodes, $edges_before edges; status $(cypher "$status_q" "$P")"
+
+  echo "waiting for the first expiry..."
+  wait_for $((IDLE + 90)) facts_gone || fail "the working facts were not deleted after the idle timeout"
+  status_is done || fail "after expiry the status is '$(cypher "$status_q" "$P")', expected done (placeholders left? see $OUT/rt-norm.log)"
+  [[ $(cypher "$nodes_q" "$P") == "$nodes_before" && $(cypher "$edges_q" "$P") == "$edges_before" ]] ||
+    fail "expiry changed the graph of the session"
+  echo "expired: facts deleted, status done, graph unchanged"
+
+  # A span of the same session, after its facts are gone. A plain span: it makes no node
+  # of its own, so a changed graph would mean the late span damaged what was there.
+  now=$(python3 -c 'import time; print(int(time.time() * 1e9))')
+  jq -n --arg s "$SESSION" --arg run "$RUN" --arg t "$(openssl rand -hex 16)" --arg id "$(openssl rand -hex 8)" \
+    --argjson now "$now" '
+    def attr($k; $v): {key: $k, value: {stringValue: $v}};
+    {resourceSpans: [{
+      resource: {attributes: [attr("service.name"; "claude-code"), attr("ioc.session.id"; $s),
+                              attr("ioc.agent.id"; "e2e-caller"), attr("test.run.id"; $run)]},
+      scopeSpans: [{scope: {name: "e2e.late"}, spans: [{
+        traceId: $t, spanId: $id, name: "late.probe", kind: 1,
+        startTimeUnixNano: ($now | tostring), endTimeUnixNano: (($now + 1000000) | tostring)}]}]}]}' |
+    curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d @- "$RT/v1/traces" |
+    grep -q 200 || fail "rt-norm did not accept the late span"
+  wait_for 30 status_is running || fail "a late span did not put the session back to running (status '$(cypher "$status_q" "$P")')"
+  grep -q "sent a span after its working facts were deleted" "$OUT/rt-norm.log" ||
+    fail "rt-norm did not log the late span"
+  [[ $(cypher "$nodes_q" "$P") == "$nodes_before" && $(cypher "$edges_q" "$P") == "$edges_before" ]] ||
+    fail "the late span changed the graph of the session"
+  echo "late span: accepted and logged, status running again, graph unchanged"
+
+  echo "waiting for the second expiry..."
+  wait_for $((IDLE + 90)) facts_gone || fail "the facts of the late span were not deleted"
+  wait_for 30 status_is done || fail "after the second expiry the status is '$(cypher "$status_q" "$P")', expected done"
+  [[ $(cypher "$nodes_q" "$P") == "$nodes_before" && $(cypher "$edges_q" "$P") == "$edges_before" ]] ||
+    fail "the second expiry changed the graph of the session"
+  echo "second expiry: status done, graph unchanged ($nodes_before nodes, $edges_before edges)"
 fi
 
 # The receiver's own bookkeeping: spans accepted, none dropped for a malformed body.

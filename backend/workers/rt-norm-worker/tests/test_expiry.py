@@ -167,4 +167,6 @@ def test_a_new_span_after_expiry_makes_the_session_running_again():
     assert wait_until(lambda: session_status(facts) == {"done"})
     pipeline.handle("trace", [span("00000000000000b1", "", "fs.read_file")])
     assert session_status(facts) == {"running"}
+    # the late span's own facts expire too, and the session closes again
+    assert wait_until(lambda: session_status(facts) == {"done"})
     pipeline.close()

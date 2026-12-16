@@ -648,19 +648,20 @@ export const InteractiveGraphTest = () => {
   return (
     <Stack
       direction="column"
-      gap={2}
-      sx={{ width: '100%', height: '100vh', p: 2 }}
+      gap={1}
+      sx={{ width: '100%', height: '100vh', p: 1 }}
     >
-      {/* Control Panel */}
-      <Card>
-        <CardContent>
-          <Stack direction="column" gap={2}>
-            <Typography variant="h6">Graph Visualization Test</Typography>
+      {/* Control Panel - Compact */}
+      <Card sx={{ flex: 'none' }}>
+        <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+          <Stack direction="column" gap={1}>
+            <Typography variant="caption" sx={{ fontWeight: 600 }}>Graph Visualization Test</Typography>
 
-            <Stack direction="row" gap={2} sx={{ flexWrap: 'wrap' }}>
-              <Stack direction="column" gap={1}>
-                <Typography variant="subtitle2">Layout Algorithm</Typography>
-                <Stack direction="row" gap={1}>
+            {/* Layout and Topology in one row */}
+            <Stack direction="row" gap={2} sx={{ alignItems: 'flex-start' }}>
+              <Stack direction="column" gap={0.5}>
+                <Typography variant="caption">Layout</Typography>
+                <Stack direction="row" gap={0.5}>
                   {(['dagre', 'd3-force', 'grid', 'circular'] as LayoutType[]).map(
                     (layout) => (
                       <Button
@@ -668,6 +669,7 @@ export const InteractiveGraphTest = () => {
                         variant={layoutType === layout ? 'contained' : 'outlined'}
                         size="small"
                         onClick={() => setLayoutType(layout)}
+                        sx={{ fontSize: '0.65rem', px: 1, py: 0.5 }}
                       >
                         {layout}
                       </Button>
@@ -676,9 +678,9 @@ export const InteractiveGraphTest = () => {
                 </Stack>
               </Stack>
 
-              <Stack direction="column" gap={1}>
-                <Typography variant="subtitle2">Topology</Typography>
-                <Stack direction="row" gap={1} sx={{ flexWrap: 'wrap' }}>
+              <Stack direction="column" gap={0.5}>
+                <Typography variant="caption">Topology</Typography>
+                <Stack direction="row" gap={0.5} sx={{ flexWrap: 'wrap' }}>
                   {(['simple', 'complex', 'circular', 'complex1', 'complex2', 'complex3', 'complex4', 'complex5'] as TopologyType[]).map(
                     (topo) => (
                       <Button
@@ -686,6 +688,7 @@ export const InteractiveGraphTest = () => {
                         variant={topologyType === topo ? 'contained' : 'outlined'}
                         size="small"
                         onClick={() => setTopologyType(topo)}
+                        sx={{ fontSize: '0.65rem', px: 1, py: 0.5 }}
                       >
                         {topo}
                       </Button>
@@ -695,9 +698,9 @@ export const InteractiveGraphTest = () => {
               </Stack>
             </Stack>
 
-            {/* Zoom Control */}
-            <Stack direction="column" gap={1} sx={{ width: '100%', maxWidth: 300 }}>
-              <Typography variant="subtitle2">
+            {/* Zoom Control - Compact */}
+            <Stack direction="row" gap={2} sx={{ alignItems: 'center', maxWidth: 400 }}>
+              <Typography variant="caption" sx={{ whiteSpace: 'nowrap' }}>
                 Zoom: {Math.round(zoom * 100)}%
               </Typography>
               <Slider
@@ -712,106 +715,95 @@ export const InteractiveGraphTest = () => {
                 min={0.5}
                 max={3}
                 step={0.1}
-                marks={[
-                  { value: 0.5, label: '50%' },
-                  { value: 1, label: '100%' },
-                  { value: 2, label: '200%' },
-                  { value: 3, label: '300%' }
-                ]}
-                sx={{ width: '100%' }}
+                sx={{ flex: 1, minWidth: 100 }}
               />
             </Stack>
 
-            {/* Dynamic Growth Control */}
-            <Stack direction="column" gap={2} sx={{ p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>
-              <Typography variant="subtitle2">Dynamic Growth</Typography>
-              <Stack direction="row" gap={2} sx={{ alignItems: 'flex-start' }}>
-                <Stack direction="column" gap={1} sx={{ flex: 1 }}>
-                  <Typography variant="body2">
-                    Growth Interval: {countdownSeconds}s
-                  </Typography>
-                  <Slider
-                    value={countdownSeconds}
-                    onChange={(_, value) => {
-                      const newValue = value as number;
-                      setCountdownSeconds(newValue);
-                      if (!growDynamically) {
-                        setCurrentCountdown(newValue);
+            {/* Dynamic Growth Control - Compact */}
+            <Stack direction="row" gap={2} sx={{ alignItems: 'center', p: 1, bgcolor: 'action.hover', borderRadius: 1 }}>
+              <Stack direction="row" gap={1} sx={{ alignItems: 'center' }}>
+                <Typography variant="caption" sx={{ whiteSpace: 'nowrap' }}>
+                  Growth: {countdownSeconds}s
+                </Typography>
+                <Slider
+                  value={countdownSeconds}
+                  onChange={(_, value) => {
+                    const newValue = value as number;
+                    setCountdownSeconds(newValue);
+                    if (!growDynamically) {
+                      setCurrentCountdown(newValue);
+                    }
+                  }}
+                  min={1}
+                  max={10}
+                  step={1}
+                  sx={{ width: 150 }}
+                />
+              </Stack>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={growDynamically}
+                    onChange={(e) => {
+                      setGrowDynamically(e.target.checked);
+                      if (!e.target.checked) {
+                        setDynamicGraphData(null);
+                        setNodeCounter(0);
                       }
                     }}
-                    min={1}
-                    max={10}
-                    step={1}
-                    marks={[
-                      { value: 1, label: '1s' },
-                      { value: 5, label: '5s' },
-                      { value: 10, label: '10s' }
-                    ]}
-                    sx={{ width: '100%', maxWidth: 250 }}
+                    size="small"
                   />
-                </Stack>
-                <Stack direction="column" gap={2} sx={{ alignItems: 'center' }}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={growDynamically}
-                        onChange={(e) => {
-                          setGrowDynamically(e.target.checked);
-                          if (!e.target.checked) {
-                            setDynamicGraphData(null);
-                            setNodeCounter(0);
-                          }
-                        }}
-                      />
-                    }
-                    label="Grow Dynamically"
-                  />
-                  {growDynamically && (
-                    <Box
-                      sx={{
-                        p: 1.5,
-                        bgcolor: 'primary.main',
-                        color: 'primary.contrastText',
-                        borderRadius: 1,
-                        minWidth: 60,
-                        textAlign: 'center',
-                        fontWeight: 'bold',
-                        fontSize: '1.2rem'
-                      }}
-                    >
-                      {currentCountdown}s
-                    </Box>
-                  )}
-                </Stack>
-              </Stack>
+                }
+                label={<Typography variant="caption">Grow</Typography>}
+              />
+              {growDynamically && (
+                <Box
+                  sx={{
+                    p: 0.5,
+                    bgcolor: 'primary.main',
+                    color: 'primary.contrastText',
+                    borderRadius: 0.5,
+                    minWidth: 40,
+                    textAlign: 'center',
+                    fontWeight: 'bold',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  {currentCountdown}s
+                </Box>
+              )}
             </Stack>
 
-            <Stack direction="row" gap={2}>
+            {/* Toggle switches - Inline */}
+            <Stack direction="row" gap={2} sx={{ alignItems: 'center' }}>
               <FormControlLabel
                 control={
                   <Switch
                     checked={showLabels}
                     onChange={(e) => setShowLabels(e.target.checked)}
+                    size="small"
                   />
                 }
-                label="Show Labels"
+                label={<Typography variant="caption">Labels</Typography>}
               />
               <FormControlLabel
                 control={
                   <Switch
                     checked={showTooltips}
                     onChange={(e) => setShowTooltips(e.target.checked)}
+                    size="small"
                   />
                 }
-                label="Show Tooltips"
+                label={<Typography variant="caption">Tooltips</Typography>}
               />
               <Button
                 variant="contained"
                 color="primary"
                 onClick={handleReload}
-                sx={{ ml: 'auto' }}
+                size="small"
+                sx={{ ml: 'auto', fontSize: '0.75rem', px: 2, py: 0.5 }}
               >
-                Reload Graph
+                Reload
               </Button>
             </Stack>
           </Stack>

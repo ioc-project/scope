@@ -46,6 +46,17 @@ def test_mce_runner_builds_the_service_once(monkeypatch, tmp_path):
     assert built[0][1].kg_host == "bolt://h:7687"
 
 
+class Kg:
+    """A graph connector that records what is run on it, and says it deleted two reports."""
+
+    def __init__(self, events=None):
+        self.events = events if events is not None else []
+
+    def execute(self, query, params=None):
+        self.events.append(("run", query, params))
+        return [{"deleted": 2}]
+
+
 def rule_finding(code, rule="R"):
     return SimpleNamespace(failure=code, rule=rule)
 
@@ -91,7 +102,7 @@ def patch_detection(monkeypatch, findings=(), has_elements=True, missing=False):
 
 def test_detector_reports_what_the_rules_find(monkeypatch, tmp_path):
     reports = patch_detection(monkeypatch, findings=[rule_finding("IR-1"), rule_finding("CE-1")])
-    detector = FailureDetector(config(tmp_path), kg=lambda: object())
+    detector = FailureDetector(config(tmp_path), kg=lambda: Kg())
     assert len(detector.failures) == 10  # the bundled config
     assert detector.detect("s1")
     assert reports == [("s1", ["IR-1", "CE-1"])]
@@ -101,7 +112,7 @@ def test_detector_reports_every_rule_without_a_list(monkeypatch, tmp_path):
     reports = patch_detection(monkeypatch, findings=[rule_finding("CC-4")])
     empty = tmp_path / "f.yaml"
     empty.write_text("failures: []\n")
-    assert FailureDetector(config(tmp_path, failure_config=empty), kg=lambda: object()).detect("s1")
+    assert FailureDetector(config(tmp_path, failure_config=empty), kg=lambda: Kg()).detect("s1")
     assert reports == [("s1", ["CC-4"])]
 
 
@@ -109,16 +120,52 @@ def test_detector_keeps_the_configured_failures_only(monkeypatch, tmp_path):
     reports = patch_detection(monkeypatch, findings=[rule_finding("IR-1"), rule_finding("CC-4")])
     only = tmp_path / "f.yaml"
     only.write_text("failures: [ir-1]\n")
-    assert FailureDetector(config(tmp_path, failure_config=only), kg=lambda: object()).detect("s1")
+    assert FailureDetector(config(tmp_path, failure_config=only), kg=lambda: Kg()).detect("s1")
     assert reports == [("s1", ["IR-1"])]
 
 
 def test_detector_skips_a_session_without_symbolic_state(monkeypatch, tmp_path):
-    detector = FailureDetector(config(tmp_path), kg=lambda: object())
+    detector = FailureDetector(config(tmp_path), kg=lambda: Kg())
     reports = patch_detection(monkeypatch, missing=True)
     assert detector.detect("s1") and reports == []
     reports = patch_detection(monkeypatch, has_elements=False)
     assert detector.detect("s1") and reports == []
+
+
+def test_detection_replaces_the_reports_of_the_earlier_one(monkeypatch, tmp_path):
+    events = []
+    patch_detection(monkeypatch, findings=[rule_finding("IR-1")])
+    monkeypatch.setattr(
+        "scope.client.failures.write_cognitive_failure_reports",
+        lambda kg, sid, found: events.append(("write", sid, found)) or len(found),
+    )
+    kg = Kg(events)
+    assert FailureDetector(config(tmp_path), kg=lambda: kg).detect("s1")
+    # the earlier reports of the session go first, then the new ones are written
+    assert [e[0] for e in events] == ["run", "write"]
+    assert "DETACH DELETE r" in events[0][1] and ":CognitiveFailureReport" in events[0][1]
+    assert events[0][2] == {"session_id": "s1"} and events[1][2] == ["IR-1"]
+
+
+def test_a_detection_that_finds_nothing_clears_the_earlier_reports(monkeypatch, tmp_path):
+    events = []
+    patch_detection(monkeypatch, findings=[])
+    monkeypatch.setattr(
+        "scope.client.failures.write_cognitive_failure_reports",
+        lambda kg, sid, found: events.append(("write", sid, found)) or len(found),
+    )
+    kg = Kg(events)
+    assert FailureDetector(config(tmp_path), kg=lambda: kg).detect("s1")
+    assert [e[0] for e in events] == ["run", "write"] and events[1][2] == []
+
+
+def test_a_session_without_symbolic_state_keeps_its_reports(monkeypatch, tmp_path):
+    kg = Kg()
+    patch_detection(monkeypatch, missing=True)
+    assert FailureDetector(config(tmp_path), kg=lambda: kg).detect("s1")
+    patch_detection(monkeypatch, has_elements=False)
+    assert FailureDetector(config(tmp_path), kg=lambda: kg).detect("s1")
+    assert kg.events == []  # nothing was read, so nothing is replaced
 
 
 def test_extraction_writes_the_symbolic_state_it_builds(monkeypatch, tmp_path):

@@ -105,10 +105,20 @@ class LiteConfig:
     claude_bin: str = "claude"
     claude_model: str | None = None  # --model of the claude command; None: its default
     claude_timeout_seconds: float = 300.0
+    llm_cache: str = "on"  # on | off: reuse the model's answers when a session is extracted again (<home>/llm-cache.sqlite3)
+    llm_cache_max_mb: float = 256.0  # the cache drops the least recently used answers beyond this size
 
     @property
     def spool_dir(self) -> Path:
         return self.home / "spool"
+
+    @property
+    def llm_cache_file(self) -> Path:
+        return self.home / "llm-cache.sqlite3"
+
+    @property
+    def llm_cache_max_bytes(self) -> int:
+        return int(self.llm_cache_max_mb * 1024 * 1024)
 
     @property
     def env_file(self) -> Path:
@@ -209,4 +219,6 @@ class LiteConfig:
             claude_bin=os.getenv("SCOPE_LITE_CLAUDE_BIN") or "claude",
             claude_model=os.getenv("SCOPE_LITE_CLAUDE_MODEL") or None,
             claude_timeout_seconds=max(1.0, _float("SCOPE_LITE_CLAUDE_TIMEOUT_SECONDS", 300.0)),
+            llm_cache=_flag("SCOPE_LITE_LLM_CACHE", "on"),
+            llm_cache_max_mb=max(1.0, _float("SCOPE_LITE_LLM_CACHE_MAX_MB", 256.0)),
         )

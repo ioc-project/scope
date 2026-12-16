@@ -151,6 +151,15 @@ class MCERunner:
 DETECTABLE_FAILURES = frozenset("CC-1 CC-3 CC-4 CE-1 CR-1 DC-1 DC-2 DC-3 DC-4 DE-1 DR-2 IC-1 IC-2 IE-1 IR-1".split())
 
 
+# Deletes the failure reports of a session before the ones of the new detection are written: a report is keyed by the
+# finding, built from claim ids, and a new extraction words claims differently, so the old ones would pile up.
+DELETE_FAILURE_REPORTS = """
+MATCH (r:CognitiveFailureReport)-[:reportsOn]->(:Session {sessionId: $session_id})
+DETACH DELETE r
+RETURN count(*) AS deleted
+"""
+
+
 class FailureDetector:
     """Looks for cognitive failures in a session, in two steps and two jobs.
 
@@ -180,6 +189,7 @@ class FailureDetector:
         self._kg = kg
         self._llm = llm
         self._llm_lock = threading.Lock()
+        self._cache: Any = None
 
     def _get_kg(self) -> Any:
         if self._kg is not None:
@@ -204,6 +214,28 @@ class FailureDetector:
                 )
             return self._llm
 
+    def _model(self, session_id: str) -> Any:
+        """The model client of an extraction: behind the reply cache, unless it is switched off.
+
+        A session that gets spans after it was processed is extracted again, whole. The nodes it already had are asked
+        the same questions word for word, so their answers come from the cache and only the new nodes reach the model.
+        """
+        llm = self._get_llm()
+        if self.config.llm_cache != "on":
+            return llm
+        from scope_lite.reply_cache import CachedChatClient, ReplyCache
+
+        with self._llm_lock:
+            if self._cache is None:
+                self._cache = ReplyCache(
+                    self.config.llm_cache_file, self.config.retention_max_age_days, self.config.llm_cache_max_bytes
+                )
+        if self.config.llm == "claude-cli":
+            scope = f"claude-cli:{self.config.claude_model or 'default'}"
+        else:
+            scope = f"{os.getenv('LLM_BASE_MODEL_URL_MCE', 'https://api.openai.com/v1')}|{os.getenv('LLM_MODEL_NAME', 'gpt-4o')}"
+        return CachedChatClient(llm, self._cache, scope, session_id)
+
     def extract(self, session_id: str) -> bool:
         """Extract the symbolic state of a session and write it, replacing what an earlier extraction wrote."""
         from scope.client.neurosymbolic import get_symbolic_extraction_input, write_symbolic_state
@@ -221,7 +253,16 @@ class FailureDetector:
         data = SessionData.from_payload(source["session"])
         trajectory = SessionTrajectory.model_validate(source["trajectory"])
         # No embedder: ``same_claims`` has no relation in the graph, and the rules that need it do not fire there either.
-        result = build_pipeline(self._get_llm()).process(data, trajectory=trajectory)  # one pipeline per session
+        llm = self._model(session_id)
+        result = build_pipeline(llm).process(data, trajectory=trajectory)  # one pipeline per session
+        if hasattr(llm, "hits"):
+            llm.finish()  # the extraction worked: what this session no longer asks leaves the cache
+            logger.info(
+                "Session %s: %d model request(s) made, %d answered from earlier extractions",
+                session_id,
+                llm.calls,
+                llm.hits,
+            )
         graph = to_graph(result)
         written = write_symbolic_state(kg, session_id, graph.node_rows(), graph.edge_rows(), replace=True)
         logger.info(
@@ -255,7 +296,11 @@ class FailureDetector:
         findings = engine.process(build_delta(state, trajectory)) + engine.finalize()
         if self.failures:
             findings = [f for f in findings if f.failure.upper() in self.failures]
-        written = write_cognitive_failure_reports(kg, session_id, detections(findings, engine.graph))
+        reports = detections(findings, engine.graph)
+        rows = kg.execute(DELETE_FAILURE_REPORTS, {"session_id": session_id})  # those of the earlier detection
+        if rows and rows[0].get("deleted"):
+            logger.info("Session %s: %d earlier failure report(s) replaced", session_id, rows[0]["deleted"])
+        written = write_cognitive_failure_reports(kg, session_id, reports)
         logger.info("Session %s: %d finding(s), %d report(s) written", session_id, len(findings), written)
         return True
 

@@ -198,7 +198,7 @@ class Signal:
 
     @property
     def agent_name(self) -> str:
-        """The agent's own name (e.g. ``john-cena``), or ``""`` when the harness is anonymous.
+        """The agent's own name (e.g. ``my-agent``), or ``""`` when the harness is anonymous.
 
         A listener agent's ``service.name`` is the agent's own; that wins, because a tag
         inherited from a shared settings file (``ioc.agent``) would name every instance

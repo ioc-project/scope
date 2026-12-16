@@ -241,10 +241,10 @@ def test_agent_node_is_named_after_the_ioc_agent_tag():
 def test_service_name_wins_over_an_inherited_ioc_agent_tag():
     traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
     for row in [*traces, *logs]:
-        row["ServiceName"] = "john-cena"
-        row["ResourceAttributes"] = {"service.name": "john-cena", "ioc.agent": "cloclo"}
+        row["ServiceName"] = "my-agent"
+        row["ResourceAttributes"] = {"service.name": "my-agent", "ioc.agent": "cloclo"}
     replay = normalize_harness("test", traces=traces, logs=logs)
-    assert {a["name"] for a in nodes(replay, "Agent")} == {"john-cena (claude-code)"}
+    assert {a["name"] for a in nodes(replay, "Agent")} == {"my-agent (claude-code)"}
 
 
 def _agent_ids(capture, service=None, **tags):
@@ -258,12 +258,12 @@ def _agent_ids(capture, service=None, **tags):
 
 
 def test_a_named_agent_is_one_node_across_sessions():
-    assert len(_agent_ids("one", "john-cena")) == 1
-    assert _agent_ids("one", "john-cena") == _agent_ids("two", "john-cena")
-    assert _agent_ids("one", "john-cena") != _agent_ids("one", "t-800")
+    assert len(_agent_ids("one", "my-agent")) == 1
+    assert _agent_ids("one", "my-agent") == _agent_ids("two", "my-agent")
+    assert _agent_ids("one", "my-agent") != _agent_ids("one", "my-agent-2")
     # the same name in another MAS is another agent
-    assert _agent_ids("one", "john-cena", **{"ioc.mas": "a"}) != _agent_ids(
-        "one", "john-cena", **{"ioc.mas": "b"}
+    assert _agent_ids("one", "my-agent", **{"ioc.mas": "a"}) != _agent_ids(
+        "one", "my-agent", **{"ioc.mas": "b"}
     )
     # an anonymous agent stays per session
     assert _agent_ids("one") != _agent_ids("two")
@@ -297,8 +297,8 @@ def test_tool_label_says_whether_the_tool_is_built_in_or_from_an_mcp_server():
 
 def test_agent_identity_tag_is_the_agent_id():
     did = {"ioc.agent.id": "did:key:z6Mk1"}
-    assert _agent_ids("one", "john-cena", **did) == _agent_ids("two", "renamed", **did)
-    assert _agent_ids("one", "john-cena", **did) != _agent_ids("one", "john-cena")
+    assert _agent_ids("one", "my-agent", **did) == _agent_ids("two", "renamed", **did)
+    assert _agent_ids("one", "my-agent", **did) != _agent_ids("one", "my-agent")
 
 
 def test_listener_agent_spans_with_a_renamed_service_are_still_claude():

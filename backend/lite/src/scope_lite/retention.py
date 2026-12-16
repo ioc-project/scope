@@ -16,6 +16,7 @@ from scope_retention import Neo4jSessionGraph, PeriodicPruner, PruneReport, Rete
 
 from scope_lite.config import LiteConfig
 from scope_lite.ingest import SessionTracker
+from scope_lite.reply_cache import forget_sessions
 from scope_lite.scheduler import Scheduler
 from scope_lite.spool import Spool
 
@@ -87,6 +88,7 @@ class Retention:
         """Remove from the spool what left the graph, and what is older than the age limit."""
         if report.dry_run:
             return
+        forget_sessions(self.config.llm_cache_file, report.deleted)  # the model answers cached for them
         for session_id in report.deleted:
             for owner in self.spool.owners_of(session_id):  # a harness session is in the graph under its own id
                 self.spool.delete(owner)

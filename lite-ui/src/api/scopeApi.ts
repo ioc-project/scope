@@ -92,9 +92,11 @@ const fetchApplicationsIoC = async (
 
 export const useApplicationsIoC = () => {
   const { startDate, endDate } = useTimeRangeStore();
+  const refetchInterval = parseInt(import.meta.env.VITE_APPLICATIONS_REFETCH_INTERVAL || '10000');
   return useQuery<ApplicationsIoCResponse>({
     queryKey: ['applicationsIoC', startDate, endDate],
-    queryFn: () => fetchApplicationsIoC(startDate, endDate)
+    queryFn: () => fetchApplicationsIoC(startDate, endDate),
+    refetchInterval
   });
 };
 

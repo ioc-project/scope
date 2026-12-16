@@ -219,11 +219,8 @@ describe('fetchApplicationsIoC', () => {
       failurePatterns: [
         {
           code: 'IR-1',
-          confidence: 'high',
-          agentsInvolved: 1,
-          totalAlerts: 17,
           impactedSessionCount: 9,
-          whyItHappened: 'Evidence from the backend',
+          reasoning: 'Evidence from the backend',
           protocolResponse: guidance
         }
       ]

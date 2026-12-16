@@ -38,7 +38,9 @@ export const withCognitiveHealthTaxonomy = (
     ...pattern,
     level: getCognitiveFailureLocus(pattern.code),
     category: getCognitiveFailureTaxonomy(pattern.code)?.function ?? 'Other',
-    reasoning: pattern.whyItHappened,
+    confidence: 'high',
+    agentsInvolved: 0,
+    totalAlerts: 0,
     protocolResponse:
       pattern.protocolResponse.protocol === 'NONE'
         ? undefined

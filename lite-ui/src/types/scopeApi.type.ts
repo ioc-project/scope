@@ -12,9 +12,9 @@ import {
 
 export type CognitiveFailurePatternResponse = Omit<
   CognitiveFailurePattern,
-  'level' | 'category' | 'reasoning' | 'protocolResponse'
+  'level' | 'category' | 'confidence' | 'agentsInvolved' | 'totalAlerts' | 'protocolResponse'
 > & {
-  whyItHappened: string;
+  reasoning: string;
   protocolResponse: CognitiveFailureProtocolResponse;
 };
 

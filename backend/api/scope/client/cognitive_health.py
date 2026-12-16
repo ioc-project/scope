@@ -133,28 +133,15 @@ def build_cognitive_health_details(
             ),
             key=lambda failure: _CONFIDENCE_RANK[failure.confidence],
         )
-        if code.startswith("I"):
-            agents = 1
-        elif code.startswith("D"):
-            agents = 2
-        else:
-            agents = max(
-                2, *(len({a for a in session.agents if a}) for session in impacted)
-            )
         patterns.append(
             CognitiveFailurePattern(
                 code=code,
-                confidence=failure.confidence,
-                agentsInvolved=agents,
-                totalAlerts=len(impacted),
                 impactedSessionCount=len(impacted),
-                whyItHappened=failure.reasoning,
+                reasoning=failure.reasoning,
                 protocolResponse=_protocol_response(code),
             )
         )
-    patterns.sort(
-        key=lambda p: (-_CONFIDENCE_RANK[p.confidence], -p.impactedSessionCount, p.code)
-    )
+    patterns.sort(key=lambda p: (-p.impactedSessionCount, p.code))
     impacted_count = sum(bool(s.cognitiveFailures) for s in sessions)
     score = compute_cognitive_health_score(sessions)
     if not sessions:

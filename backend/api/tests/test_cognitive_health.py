@@ -113,28 +113,20 @@ def test_summary_and_details_shapes_scores_and_real_patterns(http_client):
     ) == (25, "Critical", 3, 19)
     assert "3 of 4 sessions" in data["description"]
     patterns = data["failurePatterns"]
-    assert [p["code"] for p in patterns] == ["IR-1", "DC-4", "CC-3"]
+    assert [p["code"] for p in patterns] == ["IR-1", "CC-3", "DC-4"]
     assert set(patterns[0]) == {
         "code",
-        "confidence",
-        "agentsInvolved",
-        "totalAlerts",
         "impactedSessionCount",
-        "whyItHappened",
+        "reasoning",
         "protocolResponse",
     }
     assert patterns[0] == {
         **patterns[0],
-        "confidence": "high",
-        "agentsInvolved": 1,
-        "totalAlerts": 3,
         "impactedSessionCount": 3,
-        "whyItHappened": "newest evidence",
+        "reasoning": "newest evidence",
     }
     assert patterns[0]["protocolResponse"]["protocol"] == "ACCORD"
     assert patterns[0]["protocolResponse"]["title"] == "Lock the shared request"
-    assert patterns[1]["agentsInvolved"] == 2
-    assert patterns[2]["agentsInvolved"] == 3
 
 
 @pytest.mark.parametrize(
@@ -190,7 +182,7 @@ def test_unknown_patterns_are_visible_without_invented_protocol_guidance(
     ]
     pattern = http_client.get(PATH + "/details").json()["failurePatterns"][0]
     assert pattern["code"] == "ZZ-9"
-    assert pattern["whyItHappened"] == "Reported failure"
+    assert pattern["reasoning"] == "Reported failure"
     assert pattern["protocolResponse"] == {
         "protocol": "NONE",
         "title": "No protocol guidance configured",

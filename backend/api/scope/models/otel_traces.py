@@ -370,11 +370,8 @@ class CognitiveFailureProtocolResponse(BaseModel):
 
 class CognitiveFailurePattern(BaseModel):
     code: str
-    confidence: Literal["low", "medium", "high"]
-    agentsInvolved: int
-    totalAlerts: int
     impactedSessionCount: int
-    whyItHappened: str
+    reasoning: str
     protocolResponse: CognitiveFailureProtocolResponse
 
 

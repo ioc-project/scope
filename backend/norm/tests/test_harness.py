@@ -388,6 +388,22 @@ def test_sessions_tagged_with_the_same_mas_share_one_mas_node():
     assert nodes(again, "MAS") == [mas]
 
 
+def test_resource_ioc_mas_id_is_the_mas_node_and_wins_over_the_name():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    for row in traces:
+        row["ResourceAttributes"]["ioc.mas.id"] = "team-7"
+    (by_id,) = nodes(normalize_harness("test", traces=traces, logs=logs), "MAS")
+    assert by_id["name"] == "team-7" and by_id["id"].startswith("harness:mas:")
+    for row in traces:
+        row["ResourceAttributes"]["ioc.mas"] = "demo-team"
+    (named,) = nodes(normalize_harness("other-capture", traces=traces, logs=logs), "MAS")
+    assert named["id"] == by_id["id"] and named["name"] == "demo-team"
+    for row in traces:
+        row["ResourceAttributes"]["ioc.mas.id"] = "team-8"
+    (other,) = nodes(normalize_harness("test", traces=traces, logs=logs), "MAS")
+    assert other["id"] != by_id["id"]
+
+
 def test_codex_usage_and_payload_boundary():
     logs = fixture("codex_logs")
     traces = [

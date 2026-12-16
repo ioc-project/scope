@@ -198,13 +198,15 @@ export const fetchApplicationSessionsSummary = async (
   applicationId: string,
   startTime: number,
   endTime: number,
-  failureCode?: string
+  failureCode?: string,
+  sessionId?: string
 ): Promise<SessionSummary[]> => {
   const params = new URLSearchParams({
     start_time: String(startTime),
     end_time: String(endTime)
   });
   if (failureCode !== undefined) params.set('failure_code', failureCode);
+  if (sessionId !== undefined) params.set('session_id', sessionId);
   const response = await fetch(
     `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/sessions-summary?${params}`
   );

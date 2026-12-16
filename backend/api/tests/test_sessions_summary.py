@@ -122,6 +122,7 @@ def test_summary_returns_only_table_fields_and_real_protocol_statuses(http_clien
         "start_time": 0,
         "end_time": 200,
         "failure_code": "IR-1",
+        "session_id": None,
     }
 
 
@@ -136,6 +137,7 @@ def test_summary_is_unpaged_and_does_not_invent_date_bounds(http_client, db):
         "start_time": None,
         "end_time": None,
         "failure_code": None,
+        "session_id": None,
     }
 
 
@@ -186,6 +188,18 @@ def test_database_errors_surface_and_are_not_cached(http_client, db):
     db.execute.return_value = []
     assert http_client.get(PATH).json() == []
     assert db.execute.call_count == 2
+
+
+def test_session_id_parameter_is_passed_to_query(http_client, db):
+    response = http_client.get(PATH, params={"session_id": "my-session-123"})
+    assert response.status_code == 200
+    assert db.execute.call_args.args[1] == {
+        "application_id": "trip-planner",
+        "start_time": None,
+        "end_time": None,
+        "failure_code": None,
+        "session_id": "my-session-123",
+    }
 
 
 @pytest.mark.parametrize(

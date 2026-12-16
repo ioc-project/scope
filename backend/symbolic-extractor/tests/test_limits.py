@@ -69,7 +69,9 @@ def test_bounded_returns_a_new_list():
 def test_a_limit_below_one_is_refused():
     with pytest.raises(ValueError, match="items_per_call"):
         ExtractionLimits(items_per_call=0)
-    ExtractionLimits(items_per_call=None, claims_per_prompt=None, pairs_per_node=None)  # no bound
+    ExtractionLimits(
+        items_per_call=None, claims_per_prompt=None, fact_requests_per_node=None
+    )  # no bound
 
 
 def test_a_cut_is_logged_and_counted_and_a_list_within_the_limit_is_not(caplog):
@@ -94,15 +96,15 @@ def test_nothing_cut_means_an_empty_summary():
 
 
 def test_a_limit_shared_by_several_items_allows_a_share_of_it_and_at_least_one(caplog):
-    bounds = Bounds(ExtractionLimits(pairs_per_node=10))
+    bounds = Bounds(ExtractionLimits(fact_requests_per_node=10))
 
     with caplog.at_level(logging.WARNING, logger="symbolic_extractor.limits"):
-        assert bounds.cap(list(range(9)), "pairs_per_node", per=4, keep="last") == [7, 8]
-        assert bounds.cap([1, 2, 3], "pairs_per_node", per=50) == [1]
-        assert bounds.cap([1, 2], "pairs_per_node", per=5) == [1, 2]  # 10 // 5
+        assert bounds.cap(list(range(9)), "fact_requests_per_node", per=4, keep="last") == [7, 8]
+        assert bounds.cap([1, 2, 3], "fact_requests_per_node", per=50) == [1]
+        assert bounds.cap([1, 2], "fact_requests_per_node", per=5) == [1, 2]  # 10 // 5
 
-    assert bounds.dropped == {"pairs_per_node": 7 + 2}
-    assert "pairs_per_node=10 shared by 4" in caplog.records[0].getMessage()
+    assert bounds.dropped == {"fact_requests_per_node": 7 + 2}
+    assert "fact_requests_per_node=10 shared by 4" in caplog.records[0].getMessage()
     assert "2 allowed" in caplog.records[0].getMessage()
 
 
@@ -257,14 +259,14 @@ def fact(fid):
 def test_the_facts_judged_against_the_claims_of_a_node_are_cut_to_the_pairs_limit():
     facts = [fact(f"f{i}") for i in range(5)]
     claims = [claim(f"c{i}") for i in range(3)]
-    bounds = Bounds(ExtractionLimits(pairs_per_node=6))
+    bounds = Bounds(ExtractionLimits(fact_requests_per_node=6))
     linker = FactClaimLinker(JsonLLM({}), bounds=bounds)
 
     jobs = linker.jobs(SymbolicSessionStore("s1"), [*facts, *claims])
 
     assert len(jobs) == 6  # 2 facts (the most recent) x 3 claims, one request per pair
     assert all("f3" in j.label or "f4" in j.label for j in jobs)
-    assert bounds.dropped == {"pairs_per_node": 3}
+    assert bounds.dropped == {"fact_requests_per_node": 3}
 
 
 def test_the_default_pairs_limit_keeps_a_node_under_its_number_of_requests():
@@ -273,11 +275,11 @@ def test_the_default_pairs_limit_keeps_a_node_under_its_number_of_requests():
 
     jobs = FactClaimLinker(JsonLLM({})).jobs(SymbolicSessionStore("s1"), [*facts, *claims])
 
-    assert len(jobs) <= ExtractionLimits().pairs_per_node
+    assert len(jobs) <= ExtractionLimits().fact_requests_per_node
 
 
 def test_one_fact_is_always_kept_whatever_the_number_of_claims(caplog):
-    bounds = Bounds(ExtractionLimits(pairs_per_node=2))
+    bounds = Bounds(ExtractionLimits(fact_requests_per_node=2))
     linker = FactClaimLinker(JsonLLM({}), bounds=bounds)
 
     with caplog.at_level(logging.WARNING):
@@ -289,16 +291,17 @@ def test_one_fact_is_always_kept_whatever_the_number_of_claims(caplog):
     assert len(jobs) == 5  # f2 against the 5 claims, more than the limit but never zero facts
     assert all("f2" in j.label for j in jobs)
     # the dropped fact is counted, and going over the limit is warned about (not counted: nothing is dropped)
-    assert bounds.dropped == {"pairs_per_node": 1}
+    assert bounds.dropped == {"fact_requests_per_node": 1}
     assert any(
-        "5 claims are more than the limit pairs_per_node=2" in r.getMessage()
+        "5 claims need 5 request(s) for each fact" in r.getMessage()
+        and "fact_requests_per_node=2" in r.getMessage()
         and "5 requests" in r.getMessage()
         for r in caplog.records
     )
 
 
 def test_every_claim_is_judged_against_a_fact_when_there_are_more_claims_than_the_limit(caplog):
-    bounds = Bounds(ExtractionLimits(pairs_per_node=20))
+    bounds = Bounds(ExtractionLimits(fact_requests_per_node=20))
     linker = FactClaimLinker(JsonLLM({}), bounds=bounds)
 
     with caplog.at_level(logging.WARNING):
@@ -308,7 +311,70 @@ def test_every_claim_is_judged_against_a_fact_when_there_are_more_claims_than_th
 
     assert {j.subject_id for j in jobs} == {f"c{i}" for i in range(30)}
     assert bounds.dropped == {}  # one fact, none dropped: only the warning
-    assert any("pairs_per_node=20" in r.getMessage() for r in caplog.records)
+    assert any("fact_requests_per_node=20" in r.getMessage() for r in caplog.records)
+
+
+def test_batched_claims_cost_one_request_per_group_so_more_facts_are_kept(caplog):
+    # 10 claims in groups of 4 are 3 requests per fact: 50 // 3 = 16 facts (48 requests), not 50 // 10 = 5
+    facts = [fact(f"f{i}") for i in range(20)]
+    claims = [claim(f"c{i}") for i in range(10)]
+    bounds = Bounds(ExtractionLimits(fact_requests_per_node=50))
+    linker = FactClaimLinker(JsonLLM({}), max_claims_per_request=4, bounds=bounds)
+
+    with caplog.at_level(logging.WARNING):
+        jobs = linker.jobs(SymbolicSessionStore("s1"), [*facts, *claims])
+
+    assert len(jobs) == 16 * 3
+    assert {j.label.split(" ")[1] for j in jobs} == {
+        f"f{i}" for i in range(4, 20)
+    }  # the most recent
+    assert {cid for j in jobs for cid in j.subject_ids} == {c.id for c in claims}
+    assert bounds.dropped == {"fact_requests_per_node": 4}
+    assert "3 request(s) each" in caplog.records[0].getMessage()
+
+
+def test_without_batching_the_same_node_keeps_fewer_facts():
+    facts = [fact(f"f{i}") for i in range(20)]
+    claims = [claim(f"c{i}") for i in range(10)]
+    bounds = Bounds(ExtractionLimits(fact_requests_per_node=50))
+
+    jobs = FactClaimLinker(JsonLLM({}), bounds=bounds).jobs(
+        SymbolicSessionStore("s1"), [*facts, *claims]
+    )
+
+    assert len(jobs) == 5 * 10
+    assert bounds.dropped == {"fact_requests_per_node": 15}
+
+
+def test_a_batched_node_stays_under_the_limit_for_any_number_of_claims_it_can_afford():
+    for n_claims in range(1, 41):
+        facts = [fact(f"f{i}") for i in range(40)]
+        claims = [claim(f"c{i}") for i in range(n_claims)]
+        linker = FactClaimLinker(JsonLLM({}), max_claims_per_request=4)
+
+        jobs = linker.jobs(SymbolicSessionStore("s1"), [*facts, *claims])
+
+        assert len(jobs) <= ExtractionLimits().fact_requests_per_node
+        assert {cid for j in jobs for cid in j.subject_ids} == {c.id for c in claims}
+
+
+def test_batched_claims_over_the_limit_keep_one_fact_and_warn(caplog):
+    # 9 claims in groups of 4 are 3 requests per fact, a limit of 2 allows none: one fact is kept anyway
+    bounds = Bounds(ExtractionLimits(fact_requests_per_node=2))
+    linker = FactClaimLinker(JsonLLM({}), max_claims_per_request=4, bounds=bounds)
+
+    with caplog.at_level(logging.WARNING):
+        jobs = linker.jobs(
+            SymbolicSessionStore("s1"),
+            [fact("f1"), fact("f2"), *(claim(f"c{i}") for i in range(9))],
+        )
+
+    assert len(jobs) == 3 and all("f2" in j.label for j in jobs)
+    assert any(
+        "9 claims need 3 request(s) for each fact" in r.getMessage()
+        and "so 3 requests are made" in r.getMessage()
+        for r in caplog.records
+    )
 
 
 def test_no_warning_when_the_pairs_fit_the_limit_or_there_is_no_limit(caplog):
@@ -316,12 +382,12 @@ def test_no_warning_when_the_pairs_fit_the_limit_or_there_is_no_limit(caplog):
     elements = [fact("f1"), fact("f2"), *(claim(f"c{i}") for i in range(3))]
 
     with caplog.at_level(logging.WARNING):
-        FactClaimLinker(JsonLLM({}), bounds=Bounds(ExtractionLimits(pairs_per_node=6))).jobs(
-            store, elements
-        )
-        FactClaimLinker(JsonLLM({}), bounds=Bounds(ExtractionLimits(pairs_per_node=None))).jobs(
-            store, elements
-        )
+        FactClaimLinker(
+            JsonLLM({}), bounds=Bounds(ExtractionLimits(fact_requests_per_node=6))
+        ).jobs(store, elements)
+        FactClaimLinker(
+            JsonLLM({}), bounds=Bounds(ExtractionLimits(fact_requests_per_node=None))
+        ).jobs(store, elements)
 
     assert not caplog.records
 
@@ -336,14 +402,14 @@ def test_extract_does_not_report_the_dropped_facts_as_missing():
             return pair_reply("YES")
 
     llm = PairLLM()
-    bounds = Bounds(ExtractionLimits(pairs_per_node=2))
+    bounds = Bounds(ExtractionLimits(fact_requests_per_node=2))
 
     links = FactClaimLinker(llm, bounds=bounds).extract(
         SymbolicSessionStore("s1"), [fact("f1"), fact("f2"), claim("c1"), claim("c2")]
     )
 
     assert llm.calls == 2 and {link.fact_id for link in links} == {"f2"}
-    assert bounds.dropped == {"pairs_per_node": 1}
+    assert bounds.dropped == {"fact_requests_per_node": 1}
 
 
 # --- the pipeline -------------------------------------------------------------------------

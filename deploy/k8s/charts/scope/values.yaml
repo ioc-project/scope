@@ -768,7 +768,7 @@ workers:
     llmConcurrency: "4"
     # Maximum claims of one tool result judged in one LLM request, instead of one request per claim: fewer tokens and
     # requests, but a harder question for a small model (SYMBOLIC_FACT_CLAIMS_PER_REQUEST).
-    factClaimsPerRequest: "1"
+    factClaimsPerRequest: "4"
     # false: every fact of the earlier tool calls of an agent call is its input, without checking that its text occurs
     # in the input of the LLM call, for stored inputs that are cut (SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS).
     matchInputFacts: true
@@ -783,7 +783,7 @@ workers:
       factChars: "" # 20000: characters of a tool output in a prompt
       promptChars: "" # 20000: characters of one text (input, output, brief) in a prompt
       valueChars: "" # 500: characters of one argument value of a tool call in a prompt
-      pairsPerNode: "" # 50: (fact, claim) pairs judged for the claims of one LLM call
+      factRequestsPerNode: "" # 50: requests judging the facts against the claims of one LLM call (batching counted)
     maxInflightMessages: "2"
     extraEnv: {}
     image:

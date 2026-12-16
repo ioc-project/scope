@@ -159,7 +159,7 @@ def test_the_limits_of_the_worker_reach_the_pipeline(monkeypatch):
         "symbolic_extractor.pipeline.build_pipeline",
         lambda llm, **options: seen.append(options["limits"]) or FakePipeline(),
     )
-    limits = ExtractionLimits(pairs_per_node=7)
+    limits = ExtractionLimits(fact_requests_per_node=7)
     for given in (limits, None):
         w = SymbolicExtractorWorker("amqp://x", "in", limits=given)
         w._db, w._llm = "db", object()

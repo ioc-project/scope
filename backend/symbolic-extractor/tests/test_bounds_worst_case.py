@@ -163,7 +163,10 @@ def hostile_session(agents: int, llm_per_agent: int, tools_per_agent: int):
 
 def run(agents, llm_per_agent, tools_per_agent, limits=None):
     llm = HostileLLM()
-    pipeline = build_pipeline(llm, limits=limits, match_input_facts=False)
+    # one request per pair: the ceiling counts pairs, and the hostile LLM answers pair requests only
+    pipeline = build_pipeline(
+        llm, limits=limits, match_input_facts=False, fact_claims_per_request=1
+    )
     data, trajectory = hostile_session(agents, llm_per_agent, tools_per_agent)
     result = pipeline.process(data, trajectory=trajectory)
     return llm, pipeline, result
@@ -179,7 +182,7 @@ def ceiling(agents, llm_per_agent, limits=None):
     relation to the tasks before it and one to the capabilities; and what is done once for the session or
     for each agent (goal, constraints, system tasks, constraints, capabilities)."""
     limits = limits or ExtractionLimits()
-    per_llm_call = limits.pairs_per_node + 2 + limits.tasks_per_call
+    per_llm_call = limits.fact_requests_per_node + 2 + limits.tasks_per_call
     per_agent_call = 1 + 2 * limits.tasks_per_call + 3
     return agents * (llm_per_agent * per_llm_call + per_agent_call) + 2
 
@@ -211,12 +214,13 @@ def test_the_limits_make_a_difference():
         claims_per_prompt=None,
         tasks_per_prompt=None,
         fact_chars=None,
-        pairs_per_node=None,
+        fact_requests_per_node=None,
     )
     bounded_llm, _, _ = run(2, 1, 1)
     unbounded_llm, _, _ = run(2, 1, 1, limits=none)
 
-    assert len(unbounded_llm.requests) > 5 * len(bounded_llm.requests)
+    # with the default limits of 50 a small session is cut less than with the old ones: 608 requests against 148
+    assert len(unbounded_llm.requests) > 3 * len(bounded_llm.requests)
     assert max(s for _, s in unbounded_llm.requests) >= 200_000
 
 

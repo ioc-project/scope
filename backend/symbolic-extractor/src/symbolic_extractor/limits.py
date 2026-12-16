@@ -9,7 +9,7 @@ Three kinds of bound, enforced in the code that knows what it is cutting:
   which makes several requests later);
 * input size: what is listed in one prompt (``claims_per_prompt`` for claims, ``tasks_per_prompt`` for tasks) and
   how long a text of a prompt is (``fact_chars``, ``prompt_chars``, ``value_chars``);
-* request count: how many requests one node can make (``pairs_per_node``, the fact x claim pairs).
+* request count: how many requests one node can make to judge facts against claims (``fact_requests_per_node``).
 
 ``bounded`` does a cut and ``Bounds.cap`` does it and reports it. A cut is never silent: ``Bounds.cap`` logs it (what, where, how many) and counts it in ``dropped``, which
   the caller can read at the end of the session.
@@ -39,7 +39,7 @@ DEFAULT_ITEMS_PER_CALL = 50
 #: Claims listed in one prompt (a relation, task or goal prompt, the claims a delegation brief could restate, the
 #: claims the arguments of a tool call are compared with), the most recent ones.
 DEFAULT_CLAIMS_PER_PROMPT = 50
-DEFAULT_PAIRS_PER_NODE = 50
+DEFAULT_FACT_REQUESTS_PER_NODE = 50
 #: Tasks make requests afterwards (relations to tasks, capabilities and the claims of each LLM call), so a call
 #: gets fewer than other elements. Usually an agent call has one or two.
 DEFAULT_TASKS_PER_CALL = 10
@@ -63,7 +63,7 @@ LimitName = Literal[
     "fact_chars",
     "prompt_chars",
     "value_chars",
-    "pairs_per_node",
+    "fact_requests_per_node",
 ]
 
 
@@ -76,10 +76,12 @@ class ExtractionLimits:
     prompt, the claims a delegation brief could restate, the claims the arguments of a tool call are compared
     with), the most recent ones. ``tasks_per_prompt``: tasks listed in one prompt (the earlier tasks of a task
     extraction, the tasks of the preceding agent calls a task is compared with), the most recent ones.
-    ``pairs_per_node``: (fact, claim) pairs the ``FactClaimLinker`` judges for
-    the claims of one LLM call, so that many requests at most (fewer when claims are batched); it is met by
-    keeping the most recent facts. A call always judges its claims against at least one fact, so a call
-    with more claims than this goes over it, with a warning. ``tasks_per_call``: tasks (and standing tasks) kept from the reply for one call,
+    ``fact_requests_per_node``: requests the ``FactClaimLinker`` makes to judge the facts in context against the
+    claims of one LLM call (a request is one fact and one claim, or one fact and up to
+    ``fact_claims_per_request`` claims when they are batched, so each fact costs ``ceil(claims / group size)``
+    requests). It is met by keeping the most recent facts. A call always judges its claims against at least one
+    fact, so a call whose claims alone need more requests than this goes over it, with a warning.
+    ``tasks_per_call``: tasks (and standing tasks) kept from the reply for one call,
     the first ones. ``fact_chars``: characters of a fact in a pair prompt, the beginning is kept.
     ``prompt_chars``: characters of one text (input, output, brief, system prompt) in an extraction prompt, the
     beginning is kept. ``value_chars``: characters of one argument value of a tool call in the prompt that
@@ -92,7 +94,7 @@ class ExtractionLimits:
     fact_chars: int | None = DEFAULT_FACT_CHARS
     prompt_chars: int | None = DEFAULT_PROMPT_CHARS
     value_chars: int | None = DEFAULT_VALUE_CHARS
-    pairs_per_node: int | None = DEFAULT_PAIRS_PER_NODE
+    fact_requests_per_node: int | None = DEFAULT_FACT_REQUESTS_PER_NODE
 
     def __post_init__(self) -> None:
         for field in fields(self):
@@ -130,7 +132,8 @@ class Bounds:
     ) -> list[T]:
         """``items`` cut to the limit ``name``. A cut is logged as a warning (``subject`` says where) and
         counted in ``dropped``. With ``per`` above 1 the limit is shared by that many items for each one kept
-        (``pairs_per_node`` over ``per`` claims allows ``pairs_per_node // per`` facts, at least one)."""
+        (``fact_requests_per_node`` over ``per`` requests for each fact allows ``fact_requests_per_node // per``
+        facts, at least one)."""
         limit: int | None = getattr(self.limits, name)
         shown = f"{name}={limit}"
         if limit is not None and per > 1:

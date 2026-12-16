@@ -46,7 +46,7 @@ LIMIT_NAMES = tuple(field.name for field in fields(ExtractionLimits))
 _NO_BOUND_VALUES = {"none", "unlimited"}
 
 DEFAULT_LLM_CONCURRENCY = 4
-DEFAULT_FACT_CLAIMS_PER_REQUEST = 1
+DEFAULT_FACT_CLAIMS_PER_REQUEST = 4
 
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 _FALSE_VALUES = {"0", "false", "no", "off"}

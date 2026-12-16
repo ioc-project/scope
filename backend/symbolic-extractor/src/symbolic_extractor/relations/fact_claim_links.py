@@ -242,11 +242,13 @@ class FactClaimLinker(SemanticRelationExtractor):
     limit of 8 are three requests of 6, 6 and 5. Claims that get no valid answer are asked again, alone,
     up to ``ATTEMPTS`` requests in all. Only the claim subject is batched.
 
-    The pairs of one call are bounded by ``bounds.limits.pairs_per_node``: with many facts in context only
-    the most recent ones are judged against the claims (the limit divided by the number of claims, at least
-    one fact); the rest is dropped and reported by ``bounds``, and their claims get no link from them. The
-    one fact is a floor: every claim is judged against at least one fact, so a call with more claims than
-    the limit makes more requests than it (a warning says so).
+    The requests of one call are bounded by ``bounds.limits.fact_requests_per_node``. Each fact costs one request
+    for every group of claims (``ceil(claims / max_claims_per_request)``, so one per claim without batching):
+    with many facts in context only the most recent ones are judged against the claims (the limit divided by
+    that cost, at least one fact); the rest is dropped and reported by ``bounds``, and their claims get no link
+    from them. The one fact is a floor: every claim is judged against at least one fact, so a call whose claims
+    alone need more requests than the limit makes more of them (a warning says so). Requests that repeat a
+    claim whose reply was missing or unusable are not counted.
 
     As a ``SemanticRelationExtractor``, ``extract(store, elements)`` judges every (fact, claim)
     pair of ``elements`` and records the ``supported_by`` relation (claim -> fact) in the store
@@ -293,7 +295,7 @@ class FactClaimLinker(SemanticRelationExtractor):
         The backed pairs are also recorded in ``store`` as ``supported_by`` (claim -> fact).
         ``last_usage`` is the total usage of the call. Raises ``ValueError`` when a pair gets
         no valid answer (in batches, after recording the pairs that did). The facts dropped by
-        ``pairs_per_node`` are not asked, so they are not missing.
+        ``fact_requests_per_node`` are not asked, so they are not missing.
         """
         facts, claims = self._select(elements)
         links = self.run_jobs(store, self._jobs(store, facts, claims))
@@ -304,28 +306,31 @@ class FactClaimLinker(SemanticRelationExtractor):
         return links
 
     def _select(self, elements: Sequence[SymbolicStateElement]) -> tuple[list[Fact], list[Claim]]:
-        """The facts and claims of ``elements``, with the facts cut to what ``pairs_per_node`` allows for
-        that many claims (the most recent are kept). At least one fact is always kept, so that every claim is
-        judged against a fact: when the claims alone are more than ``pairs_per_node``, the node makes more
-        requests than the limit, and a warning says so (nothing is dropped, so it is not counted in ``bounds``)."""
+        """The facts and claims of ``elements``, with the facts cut to what ``fact_requests_per_node`` allows for
+        the requests each fact needs for these claims (the most recent are kept). At least one fact is always
+        kept, so that every claim is judged against a fact: when the claims alone need more requests than
+        ``fact_requests_per_node``, the node makes more of them, and a warning says so (nothing is dropped, so it
+        is not counted in ``bounds``)."""
         claims = [e for e in elements if isinstance(e, Claim)]
         facts = [e for e in elements if isinstance(e, Fact)]
+        per_fact = max(-(-len(claims) // self.max_claims_per_request), 1)
         facts = self._bounds.cap(
             facts,
-            "pairs_per_node",
-            subject=f"facts judged against {len(claims)} claims",
+            "fact_requests_per_node",
+            subject=f"facts judged against {len(claims)} claims ({per_fact} request(s) each)",
             keep="last",
-            per=max(len(claims), 1),
+            per=per_fact,
         )
-        limit = self._bounds.limits.pairs_per_node
-        if limit is not None and len(facts) * len(claims) > limit:
+        limit = self._bounds.limits.fact_requests_per_node
+        if limit is not None and len(facts) * per_fact > limit:
             logger.warning(
-                "%d claims are more than the limit pairs_per_node=%d: each is judged against the %d most recent "
-                "fact(s) anyway, so %d requests are made",
+                "%d claims need %d request(s) for each fact, more than the limit fact_requests_per_node=%d: "
+                "each is judged against the %d most recent fact(s) anyway, so %d requests are made",
                 len(claims),
+                per_fact,
                 limit,
                 len(facts),
-                len(facts) * len(claims),
+                len(facts) * per_fact,
             )
         return facts, claims
 

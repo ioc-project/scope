@@ -50,14 +50,14 @@ def build_pipeline(
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
     match_input_facts: bool = True,
     executor: LLMExecutor | None = None,
-    fact_claims_per_request: int = 1,
+    fact_claims_per_request: int = 4,
     limits: ExtractionLimits | None = None,
 ) -> SymbolicExtractor:
     """A ``SymbolicExtractor`` with every extractor and relation extractor. Without an ``embedder``,
     ``same_claims`` is not computed. ``executor`` (see ``concurrency``) lets the independent LLM requests
     run at the same time; without one they are sent one after the other. ``fact_claims_per_request`` is how
     many claims of one fact the ``FactClaimLinker`` judges in one request (1: one request per pair; more:
-    the fact is sent once for the group, cheaper, but a harder question for a small model). ``limits`` bounds
+    the fact is sent once for the group, cheaper, but a harder question for a small model; 4 by default). ``limits`` bounds
     the work of the LLM (see ``limits``; the defaults when None); what it cut is in ``pipeline.bounds``."""
     bounds = Bounds(limits)
     extractors = [

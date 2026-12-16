@@ -68,7 +68,7 @@ def test_nothing_given_the_worker_gets_the_defaults(built, tmp_path):
     assert outcome.exit_code == 0, outcome.output
     assert settings_of(built) == {
         "llm_concurrency": 4,
-        "fact_claims_per_request": 1,
+        "fact_claims_per_request": 4,
         "match_input_facts": True,
         "same_claim_threshold": DEFAULT_SAME_CLAIM_THRESHOLD,
         "similarity_threshold": DEFAULT_SIMILARITY_THRESHOLD,
@@ -132,7 +132,7 @@ def test_an_empty_variable_counts_as_not_set(built, tmp_path, monkeypatch):
 
     assert outcome.exit_code == 0, outcome.output
     assert built["llm_concurrency"] == 4
-    assert built["fact_claims_per_request"] == 1
+    assert built["fact_claims_per_request"] == 4
     assert built["match_input_facts"] is True
 
 
@@ -202,7 +202,7 @@ def test_nothing_given_the_limits_are_those_of_the_library(built, tmp_path):
 def test_a_limit_comes_from_an_option_or_a_variable_and_the_option_wins(
     built, tmp_path, monkeypatch
 ):
-    monkeypatch.setenv("SYMBOLIC_LIMIT_PAIRS_PER_NODE", " 20 ")
+    monkeypatch.setenv("SYMBOLIC_LIMIT_FACT_REQUESTS_PER_NODE", " 20 ")
     monkeypatch.setenv("SYMBOLIC_LIMIT_ITEMS_PER_CALL", "12")
 
     outcome = run_cli(
@@ -214,26 +214,26 @@ def test_a_limit_comes_from_an_option_or_a_variable_and_the_option_wins(
 
     assert outcome.exit_code == 0, outcome.output
     assert built["limits"] == ExtractionLimits(
-        items_per_call=5, pairs_per_node=20, fact_chars=None, value_chars=9
+        items_per_call=5, fact_requests_per_node=20, fact_chars=None, value_chars=9
     )
 
 
 def test_a_variable_set_to_none_removes_the_bound_and_an_empty_one_is_ignored(
     built, tmp_path, monkeypatch
 ):
-    monkeypatch.setenv("SYMBOLIC_LIMIT_PAIRS_PER_NODE", "None")
+    monkeypatch.setenv("SYMBOLIC_LIMIT_FACT_REQUESTS_PER_NODE", "None")
     monkeypatch.setenv("SYMBOLIC_LIMIT_ITEMS_PER_CALL", "")
 
     assert run_cli(tmp_path).exit_code == 0
-    assert built["limits"] == ExtractionLimits(pairs_per_node=None)
+    assert built["limits"] == ExtractionLimits(fact_requests_per_node=None)
 
 
 @pytest.mark.parametrize(
     "args",
     [
-        ["--limit", "pairs_per_node"],
-        ["--limit", "pairs_per_node=0"],
-        ["--limit", "pairs_per_node=lots"],
+        ["--limit", "fact_requests_per_node"],
+        ["--limit", "fact_requests_per_node=0"],
+        ["--limit", "fact_requests_per_node=lots"],
         ["--limit", "no_such_limit=3"],
     ],
 )
@@ -265,7 +265,7 @@ def test_a_worker_without_settings_has_the_defaults(monkeypatch):
 
     worker.new_pipeline()
 
-    assert seen[0]["fact_claims_per_request"] == 1
+    assert seen[0]["fact_claims_per_request"] == 4
     assert seen[0]["match_input_facts"] is True
     assert seen[0]["same_claim_threshold"] == DEFAULT_SAME_CLAIM_THRESHOLD
     assert seen[0]["similarity_threshold"] == DEFAULT_SIMILARITY_THRESHOLD

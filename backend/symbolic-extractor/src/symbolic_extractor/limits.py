@@ -35,10 +35,10 @@ T = TypeVar("T")
 #: ones (the most recent, for what accumulates over a session).
 Keep = Literal["first", "last"]
 
-DEFAULT_ITEMS_PER_CALL = 30
+DEFAULT_ITEMS_PER_CALL = 50
 #: Claims listed in one prompt (a relation, task or goal prompt, the claims a delegation brief could restate, the
 #: claims the arguments of a tool call are compared with), the most recent ones.
-DEFAULT_CLAIMS_PER_PROMPT = 40
+DEFAULT_CLAIMS_PER_PROMPT = 50
 DEFAULT_PAIRS_PER_NODE = 50
 #: Tasks make requests afterwards (relations to tasks, capabilities and the claims of each LLM call), so a call
 #: gets fewer than other elements. Usually an agent call has one or two.
@@ -51,7 +51,7 @@ DEFAULT_TASKS_PER_PROMPT = 10
 DEFAULT_FACT_CHARS = 20_000
 #: Characters of one text (an input, an output, a brief, a system prompt) in an extraction prompt, so a single
 #: node cannot blow the context window.
-DEFAULT_PROMPT_CHARS = 12_000
+DEFAULT_PROMPT_CHARS = 20_000
 #: Characters of one argument value of a tool call in the prompt that traces where the arguments come from.
 DEFAULT_VALUE_CHARS = 500
 

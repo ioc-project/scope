@@ -92,8 +92,11 @@ def main() -> None:
     with gzip.open(DATASET, "rt", encoding="utf-8") as handle:
         sessions = [json.loads(line) for line in handle]
 
-    total = len(sessions) * args.repeat
+
+
+    total = 1 #len(sessions) * args.repeat
     for number in range(1, total + 1):
+        print("SESSION",sessions[(number - 1) % len(sessions)]["session_id"])
         request = retarget(sessions[(number - 1) % len(sessions)], time.time_ns())
         http = urllib.request.Request(
             args.endpoint.rstrip("/") + "/v1/traces",

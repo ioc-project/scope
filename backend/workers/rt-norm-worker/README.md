@@ -173,7 +173,13 @@ session that sends spans after it expired. When it stops it prints its counts.
 - Spans inside one export request are sorted children first (by end time).
 - Every span is kept, because the order is not guaranteed to be perfect: a late child can
   still need any ancestor. Children that arrive before their parent are folded into the
-  parent's fact, so the usual order costs few facts.
+  parent's fact, so the usual order costs few facts. Each span also keeps a small parent link
+  (empty for a root), which records that the span is here.
+- A span whose parent has not arrived leaves a `wanted` marker on the parent; the marker goes
+  when the parent arrives. Markers still left at expiry mean the graph is incomplete.
+- Payload text (prompts, responses, tool output) is held in the session's facts until they are
+  deleted, because the same text can belong to two nodes, for example one prompt sent to two
+  turns.
 - The server handles one request at a time. If Neo4j is unreachable it answers 503 and the
   collector retries; a row sent twice is ignored.
 - While a session is running, the graph is the graph of the spans seen so far. Some nodes
@@ -199,8 +205,9 @@ counts these as `late_spans`, and logs a warning once each time a session reopen
 
 Every Session node has a `status`. rt-norm writes `running` when it creates the session and on
 every rebuild. When the idle timer fires, just before the `RnFact` nodes are deleted, the status
-becomes `done`, unless a placeholder turn is still standing in for a Codex span that never
-arrived: then the session stays `running`, because its graph is known to be incomplete. A span
+becomes `done`, unless the graph is known to be incomplete, and then the session stays
+`running`. It is incomplete when a span named as a parent never arrived (a `wanted` marker is
+left), or when a placeholder turn still stands in for a Codex span that never arrived. A span
 that arrives after the session was marked `done` sets it back to `running` until the next
 expiry. With `--idle-timeout 0` nothing ever marks a session done. A whole capture normalized by
 `norm` (or `row-norm`) is `done`.

@@ -87,7 +87,7 @@ class IdleExpiry:
                 self.idle,
                 {
                     True: ", status done",
-                    False: ", status kept running (placeholders)",
+                    False: ", status kept running (a parent span or a turn is missing)",
                 }.get(done, ""),
             )
 

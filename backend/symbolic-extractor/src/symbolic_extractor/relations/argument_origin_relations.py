@@ -41,6 +41,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from symbolic_extractor.limits import DEFAULT_ARGUMENT_CANDIDATES, DEFAULT_VALUE_CHARS, Bounds
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, Fact, SessionTrajectory, SymbolicStateElement
 from symbolic_extractor.relations.fact_claim_links import SUPPORTED_BY
@@ -52,9 +53,9 @@ from symbolic_extractor.tool_calls import _time
 logger = logging.getLogger(__name__)
 
 #: At most this many candidate claims are shown (the most recent ones): the prompt lists them all.
-MAX_CANDIDATES = 40
+MAX_CANDIDATES = DEFAULT_ARGUMENT_CANDIDATES
 #: An argument value longer than this (in characters) is cut in the prompt.
-MAX_VALUE_CHARS = 500
+MAX_VALUE_CHARS = DEFAULT_VALUE_CHARS
 
 Basis = Literal["stated", "derived", "none"]
 
@@ -128,10 +129,12 @@ def candidate_claims(
     trajectory: SessionTrajectory,
     tool_call_id: str,
     limit: int = MAX_CANDIDATES,
+    bounds: Bounds | None = None,
 ) -> list[Claim]:
     """The claims the agent had made when it called tool ``tool_call_id``: the delegation claims of the brief
     of its agent call, then the claims of the LLM calls of that agent call that started before the tool call
-    (the LLM call that requested it included), in order. At most the ``limit`` most recent. ``[]`` when the
+    (the LLM call that requested it included), in order. At most the ``limit`` most recent, or, with
+    ``bounds``, the ``argument_candidates`` limit of ``bounds``, which reports what it cut. ``[]`` when the
     tool call or its agent call is not in the trajectory."""
     step = trajectory.step_for(tool_call_id)
     if step is None or step.get("kind") != "tool" or not step.get("parent_id"):
@@ -148,12 +151,21 @@ def candidate_claims(
     claims = [s.element for s in store.for_node(parent, "delegation_claims")]
     for llm in llm_calls:
         claims.extend(s.element for s in store.claims_for_node(llm["call_id"]))
+    if bounds is not None:
+        return bounds.cap(
+            claims,
+            "argument_candidates",
+            subject=f"claims the arguments of tool call {tool_call_id} are compared with",
+            keep="last",
+        )
     return claims[-limit:]
 
 
-def _show(value: Any) -> str:
+def _show(value: Any, bounds: Bounds | None = None, subject: str = "") -> str:
+    """``value`` as JSON, cut to ``value_chars`` of ``bounds`` (the default limit without). The cut is logged
+    and counted in ``bounds``."""
     text = json.dumps(value, ensure_ascii=False, default=str)
-    return text if len(text) <= MAX_VALUE_CHARS else text[:MAX_VALUE_CHARS] + "..."
+    return (bounds if bounds is not None else Bounds()).clip(text, "value_chars", subject=subject)
 
 
 def render_prompt(
@@ -161,12 +173,14 @@ def render_prompt(
     claims: Sequence[Claim],
     announcing: set[str] = frozenset(),
     brief: set[str] = frozenset(),
+    bounds: Bounds | None = None,
 ) -> str:
     """The request: the tool, its arguments and the numbered claims. ``announcing`` are the ids of the claims
     that announce this call, ``brief`` those of the delegation claims (marked as such). The tool output is not
-    in it."""
+    in it. A long argument value is cut to ``value_chars`` of ``bounds``."""
     arguments = "\n".join(
-        f"- {name} = {_show(value)}" for name, value in fact.tool_arguments.items()
+        f"- {name} = {_show(value, bounds, f'argument {name} of tool call {fact.grounded_in}')}"
+        for name, value in fact.tool_arguments.items()
     )
     lines = []
     for i, claim in enumerate(claims, start=1):
@@ -248,9 +262,10 @@ class ArgumentOriginExtractor(SemanticRelationExtractor):
     ``trajectory`` the agent call of the tool call is unknown and nothing is judged.
     """
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         super().__init__()
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
 
     def extract(  # type: ignore[override]
         self,
@@ -283,7 +298,7 @@ class ArgumentOriginExtractor(SemanticRelationExtractor):
                 or store.get(element.id) is None
             ):
                 continue
-            claims = candidate_claims(store, trajectory, element.grounded_in)
+            claims = candidate_claims(store, trajectory, element.grounded_in, bounds=self._bounds)
             if not claims:
                 continue
             announcing = set(store.related_from(ANNOUNCES, element.grounded_in))
@@ -337,7 +352,7 @@ class ArgumentOriginExtractor(SemanticRelationExtractor):
         meter: UsageMeter,
     ) -> ArgumentOriginEvaluation:
         """``evaluate``, on what ``jobs`` read from the store, with the usage of the requests added to ``meter``."""
-        prompt = render_prompt(fact, claims, announcing, brief)
+        prompt = render_prompt(fact, claims, announcing, brief, self._bounds)
         for attempt in (1, 2):
             try:
                 reply = self._llm.complete_json(

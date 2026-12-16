@@ -22,6 +22,7 @@ from typing import Any, Generic, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from symbolic_extractor.limits import Bounds, LimitName
 from symbolic_extractor.llm import LLMClient
 from symbolic_extractor.models import KGNode, SymbolicStateElement
 from symbolic_extractor.store import SymbolicSessionStore
@@ -91,6 +92,10 @@ class ExtractionPrompt(ABC, Generic[ItemT, ElementT]):
     #: ones of the nodes that come before it.
     independent: bool = False
 
+    def __init__(self, bounds: Bounds | None = None) -> None:
+        #: Where the cuts of the texts of the prompt (``prompt_chars``) are reported.
+        self._bounds = bounds if bounds is not None else Bounds()
+
     def applies_to(self, node: KGNode) -> bool:
         return node.node_type in self.node_types
 
@@ -109,11 +114,21 @@ class ExtractionPrompt(ABC, Generic[ItemT, ElementT]):
 
 
 class ElementExtractor(Generic[ItemT, ElementT]):
-    """Runs an ``ExtractionPrompt`` against the LLM for one node."""
+    """Runs an ``ExtractionPrompt`` against the LLM for one node. At most the limit ``limit`` of ``bounds``
+    (``items_per_call``, ``tasks_per_call`` for tasks) items of a reply are used (the first ones); the rest is
+    dropped and reported by ``bounds``."""
 
-    def __init__(self, llm: LLMClient, prompt: ExtractionPrompt[ItemT, ElementT]) -> None:
+    def __init__(
+        self,
+        llm: LLMClient,
+        prompt: ExtractionPrompt[ItemT, ElementT],
+        bounds: Bounds | None = None,
+        limit: LimitName = "items_per_call",
+    ) -> None:
         self._llm = llm
         self._prompt = prompt
+        self._bounds = bounds if bounds is not None else Bounds()
+        self._limit: LimitName = limit
         #: Usage of the last ``extract`` call (zero when the node was skipped).
         self.last_usage = LLMUsage()
         #: Cumulative usage of this extractor.
@@ -178,4 +193,8 @@ class ElementExtractor(Generic[ItemT, ElementT]):
                 self._prompt.reply_key or self.element_key,
             )
             return []
-        return items
+        return self._bounds.cap(
+            items,
+            self._limit,
+            subject=f"{self.element_key} of {node.node_type} {node.node_id}",
+        )

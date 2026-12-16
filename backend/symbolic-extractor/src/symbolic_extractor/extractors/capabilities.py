@@ -25,6 +25,7 @@ import uuid
 from pydantic import ValidationError
 
 from symbolic_extractor.extractors.claims import _clip
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import LLMClient
 from symbolic_extractor.models import (
     AgentCapability,
@@ -76,13 +77,13 @@ Reply with a JSON object only:
 """
 
 
-def render_capability_prompt(prompt: AgentSystemPrompt) -> str:
+def render_capability_prompt(prompt: AgentSystemPrompt, bounds: Bounds | None = None) -> str:
     """The user prompt that asks for the capabilities in ``prompt``."""
     return (
         f"Agent: {prompt.agent_id}\n"
         + ("System prompt looks cut off: yes\n" if prompt.truncated else "")
         + "\n=== SYSTEM PROMPT OF THE AGENT (extract the capabilities from this) ===\n"
-        + f"{_clip(prompt.system_prompt)}\n"
+        + f"{_clip(prompt.system_prompt, bounds, f'system prompt of {prompt.agent_id}')}\n"
     )
 
 
@@ -107,8 +108,9 @@ class SystemCapabilityExtractor:
     element_key = "capabilities"
     node_types = frozenset({"LLMCall"})
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
         #: Usage of the last ``extract`` call (zero when no request was made).
         self.last_usage = LLMUsage()
         #: Cumulative usage of this extractor.
@@ -136,7 +138,9 @@ class SystemCapabilityExtractor:
 
         # Transport / API errors are not caught: a failed LLM call must not be silently mistaken
         # for "no capabilities" (the agent would never be asked again).
-        reply = self._llm.complete_json(SYSTEM_PROMPT, render_capability_prompt(prompt))
+        reply = self._llm.complete_json(
+            SYSTEM_PROMPT, render_capability_prompt(prompt, self._bounds)
+        )
         self.last_usage = reply.usage
         self.usage = self.usage + reply.usage
 
@@ -147,6 +151,9 @@ class SystemCapabilityExtractor:
                 prompt.agent_id,
             )
             return []
+        raw_items = self._bounds.cap(
+            raw_items, "items_per_call", subject=f"capabilities of {prompt.agent_id}"
+        )
         capabilities: list[AgentCapability] = []
         for raw in raw_items:
             try:

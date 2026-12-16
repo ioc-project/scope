@@ -14,13 +14,14 @@ import re
 import uuid
 
 from symbolic_extractor.extractors.base import ExtractionPrompt
+from symbolic_extractor.limits import DEFAULT_PROMPT_CHARS, Bounds
 from symbolic_extractor.models import Claim, ClaimItem, KGNode
 from symbolic_extractor.tool_calls import ToolCallRequest, requested_tool_calls
 
 logger = logging.getLogger(__name__)
 
-# Truncate very long texts so a single node cannot blow the context window.
-MAX_CHARS = 12_000
+# Truncate very long texts so a single node cannot blow the context window (``prompt_chars`` of the limits).
+MAX_CHARS = DEFAULT_PROMPT_CHARS
 
 
 SYSTEM_PROMPT = """\
@@ -234,8 +235,10 @@ def _align(snippet: str, output: str) -> str | None:
     return None
 
 
-def _clip(text: str) -> str:
-    return text if len(text) <= MAX_CHARS else text[:MAX_CHARS] + "\n[... truncated ...]"
+def _clip(text: str, bounds: Bounds | None = None, subject: str = "") -> str:
+    """``text`` cut to ``prompt_chars`` of ``bounds`` (the default limit without). The cut is logged as a warning
+    and counted in ``bounds``: a text of a prompt is never cut silently."""
+    return (bounds if bounds is not None else Bounds()).clip(text, "prompt_chars", subject=subject)
 
 
 def _first_text(node: dict, *keys: str) -> str:
@@ -246,14 +249,16 @@ def _first_text(node: dict, *keys: str) -> str:
     return ""
 
 
-def _tool_calls_section(calls: list[ToolCallRequest]) -> str:
+def _tool_calls_section(
+    calls: list[ToolCallRequest], bounds: Bounds | None = None, subject: str = ""
+) -> str:
     """The prompt section listing the tool calls the LLM requested ('' when there are none)."""
     if not calls:
         return ""
     lines = [f"- id {c.id}: {c.name}({json.dumps(c.arguments, ensure_ascii=False)})" for c in calls]
     return (
         "\n=== TOOL CALLS REQUESTED BY THE LLM (context only: no claims from here, never a verbatim_source) ===\n"
-        + _clip("\n".join(lines))
+        + _clip("\n".join(lines), bounds, subject)
         + "\n"
     )
 
@@ -277,12 +282,15 @@ class ClaimExtractionPrompt(ExtractionPrompt[ClaimItem, Claim]):
             return None
         input_text = _first_text(node.node, "prompt", "inputContent")
         model = _first_text(node.node, "modelName", "llmName")
+        call = f"LLM call {node.node_id or 'unknown'}"
         return (
             f"LLM call id: {node.node_id or 'unknown'}\n"
             f"Model: {model or 'unknown'}\n\n"
-            f"=== INPUT GIVEN TO THE LLM (context only) ===\n{_clip(input_text) or '(empty)'}\n\n"
-            f"=== OUTPUT OF THE LLM (extract claims from this) ===\n{_clip(readable_output(output))}\n"
-            f"{_tool_calls_section(calls)}"
+            f"=== INPUT GIVEN TO THE LLM (context only) ===\n"
+            f"{_clip(input_text, self._bounds, f'input of {call}') or '(empty)'}\n\n"
+            f"=== OUTPUT OF THE LLM (extract claims from this) ===\n"
+            f"{_clip(readable_output(output), self._bounds, f'output of {call}')}\n"
+            f"{_tool_calls_section(calls, self._bounds, f'tool calls of {call}')}"
         )
 
     def build_element(self, item: ClaimItem, node: KGNode) -> Claim:

@@ -244,7 +244,9 @@ class FactClaimLinker(SemanticRelationExtractor):
 
     The pairs of one call are bounded by ``bounds.limits.pairs_per_node``: with many facts in context only
     the most recent ones are judged against the claims (the limit divided by the number of claims, at least
-    one fact); the rest is dropped and reported by ``bounds``, and their claims get no link from them.
+    one fact); the rest is dropped and reported by ``bounds``, and their claims get no link from them. The
+    one fact is a floor: every claim is judged against at least one fact, so a call with more claims than
+    the limit makes more requests than it (a warning says so).
 
     As a ``SemanticRelationExtractor``, ``extract(store, elements)`` judges every (fact, claim)
     pair of ``elements`` and records the ``supported_by`` relation (claim -> fact) in the store
@@ -303,7 +305,9 @@ class FactClaimLinker(SemanticRelationExtractor):
 
     def _select(self, elements: Sequence[SymbolicStateElement]) -> tuple[list[Fact], list[Claim]]:
         """The facts and claims of ``elements``, with the facts cut to what ``pairs_per_node`` allows for
-        that many claims (the most recent are kept)."""
+        that many claims (the most recent are kept). At least one fact is always kept, so that every claim is
+        judged against a fact: when the claims alone are more than ``pairs_per_node``, the node makes more
+        requests than the limit, and a warning says so (nothing is dropped, so it is not counted in ``bounds``)."""
         claims = [e for e in elements if isinstance(e, Claim)]
         facts = [e for e in elements if isinstance(e, Fact)]
         facts = self._bounds.cap(
@@ -313,6 +317,16 @@ class FactClaimLinker(SemanticRelationExtractor):
             keep="last",
             per=max(len(claims), 1),
         )
+        limit = self._bounds.limits.pairs_per_node
+        if limit is not None and len(facts) * len(claims) > limit:
+            logger.warning(
+                "%d claims are more than the limit pairs_per_node=%d: each is judged against the %d most recent "
+                "fact(s) anyway, so %d requests are made",
+                len(claims),
+                limit,
+                len(facts),
+                len(facts) * len(claims),
+            )
         return facts, claims
 
     def jobs(

@@ -78,7 +78,8 @@ class ExtractionLimits:
     extraction, the tasks of the preceding agent calls a task is compared with), the most recent ones.
     ``pairs_per_node``: (fact, claim) pairs the ``FactClaimLinker`` judges for
     the claims of one LLM call, so that many requests at most (fewer when claims are batched); it is met by
-    keeping the most recent facts. ``tasks_per_call``: tasks (and standing tasks) kept from the reply for one call,
+    keeping the most recent facts. A call always judges its claims against at least one fact, so a call
+    with more claims than this goes over it, with a warning. ``tasks_per_call``: tasks (and standing tasks) kept from the reply for one call,
     the first ones. ``fact_chars``: characters of a fact in a pair prompt, the beginning is kept.
     ``prompt_chars``: characters of one text (input, output, brief, system prompt) in an extraction prompt, the
     beginning is kept. ``value_chars``: characters of one argument value of a tool call in the prompt that

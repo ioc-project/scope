@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import pytest
+from symbolic_extractor.limits import Bounds, ExtractionLimits
 from symbolic_extractor.models import ExtractionResult, SessionData, SessionTrajectory
 from worker_base.queue_message import BaseQueueMessage
 
@@ -23,6 +24,7 @@ SOURCE = {
 class FakePipeline:
     def __init__(self):
         self.calls = []
+        self.bounds = Bounds()
 
     def process(self, data, trajectory=None):
         self.calls.append((data, trajectory))
@@ -127,6 +129,42 @@ def test_a_write_with_gaps_is_reported_as_incomplete(worker, kg):
 
     assert not report.complete
     assert "1 KG nodes missing" in report.summary()
+
+
+def test_what_the_limits_cut_is_in_the_report_and_warned(worker, pipeline, caplog):
+    pipeline.bounds = Bounds(ExtractionLimits(items_per_call=1))
+    pipeline.bounds.cap([1, 2, 3], "items_per_call", subject="claims of l1")
+    pipeline.bounds.clip("a" * 10, "prompt_chars", subject="x")  # under its limit: nothing
+
+    with caplog.at_level("WARNING", logger="symbolic_extractor_worker.worker"):
+        report = worker.extract("s1")
+
+    assert report.dropped == {"items_per_call": 2}
+    assert "cut by the limits: items_per_call 2" in report.summary()
+    assert any("items_per_call: 2" in record.getMessage() for record in caplog.records)
+
+
+def test_a_session_with_nothing_cut_has_no_limits_warning_or_summary(worker, caplog):
+    with caplog.at_level("WARNING", logger="symbolic_extractor_worker.worker"):
+        report = worker.extract("s1")
+
+    assert report.dropped == {}
+    assert "limits" not in report.summary()
+    assert not caplog.records
+
+
+def test_the_limits_of_the_worker_reach_the_pipeline(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "symbolic_extractor.pipeline.build_pipeline",
+        lambda llm, **options: seen.append(options["limits"]) or FakePipeline(),
+    )
+    limits = ExtractionLimits(pairs_per_node=7)
+    for given in (limits, None):
+        w = SymbolicExtractorWorker("amqp://x", "in", limits=given)
+        w._db, w._llm = "db", object()
+        w.new_pipeline()
+    assert seen == [limits, ExtractionLimits()]
 
 
 async def test_the_message_is_forwarded_after_the_write(worker):

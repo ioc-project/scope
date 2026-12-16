@@ -4,6 +4,7 @@ then environment variable, then default, all resolved by the CLI. No KG, no LLM.
 import pytest
 from click.testing import CliRunner
 from symbolic_extractor.comparison import DEFAULT_SAME_CLAIM_THRESHOLD, DEFAULT_SIMILARITY_THRESHOLD
+from symbolic_extractor.limits import ExtractionLimits
 
 from symbolic_extractor_worker import cli
 from symbolic_extractor_worker.worker import SymbolicExtractorWorker
@@ -12,6 +13,7 @@ ENV_VARIABLES = (
     "SYMBOLIC_LLM_CONCURRENCY",
     "SYMBOLIC_FACT_CLAIMS_PER_REQUEST",
     "SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS",
+    *(cli.LIMIT_ENV_PREFIX + name.upper() for name in cli.LIMIT_NAMES),
 )
 
 
@@ -187,8 +189,69 @@ def test_the_pipeline_gets_every_setting_of_the_worker(monkeypatch):
             "match_input_facts": False,
             "same_claim_threshold": 0.5,
             "similarity_threshold": 0.8,
+            "limits": ExtractionLimits(),
         }
     ]
+
+
+def test_nothing_given_the_limits_are_those_of_the_library(built, tmp_path):
+    assert run_cli(tmp_path).exit_code == 0
+    assert built["limits"] == ExtractionLimits()
+
+
+def test_a_limit_comes_from_an_option_or_a_variable_and_the_option_wins(
+    built, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("SYMBOLIC_LIMIT_PAIRS_PER_NODE", " 20 ")
+    monkeypatch.setenv("SYMBOLIC_LIMIT_ITEMS_PER_CALL", "12")
+
+    outcome = run_cli(
+        tmp_path,
+        "--limit", "items_per_call=5",
+        "--limit", "fact-chars=none",
+        "--limit", "value_chars=9",
+    )  # fmt: skip
+
+    assert outcome.exit_code == 0, outcome.output
+    assert built["limits"] == ExtractionLimits(
+        items_per_call=5, pairs_per_node=20, fact_chars=None, value_chars=9
+    )
+
+
+def test_a_variable_set_to_none_removes_the_bound_and_an_empty_one_is_ignored(
+    built, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("SYMBOLIC_LIMIT_PAIRS_PER_NODE", "None")
+    monkeypatch.setenv("SYMBOLIC_LIMIT_ITEMS_PER_CALL", "")
+
+    assert run_cli(tmp_path).exit_code == 0
+    assert built["limits"] == ExtractionLimits(pairs_per_node=None)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--limit", "pairs_per_node"],
+        ["--limit", "pairs_per_node=0"],
+        ["--limit", "pairs_per_node=lots"],
+        ["--limit", "no_such_limit=3"],
+    ],
+)
+def test_a_bad_limit_option_is_refused(built, tmp_path, args):
+    outcome = run_cli(tmp_path, *args)
+
+    assert outcome.exit_code != 0
+    assert built == {}
+
+
+def test_a_bad_limit_variable_is_refused_naming_it(built, tmp_path, monkeypatch):
+    monkeypatch.setenv("SYMBOLIC_LIMIT_TASKS_PER_CALL", "-1")
+
+    outcome = run_cli(tmp_path)
+
+    assert outcome.exit_code != 0
+    assert "SYMBOLIC_LIMIT_TASKS_PER_CALL" in outcome.output
+    assert built == {}
 
 
 def test_a_worker_without_settings_has_the_defaults(monkeypatch):

@@ -328,6 +328,8 @@ def print_summary(result: ExtractionResult, pipeline: SymbolicExtractor) -> None
 
     if result.failures:
         print(f"WARNING: {len(result.failures)} requests failed and were skipped (see `failures`)")
+    if pipeline.bounds.dropped:
+        print(f"WARNING: the limits cut part of the LLM work ({pipeline.bounds.summary()})")
     usage = result.llm_usage
     cost = (
         f"${usage.cost_usd:.6f}"

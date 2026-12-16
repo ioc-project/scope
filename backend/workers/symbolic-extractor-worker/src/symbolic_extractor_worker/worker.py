@@ -9,6 +9,7 @@ from symbolic_extractor.comparison import (
     DEFAULT_SAME_CLAIM_THRESHOLD,
     DEFAULT_SIMILARITY_THRESHOLD,
 )
+from symbolic_extractor.limits import ExtractionLimits
 from worker_base.base_worker import BaseWorker
 from worker_base.queue_message import BaseQueueMessage
 
@@ -33,8 +34,10 @@ class SymbolicExtractorWorker(BaseWorker):
 
     The settings of the extraction are arguments, resolved by the CLI (option, then environment variable, then
     default): ``llm_concurrency`` (size of the pool of LLM requests, shared by all the sessions) and the arguments
-    of ``build_pipeline`` ``fact_claims_per_request``, ``match_input_facts``, ``same_claim_threshold`` and
-    ``similarity_threshold``. The worker reads no environment variable for them.
+    of ``build_pipeline`` ``fact_claims_per_request``, ``match_input_facts``, ``same_claim_threshold``,
+    ``similarity_threshold`` and ``limits`` (the bounds on the LLM work of a session; the defaults when None).
+    The worker reads no environment variable for them. What the limits cut in a session is logged as a warning
+    and is in the ``WriteReport``.
     """
 
     def __init__(
@@ -52,6 +55,7 @@ class SymbolicExtractorWorker(BaseWorker):
         match_input_facts: bool = True,
         same_claim_threshold: float = DEFAULT_SAME_CLAIM_THRESHOLD,
         similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
+        limits: Optional[ExtractionLimits] = None,
     ):
         super().__init__(
             rabbitmq_url=rabbitmq_url,
@@ -76,6 +80,7 @@ class SymbolicExtractorWorker(BaseWorker):
         self.match_input_facts = match_input_facts
         self.same_claim_threshold = same_claim_threshold
         self.similarity_threshold = similarity_threshold
+        self.limits = limits if limits is not None else ExtractionLimits()
 
     def _components(self):
         """The KG connector, the LLM client and (unless ``same_claims=False``) the embedder, built on first use
@@ -128,25 +133,37 @@ class SymbolicExtractorWorker(BaseWorker):
             match_input_facts=self.match_input_facts,
             same_claim_threshold=self.same_claim_threshold,
             similarity_threshold=self.similarity_threshold,
+            limits=self.limits,
         )
+
+    def _extract(self, session_id: str):
+        """The extraction result of one session and the pipeline that made it (which holds what the limits cut)."""
+        data, trajectory = self.fetch_session(session_id)
+        pipeline = self.new_pipeline()
+        return pipeline.process(data, trajectory=trajectory), pipeline
 
     def extract_result(self, session_id: str):
         """Read one session from the KG (through the API library) and extract its symbolic state, without
         writing it: the library's ``ExtractionResult``."""
-        data, trajectory = self.fetch_session(session_id)
-        return self.new_pipeline().process(data, trajectory=trajectory)
+        return self._extract(session_id)[0]
 
     def extract(self, session_id: str) -> WriteReport:
         """Extract one session and write it to the KG (through the API library); the write report."""
         from scope.client.neurosymbolic import write_symbolic_state
         from symbolic_extractor.graph import to_graph
 
-        result = self.extract_result(session_id)
+        result, pipeline = self._extract(session_id)
         graph = to_graph(result)
         written = write_symbolic_state(
             self._db, session_id, graph.node_rows(), graph.edge_rows(), replace=True
         )
-        report = WriteReport.from_write(session_id, written, graph)
+        report = WriteReport.from_write(session_id, written, graph, dropped=pipeline.bounds.dropped)
+        if report.dropped:
+            logger.warning(
+                "Session %s: the limits cut part of the input of the LLM (%s): see the warnings above",
+                session_id,
+                pipeline.bounds.summary(),
+            )
         logger.info("Session %s: %s", session_id, report.summary())
         return report
 

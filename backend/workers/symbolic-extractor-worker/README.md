@@ -50,6 +50,7 @@ every mode (the queue, `--run-once`, `--save-result`).
 | `--fact-claims-per-request N` | `SYMBOLIC_FACT_CLAIMS_PER_REQUEST` | Maximum number of claims of one tool result judged in one request, instead of one request per claim. A larger value sends each tool result fewer times (fewer tokens and requests) but asks the model a harder question: see the library README before changing it | `1` (one request per claim) |
 | `--no-fact-match` | `SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS=false` | Every fact of the earlier tool calls of an agent call is an `input_fact`, without checking that its text occurs in the input of the LLM call. For stored inputs that are cut | the text is checked |
 | `--no-same-claims` | `SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS=1` | Skip the embedding comparison that adds `same_claims` | computed |
+| `--limit NAME=VALUE` (repeatable) | `SYMBOLIC_LIMIT_<NAME>` | A bound on the LLM work of a session, one per limit of the library (`items_per_call`, `tasks_per_call`, `claims_per_prompt`, `source_claims`, `earlier_tasks`, `argument_candidates`, `task_candidates`, `fact_chars`, `prompt_chars`, `value_chars`, `pairs_per_node`; the variable is the name in capitals, for example `SYMBOLIC_LIMIT_PAIRS_PER_NODE`). `VALUE` is a whole number, or `none` to remove the bound. See the library README for what each one cuts | the defaults of the library |
 | `--same-claim-threshold P` | none | Minimum probability for an input claim to be listed in `same_claims` | `0.7` |
 | `--similarity-threshold S` | none | Embedding similarity at which two claims have probability 0.5 of being the same. Lower it to accept looser paraphrases | `0.85` |
 
@@ -60,6 +61,11 @@ the Helm chart sets them as `workers.symbolic-extractor.llmConcurrency`, `factCl
 A request that fails (an LLM error, an unusable reply) does not fail the session: it is skipped, the session is written
 without what that request would have given, and one `WARNING` at the end of the extraction lists the failed requests.
 Only refused credentials (401/403) fail the session.
+
+When a limit cuts something (a list kept to its first items, a text cut to its first characters, fewer pairs
+judged), the library logs one `WARNING` for each cut, and the worker adds one at the end of the session with the
+totals (`cut by the limits: pairs_per_node 12`, in items, or characters for `fact_chars`, `prompt_chars` and
+`value_chars`); the totals are in `WriteReport.dropped` and in its summary. `--save-result` prints them too.
 
 ## Saving the result locally (`--save-result`)
 

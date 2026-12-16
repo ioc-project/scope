@@ -13,6 +13,7 @@ load_dotenv(dotenv_path=os.path.abspath(os.path.join(_here, "..", "..", ".env"))
 
 import asyncio  # noqa: E402
 import logging  # noqa: E402
+from dataclasses import fields  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Optional  # noqa: E402
 
@@ -21,6 +22,7 @@ from symbolic_extractor.comparison import (  # noqa: E402
     DEFAULT_SAME_CLAIM_THRESHOLD,
     DEFAULT_SIMILARITY_THRESHOLD,
 )
+from symbolic_extractor.limits import ExtractionLimits  # noqa: E402
 from worker_base.base_worker import BaseWorker  # noqa: E402
 from worker_base.utils import (  # noqa: E402
     configure_worker_logging,
@@ -37,6 +39,11 @@ logger = logging.getLogger(__name__)
 LLM_CONCURRENCY_ENV = "SYMBOLIC_LLM_CONCURRENCY"
 FACT_CLAIMS_PER_REQUEST_ENV = "SYMBOLIC_FACT_CLAIMS_PER_REQUEST"
 MATCH_INPUT_FACTS_ENV = "SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS"
+#: One variable per limit of the library: ``SYMBOLIC_LIMIT_`` and the name of the limit in capitals.
+LIMIT_ENV_PREFIX = "SYMBOLIC_LIMIT_"
+LIMIT_NAMES = tuple(field.name for field in fields(ExtractionLimits))
+#: Values that remove a bound.
+_NO_BOUND_VALUES = {"none", "unlimited"}
 
 DEFAULT_LLM_CONCURRENCY = 4
 DEFAULT_FACT_CLAIMS_PER_REQUEST = 1
@@ -59,6 +66,41 @@ def _resolve_count(option_value: Optional[int], env_name: str, default: int) -> 
     if value < 1:
         raise click.UsageError(f"{env_name} must be a whole number >= 1, got {raw!r}")
     return value
+
+
+def _parse_limit(raw: str, source: str) -> Optional[int]:
+    """A whole number >= 1, or None (no bound) for ``none``/``unlimited``; ``source`` names where it came from."""
+    if raw.lower() in _NO_BOUND_VALUES:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise click.UsageError(
+            f"{source} must be a whole number >= 1, or none to remove the bound, got {raw!r}"
+        )
+    return value
+
+
+def _resolve_limits(options: tuple[str, ...]) -> ExtractionLimits:
+    """The limits of the extraction: each ``--limit NAME=VALUE``, else ``SYMBOLIC_LIMIT_<NAME>`` (empty counts as
+    not set), else the default of the library. ``NAME`` is a field of ``ExtractionLimits``."""
+    values: dict[str, Optional[int]] = {}
+    for name in LIMIT_NAMES:
+        env_name = LIMIT_ENV_PREFIX + name.upper()
+        raw = os.getenv(env_name, "").strip()
+        if raw:
+            values[name] = _parse_limit(raw, env_name)
+    for option in options:
+        name, separator, raw = option.partition("=")
+        name = name.strip().replace("-", "_")
+        if not separator or name not in LIMIT_NAMES:
+            raise click.UsageError(
+                f"--limit expects NAME=VALUE with NAME one of {', '.join(LIMIT_NAMES)}, got {option!r}"
+            )
+        values[name] = _parse_limit(raw.strip(), f"--limit {name}")
+    return ExtractionLimits(**values)
 
 
 def _resolve_match_input_facts(no_fact_match: bool) -> bool:
@@ -87,6 +129,7 @@ def _build_worker(
     match_input_facts: bool,
     same_claim_threshold: float,
     similarity_threshold: float,
+    limits: ExtractionLimits,
 ) -> BaseWorker:
     return worker.SymbolicExtractorWorker(
         rabbitmq_url=rabbitmq_url,
@@ -102,6 +145,7 @@ def _build_worker(
         match_input_facts=match_input_facts,
         same_claim_threshold=same_claim_threshold,
         similarity_threshold=similarity_threshold,
+        limits=limits,
     )
 
 
@@ -188,6 +232,16 @@ def _build_worker(
     f"occurs in the input of the LLM call (or {MATCH_INPUT_FACTS_ENV}=false)",
 )
 @click.option(
+    "--limit",
+    "limit_options",
+    type=str,
+    multiple=True,
+    metavar="NAME=VALUE",
+    help="A bound on the LLM work of a session, repeatable: NAME is one of "
+    f"{', '.join(LIMIT_NAMES)}; VALUE a whole number >= 1, or none to remove the bound "
+    f"(default: {LIMIT_ENV_PREFIX}<NAME>, or the default of the library). Whatever a limit cuts is logged",
+)
+@click.option(
     "--same-claim-threshold",
     type=float,
     default=DEFAULT_SAME_CLAIM_THRESHOLD,
@@ -220,6 +274,7 @@ def main(
     llm_concurrency: Optional[int],
     fact_claims_per_request: Optional[int],
     no_fact_match: bool,
+    limit_options: tuple,
     same_claim_threshold: float,
     similarity_threshold: float,
     test: bool,
@@ -251,6 +306,7 @@ def main(
         fact_claims_per_request, FACT_CLAIMS_PER_REQUEST_ENV, DEFAULT_FACT_CLAIMS_PER_REQUEST
     )
     match_input_facts = _resolve_match_input_facts(no_fact_match)
+    limits = _resolve_limits(limit_options)
     logger.info(
         "Extraction: llm concurrency %d | fact claims per request %d | match input facts %s | "
         "same claim threshold %s | similarity threshold %s",
@@ -260,6 +316,7 @@ def main(
         same_claim_threshold,
         similarity_threshold,
     )
+    logger.info("Limits: %s", ", ".join(f"{name} {getattr(limits, name)}" for name in LIMIT_NAMES))
 
     built = _build_worker(
         rabbitmq_url=rabbitmq_url,
@@ -275,6 +332,7 @@ def main(
         match_input_facts=match_input_facts,
         same_claim_threshold=same_claim_threshold,
         similarity_threshold=similarity_threshold,
+        limits=limits,
     )
     try:
         if run_once:

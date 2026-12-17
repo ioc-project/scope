@@ -4,10 +4,11 @@
  */
 
 import { Stack, Typography, useTheme } from '@mui/material';
-import { Card, CardContent, Spinner } from '@open-ui-kit/core';
+import { Spinner } from '@open-ui-kit/core';
 import InfoOutlineIcon from '@mui/icons-material/InfoOutline';
 import { useApplicationProtocolImpact } from '@/api/scopeApi';
 import { useTimeRangeStore } from '@/store';
+import { ProtocolImpactMetric } from '@/types/scope.type';
 import { useDebouncedValue } from '@/utils';
 import { getHealthScoreColor } from '@/utils/metrics';
 import { CustomTooltip } from '../CustomTooltip';
@@ -44,96 +45,126 @@ export const ApplicationProtocolImpact = ({
   }
 
   const metrics = data?.metrics ?? [];
+  const counts = data?.protocols ?? [];
+  const totalSessions = data?.totalSessions ?? 0;
 
-  if (metrics.length === 0) {
-    return null;
+  // One box per protocol: the ones with sessions, then the ones that only have metrics.
+  const names = [
+    ...new Set([
+      ...counts.map((c) => c.protocol),
+      ...metrics.map((m) => m.protocol)
+    ])
+  ].sort();
+
+  if (names.length === 0) {
+    return (
+      <Stack
+        sx={{
+          width: '100%',
+          padding: '16px 20px',
+          borderRadius: 1.5,
+          border: `1px solid ${theme.palette.divider}`,
+          backgroundColor: theme.palette.background.paper
+        }}
+      >
+        <Typography
+          variant="body2"
+          sx={{ color: theme.palette.vars.baseTextMedium }}
+        >
+          No session with the Cognition protocols enabled.
+        </Typography>
+      </Stack>
+    );
   }
 
   return (
-    <Stack direction="row" gap="16px" sx={{ width: '100%' }}>
-      {metrics.map((metric) => (
-        <Card
-          key={metric.id}
-          connector
-          sx={{
-            flex: '1 1 0',
-            minWidth: 0,
-            height: 'fit-content',
-            padding: 0,
-            border: 'none',
-            outline: 'none',
-            alignItems: 'flex-start',
-            '& .MuiCardContent-root': {
-              padding: '12px 16px 16px 16px !important'
-            }
-          }}
-        >
-          <CardContent sx={{ width: '100%' }}>
-            <Stack direction="column" gap="8px" sx={{ width: '100%' }}>
-              <Stack
-                direction="row"
-                alignItems="center"
-                justifyContent="space-between"
-              >
+    <Stack
+      direction={{ xs: 'column', md: 'row' }}
+      gap="32px"
+      sx={{
+        width: '100%',
+        padding: '16px 20px',
+        borderRadius: 1.5,
+        border: `1px solid ${theme.palette.divider}`,
+        backgroundColor: theme.palette.background.paper
+      }}
+    >
+      {names.map((name) => {
+        const count = counts.find((c) => c.protocol === name);
+        const protocolMetrics = metrics.filter((m) => m.protocol === name);
+        return (
+          <Stack key={name} gap="4px" flex={1} minWidth={0}>
+            <Stack direction="row" alignItems="baseline" gap="12px">
+              <Typography variant="h6">{name}</Typography>
+              {count && (
                 <Typography
-                  variant="caption"
-                  sx={{
-                    color: theme.palette.vars.baseTextMedium,
-                    letterSpacing: '0.5px',
-                    textTransform: 'uppercase'
-                  }}
+                  variant="body2"
+                  sx={{ color: theme.palette.vars.baseTextMedium }}
                 >
-                  {metric.protocol}
+                  {`activated in ${count.activated}/${totalSessions} ${
+                    totalSessions === 1 ? 'session' : 'sessions'
+                  } · enabled in ${count.enabled}/${totalSessions}`}
                 </Typography>
-                {metric.description && (
-                  <CustomTooltip
-                    title={
-                      <Typography variant="caption">
-                        {metric.description}
-                        {metric.sessions !== undefined &&
-                          ` Average over ${metric.sessions} ${
-                            metric.sessions === 1 ? 'session' : 'sessions'
-                          }.`}
-                      </Typography>
-                    }
-                    placement="top"
-                    sx={{ maxWidth: '400px' }}
-                  >
-                    <InfoOutlineIcon
-                      sx={{
-                        width: '14px',
-                        height: '14px',
-                        cursor: 'pointer',
-                        color: theme.palette.vars.baseTextMedium
-                      }}
-                    />
-                  </CustomTooltip>
-                )}
-              </Stack>
-
-              <Stack direction="column" gap="2px">
-                <Typography variant="body2">{metric.name}</Typography>
-                <Stack direction="row" alignItems="baseline" gap="2px">
-                  <Typography variant="h5">
-                    {Math.round(metric.value)}
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    sx={{ color: theme.palette.vars.baseTextMedium }}
-                  >
-                    %
-                  </Typography>
-                </Stack>
-              </Stack>
-
-              <SegmentedBar
-                value={metric.value}
-                color={getHealthScoreColor(metric.value, theme)}
-              />
+              )}
             </Stack>
-          </CardContent>
-        </Card>
-      ))}
+            {protocolMetrics.length === 0 ? (
+              <Typography
+                variant="body2"
+                sx={{ color: theme.palette.vars.baseTextMedium }}
+              >
+                No metric computed yet.
+              </Typography>
+            ) : (
+              protocolMetrics.map((metric) => (
+                <MetricRow key={metric.id} metric={metric} />
+              ))
+            )}
+          </Stack>
+        );
+      })}
+    </Stack>
+  );
+};
+
+const MetricRow = ({ metric }: { metric: ProtocolImpactMetric }) => {
+  const theme = useTheme();
+  return (
+    <Stack
+      gap="6px"
+      sx={{
+        padding: '6px 0',
+        '&:not(:last-of-type)': {
+          borderBottom: `1px solid ${theme.palette.divider}`
+        }
+      }}
+    >
+      <Stack direction="row" alignItems="center" gap="8px">
+        <Stack direction="row" alignItems="center" gap="4px" flex={1}>
+          <Typography variant="body2">{metric.name}</Typography>
+          {metric.description && (
+            <CustomTooltip
+              title={
+                <Typography variant="caption">
+                  {metric.description}
+                  {metric.sessions !== undefined &&
+                    ` Average over ${metric.sessions} ${
+                      metric.sessions === 1 ? 'session' : 'sessions'
+                    }.`}
+                </Typography>
+              }
+              placement="top"
+              sx={{ maxWidth: '400px' }}
+            >
+              <InfoOutlineIcon sx={{ fontSize: 14, opacity: 0.6 }} />
+            </CustomTooltip>
+          )}
+        </Stack>
+        <Typography variant="subtitle2">{`${Math.round(metric.value)}%`}</Typography>
+      </Stack>
+      <SegmentedBar
+        value={metric.value}
+        color={getHealthScoreColor(metric.value, theme)}
+      />
     </Stack>
   );
 };

@@ -27,6 +27,7 @@ from scope.client.utils import parse_epoch_range
 from scope.connectors.base import Connector
 from scope.core.exceptions import DatabaseError, NotFoundError
 from scope.models.otel_traces import (
+    ApplicationProtocolCount,
     ApplicationProtocolImpactMetric,
     ApplicationProtocolImpactResponse,
     SessionCognitionProtocolsResponse,
@@ -309,15 +310,39 @@ def _get_application_sessions_with_cognition_protocols(
 PROTOCOL_IMPACT_METRICS = (
     (
         "ACCORD",
-        "AccordGlossaryUptake",
-        "Glossary Uptake",
-        "Share of the locked terms the agents picked up and used.",
+        "AccordConverged",
+        "Converged",
+        "Share of the sessions where the ACCORD kernel locked an intent contract.",
     ),
     (
         "ACCORD",
-        "AccordGlossaryInfluence",
-        "Glossary Influence",
-        "Share of the agents' handling of the locked terms that followed the shared glossary.",
+        "AccordLockPrecision",
+        "Lock Precision",
+        "Share of the locked terms that the agents had genuinely defined differently (justified locks).",
+    ),
+    (
+        "ACCORD",
+        "AccordLockRecall",
+        "Lock Recall",
+        "Share of the terms the agents defined differently that ended up locked.",
+    ),
+    (
+        "ACCORD",
+        "AccordTermUtilization",
+        "Term Utilization",
+        "Share of the locked terms that the agents mention again after the lock.",
+    ),
+    (
+        "ACCORD",
+        "AccordContractOverheadShare",
+        "Contract Overhead",
+        "Estimated share of the prompt tokens of the calls carrying the contract that the contract itself accounts for.",
+    ),
+    (
+        "CONCORD",
+        "ConcordOutcomeSatisfied",
+        "Outcome Satisfied",
+        "Share of the sessions where the committed outcome satisfied every agent.",
     ),
     (
         "CONCORD",
@@ -327,9 +352,21 @@ PROTOCOL_IMPACT_METRICS = (
     ),
     (
         "CONCORD",
+        "ConcordWorstOffSatisfaction",
+        "Worst-off Satisfaction",
+        "Average satisfaction of the least satisfied agent with the outcome. A good mean can hide an agent left out.",
+    ),
+    (
+        "CONCORD",
         "ConcordScoreFair",
         "Score Fairness",
         "Share of the sessions where the scores the agents gave were fair across candidates.",
+    ),
+    (
+        "CONCORD",
+        "ConcordProtocolShare",
+        "Protocol Share",
+        "Average share of the run's tokens spent from the start to the end of the protocol. A reference, not an overhead.",
     ),
 )
 
@@ -341,6 +378,39 @@ def _numeric(value: object) -> float | None:
     if isinstance(value, (int, float)) and value == value:  # not NaN
         return float(value)
     return None
+
+
+def _application_protocol_counts(
+    db: Connector, *, application_id: str, start_epoch: float, end_epoch: float
+) -> tuple[int, list[ApplicationProtocolCount]]:
+    """The sessions of the application in the range, and per protocol how many had it enabled / activated."""
+    query, params = ui_queries.neo4j_application_protocol_status_query(
+        application_id=application_id, start_epoch=start_epoch, end_epoch=end_epoch
+    )
+    try:
+        rows = db.execute(query, params)
+    except Exception as exc:
+        raise DatabaseError(
+            f"Failed to count the Cognition protocols of '{application_id}': {exc}"
+        ) from exc
+
+    sessions: set[str] = set()
+    counts: dict[str, dict[str, int]] = {}
+    for row in rows or []:
+        session_id = str(row.get("sessionId") or "")
+        if not session_id or session_id in sessions:
+            continue
+        sessions.add(session_id)
+        for name, status in _protocol_statuses(
+            row.get("cognitionProtocolReports")
+        ).items():
+            count = counts.setdefault(name, {"enabled": 0, "activated": 0})
+            count["enabled"] += int(status["enabled"])
+            count["activated"] += int(status["activated"])
+    return len(sessions), [
+        ApplicationProtocolCount(protocol=name, **counts[name])
+        for name in sorted(counts)
+    ]
 
 
 def _get_application_protocol_impact(
@@ -397,6 +467,15 @@ def _get_application_protocol_impact(
                 sessions=len(per_session),
             )
         )
+    total_sessions, protocol_counts = _application_protocol_counts(
+        db,
+        application_id=application_id,
+        start_epoch=start_epoch,
+        end_epoch=end_epoch,
+    )
     return ApplicationProtocolImpactResponse(
-        applicationName=application_id, metrics=metrics
+        applicationName=application_id,
+        metrics=metrics,
+        totalSessions=total_sessions,
+        protocols=protocol_counts,
     )

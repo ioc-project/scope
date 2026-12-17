@@ -181,3 +181,4 @@ def test_the_tool_label_the_normalizer_adds_does_not_hide_activate_skill():
     assert detect(context, builtin_detectors())["accord"].activated_by_agent == {
         "sre": ["l9-accord-initiator"]
     }
+

@@ -731,9 +731,19 @@ export interface ProtocolImpactMetric {
   sessions?: number;
 }
 
+// Sessions of an application where a protocol was enabled / activated.
+export interface ApplicationProtocolCount {
+  protocol: string;
+  enabled: number;
+  activated: number;
+}
+
 export interface ApplicationProtocolImpact {
   applicationName: string;
   metrics: ProtocolImpactMetric[];
+  /** Sessions of the application in the time range */
+  totalSessions?: number;
+  protocols?: ApplicationProtocolCount[];
 }
 
 export interface ApplicationSummaryQualityMetric {

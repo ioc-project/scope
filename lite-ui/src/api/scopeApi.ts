@@ -10,6 +10,7 @@ import {
   CognitiveHealth,
   CognitiveHealthDetails,
   CognitiveFailureImpactedSession,
+  SessionCognitionProtocols,
   SessionWithCognitionProtocols,
   ApplicationSessions,
   ApplicationProtocolImpact,
@@ -408,6 +409,31 @@ const fetchApplicationProtocolImpact = async (
   }
 
   return response.json();
+};
+
+const fetchSessionCognitionProtocols = async (
+  sessionId: string
+): Promise<SessionCognitionProtocols> => {
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/sessions/${encodeURIComponent(sessionId)}/cognition-protocols`
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch the Cognition protocols of the session: ${response.statusText}`
+    );
+  }
+
+  return response.json();
+};
+
+// The Cognition protocols of a session: whether each was enabled / activated, and the metrics of those that ran.
+export const useSessionCognitionProtocols = (sessionId: string) => {
+  return useQuery<SessionCognitionProtocols>({
+    queryKey: ['sessionCognitionProtocols', sessionId],
+    queryFn: () => fetchSessionCognitionProtocols(sessionId),
+    enabled: Boolean(sessionId)
+  });
 };
 
 export const useApplicationProtocolImpact = (

@@ -202,19 +202,19 @@ def test_protocol_impact_is_the_mean_over_the_sessions():
             {
                 "sessionId": "s1",
                 "protocol": "accord",
-                "name": "AccordGlossaryUptake",
+                "name": "AccordTermUtilization",
                 "result": 0.5,
             },
             {
                 "sessionId": "s2",
                 "protocol": "ACCORD",
-                "name": "AccordGlossaryUptake",
+                "name": "AccordTermUtilization",
                 "result": 1.0,
             },
             {
                 "sessionId": "s1",
                 "protocol": "ACCORD",
-                "name": "AccordGlossaryInfluence",
+                "name": "AccordLockPrecision",
                 "result": 0.25,
             },
             {
@@ -240,16 +240,16 @@ def test_protocol_impact_is_the_mean_over_the_sessions():
     by_id = {m.id: m for m in resp.metrics}
     assert resp.applicationName == "app"
     assert [m.id for m in resp.metrics] == [
-        "accord-glossary-uptake",
-        "accord-glossary-influence",
+        "accord-lock-precision",
+        "accord-term-utilization",
         "concord-mean-satisfaction",
         "concord-score-fairness",
     ]
     assert (
-        by_id["accord-glossary-uptake"].value,
-        by_id["accord-glossary-uptake"].sessions,
+        by_id["accord-term-utilization"].value,
+        by_id["accord-term-utilization"].sessions,
     ) == (75.0, 2)
-    assert by_id["accord-glossary-influence"].value == 25.0
+    assert by_id["accord-lock-precision"].value == 25.0
     assert by_id["concord-mean-satisfaction"].value == 80.0
     assert (
         by_id["concord-score-fairness"].value,
@@ -267,19 +267,19 @@ def test_protocol_impact_counts_a_session_once_per_metric():
             {
                 "sessionId": "s1",
                 "protocol": "ACCORD",
-                "name": "AccordGlossaryUptake",
+                "name": "AccordTermUtilization",
                 "result": 1.0,
             },
             {
                 "sessionId": "s1",
                 "protocol": "ACCORD",
-                "name": "AccordGlossaryUptake",
+                "name": "AccordTermUtilization",
                 "result": 1.0,
             },
             {
                 "sessionId": "s2",
                 "protocol": "ACCORD",
-                "name": "AccordGlossaryUptake",
+                "name": "AccordTermUtilization",
                 "result": 0.0,
             },
         ]
@@ -294,31 +294,31 @@ def test_protocol_impact_leaves_out_what_has_no_value():
         {
             "sessionId": "s1",
             "protocol": "ACCORD",
-            "name": "AccordGlossaryUptake",
+            "name": "AccordTermUtilization",
             "result": None,
         },
         {
             "sessionId": "s1",
             "protocol": "ACCORD",
-            "name": "AccordGlossaryUptake",
+            "name": "AccordTermUtilization",
             "result": "n/a",
         },
         {
             "sessionId": "s1",
             "protocol": "ACCORD",
-            "name": "AccordGlossaryUptake",
+            "name": "AccordTermUtilization",
             "result": float("nan"),
         },
         {
             "sessionId": "",
             "protocol": "ACCORD",
-            "name": "AccordGlossaryUptake",
+            "name": "AccordTermUtilization",
             "result": 1.0,
         },
         {
             "sessionId": "s1",
             "protocol": "CONCORD",
-            "name": "AccordGlossaryUptake",
+            "name": "AccordTermUtilization",
             "result": 1.0,
         },  # not its protocol
     ]
@@ -355,3 +355,33 @@ def test_protocol_impact_query_filters_the_application_and_the_metrics():
         "start_epoch": 1.0,
         "end_epoch": 2.0,
     }
+
+
+def test_protocol_impact_counts_the_sessions_where_each_protocol_is_enabled_and_activated():
+    rows = [
+        {"sessionId": "s1", "cognitionProtocolReports": [COGNITION_PROTOCOL_REPORT]},
+        {
+            "sessionId": "s2",
+            "cognitionProtocolReports": [
+                {"protocolsEnabled": ["concord"], "protocolsActivated": ["concord"]}
+            ],
+        },
+        {"sessionId": "s3", "cognitionProtocolReports": []},
+        {"sessionId": "s3", "cognitionProtocolReports": []},  # a session counts once
+    ]
+    resp = _impact(rows)
+    assert resp.totalSessions == 3
+    assert {(p.protocol, p.enabled, p.activated) for p in resp.protocols} == {
+        ("ACCORD", 1, 1),
+        ("CONCORD", 2, 1),
+    }
+
+
+def test_protocol_status_query_filters_the_application_and_the_range():
+    from scope.query_builders import ui as ui_queries
+
+    query, params = ui_queries.neo4j_application_protocol_status_query(
+        application_id="app", start_epoch=1.0, end_epoch=2.0
+    )
+    assert "ma.id = $application_id" in query and "CognitionProtocolReport" in query
+    assert params == {"application_id": "app", "start_epoch": 1.0, "end_epoch": 2.0}

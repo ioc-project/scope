@@ -408,11 +408,22 @@ class ApplicationProtocolImpactMetric(BaseModel):
     sessions: int
 
 
+class ApplicationProtocolCount(BaseModel):
+    """How many sessions of an application had a Cognition protocol enabled / activated."""
+
+    protocol: str
+    enabled: int
+    activated: int
+
+
 class ApplicationProtocolImpactResponse(BaseModel):
     """Response body for ``protocol-impact``."""
 
     applicationName: str
     metrics: list[ApplicationProtocolImpactMetric] = []
+    # The sessions of the application in the time range, and per protocol those where it was enabled / activated.
+    totalSessions: int = 0
+    protocols: list[ApplicationProtocolCount] = []
 
 
 # ── Application General Charts models ─────────────────────────────────────────

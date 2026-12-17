@@ -288,3 +288,38 @@ def test_the_pool_has_the_size_of_the_setting_and_ignores_the_environment(
     worker._components()
 
     assert worker._executor.max_workers == expected
+
+
+def test_concurrent_extractions_build_the_components_once(monkeypatch):
+    """Extractions run in threads: two of them arriving together must not both build the components (and
+    import openai at the same time)."""
+    import threading
+    import time
+
+    builds = []
+
+    def slow_connector():
+        builds.append(1)
+        time.sleep(0.2)
+        return "db"
+
+    monkeypatch.setattr("scope.dependencies.get_neo4j_connector", slow_connector)
+    monkeypatch.setattr(
+        "symbolic_extractor.llm.OpenAIChatClient.from_env", staticmethod(lambda: "llm")
+    )
+    worker = SymbolicExtractorWorker("amqp://x", "in", same_claims=False)
+    results = []
+    barrier = threading.Barrier(4)
+
+    def extract():
+        barrier.wait()
+        results.append(worker._components())
+
+    threads = [threading.Thread(target=extract) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(builds) == 1
+    assert results == [("db", "llm")] * 4

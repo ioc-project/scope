@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+import threading
 from typing import Optional
 
 from symbolic_extractor.comparison import (
@@ -71,6 +72,9 @@ class SymbolicExtractorWorker(BaseWorker):
         self._db = None
         self._llm = None
         self._embedder = None
+        # Extractions run in threads (asyncio.to_thread): the first ones must not build the components, and so
+        # import openai, concurrently.
+        self._components_lock = threading.Lock()
         # One executor for all the sessions of the worker: its size (llm_concurrency) caps the LLM requests in
         # flight. None until the first extraction (or in a test): requests are sequential.
         self._executor = None
@@ -84,27 +88,34 @@ class SymbolicExtractorWorker(BaseWorker):
 
     def _components(self):
         """The KG connector, the LLM client and (unless ``same_claims=False``) the embedder, built on first use
-        (not at import)."""
+        (not at import). Thread-safe: ``_db`` is assigned last, so that a thread that sees it set finds the rest
+        built."""
         if self._db is None:
-            from dotenv import find_dotenv, load_dotenv
-
-            # The SCOPE API reads NEO4J_* from the process environment at import time and does not load .env
-            # files itself: load ours first. Variables already exported keep precedence.
-            load_dotenv(find_dotenv(usecwd=True))
-            from scope.dependencies import get_neo4j_connector
-            from symbolic_extractor.concurrency import LLMExecutor
-            from symbolic_extractor.llm import OpenAIChatClient
-
-            self._db = get_neo4j_connector()
-            self._llm = OpenAIChatClient.from_env()
-            self._executor = LLMExecutor(self.llm_concurrency)
-            logger.info("LLM requests in flight: at most %d", self._executor.max_workers)
-            if self.same_claims:
-                from symbolic_extractor.embeddings import TextEmbedder
-
-                # Same OpenAI-compatible embedder as scope's embedding worker (dem's OpenAIEmbedder).
-                self._embedder = TextEmbedder.from_env()
+            with self._components_lock:
+                if self._db is None:
+                    self._build_components()
         return self._db, self._llm
+
+    def _build_components(self):
+        from dotenv import find_dotenv, load_dotenv
+
+        # The SCOPE API reads NEO4J_* from the process environment at import time and does not load .env
+        # files itself: load ours first. Variables already exported keep precedence.
+        load_dotenv(find_dotenv(usecwd=True))
+        from scope.dependencies import get_neo4j_connector
+        from symbolic_extractor.concurrency import LLMExecutor
+        from symbolic_extractor.llm import OpenAIChatClient
+
+        db = get_neo4j_connector()
+        self._llm = OpenAIChatClient.from_env()
+        self._executor = LLMExecutor(self.llm_concurrency)
+        logger.info("LLM requests in flight: at most %d", self._executor.max_workers)
+        if self.same_claims:
+            from symbolic_extractor.embeddings import TextEmbedder
+
+            # Same OpenAI-compatible embedder as scope's embedding worker (dem's OpenAIEmbedder).
+            self._embedder = TextEmbedder.from_env()
+        self._db = db
 
     def fetch_session(self, session_id: str):
         """Read one session and its trajectory from the KG (through the API library): the library's

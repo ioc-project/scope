@@ -241,10 +241,23 @@ mas:rationale rdf:type owl:DatatypeProperty, sh:PropertyShape ;
     rdfs:range xsd:string ;
     rdfs:comment "Free text for humans and judges only: why this is the Goal, and how its success criteria were read. Optional."@en .
 
-mas:status rdf:type owl:DatatypeProperty ;
-    rdfs:domain [ owl:unionOf ( mas:Goal mas:Task ) ] ;
+mas:status rdf:type owl:DatatypeProperty, sh:PropertyShape ;
+    sh:path mas:status ;
+    sh:maxCount 1 ;
+    rdfs:domain [ owl:unionOf ( mas:Goal mas:Task mas:Session ) ] ;
     rdfs:range xsd:string ;
-    rdfs:comment "Where a Goal or a Task stands. One property shared by both classes, with a different set of allowed values for each: a Goal is 'set', 'decomposed', 'achieved' or 'abandoned' (see mas:GoalStatusShape); a Task is 'assigned', 'accepted', 'in_progress', 'complete' or 'failed' (see mas:TaskStatusShape)."@en .
+    rdfs:comment "Where a Goal, a Task or a Session stands. One property shared by the three classes, with a different set of allowed values for each: a Goal is 'set', 'decomposed', 'achieved' or 'abandoned' (see mas:GoalStatusShape); a Task is 'assigned', 'accepted', 'in_progress', 'complete' or 'failed' (see mas:TaskStatusShape); a Session is 'running' or 'done' (see mas:SessionStatusShape)."@en .
+
+mas:SessionStatusShape rdf:type sh:NodeShape ;
+    sh:targetClass mas:Session ;
+    sh:property [
+        sh:path mas:status ;
+        sh:in ( "running" "done" ) ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:severity sh:Violation ;
+        sh:message "mas:status of a Session is required and must be 'running' or 'done'."@en
+    ] .
 
 mas:GoalStatusShape rdf:type sh:NodeShape ;
     sh:targetClass mas:Goal ;

@@ -288,8 +288,21 @@ class HarnessReplay:
 
 
 class _Replay:
-    def __init__(self, capture: str, traces: Iterable[Row], logs: Iterable[Row], content: bool):
+    def __init__(
+        self,
+        capture: str,
+        traces: Iterable[Row],
+        logs: Iterable[Row],
+        content: bool,
+        placeholders: bool = False,
+        session_status: str = "done",
+    ):
         self.capture = capture
+        # Row-by-row use: a Codex call whose turn span has not arrived gets a placeholder turn
+        # built from the call itself; the real turn span later writes the same node ids.
+        self.placeholders = placeholders
+        # A whole capture is normalized after the fact ("done"); a live feed says "running".
+        self.session_status = session_status
         self.content = content
         self.counts: Counter[str] = Counter()
         self.spans: dict[tuple[str, str], Signal] = {}
@@ -756,6 +769,11 @@ class _Replay:
             turn = _text(span.attrs.get("turn.id"), span.attrs.get("turn_id"))
             if span.name == CODEX_SAMPLING:
                 owner = owners.get((*scope, turn)) if scope and turn else None
+                if owner is None and self.placeholders and scope and turn:
+                    owner = owners[(*scope, turn)] = Call(
+                        span, self.identity("codex-agent-call", *scope, turn), agent=span.agent
+                    )
+                    self.counts["placeholder_codex_turn"] += 1
                 if owner is None:
                     self.counts["missing_codex_model_owner"] += 1
                     continue
@@ -792,6 +810,13 @@ class _Replay:
             by_call[(*self.join_scope(span), turn, _text(span.attrs.get("call_id")))].append(span)
         for key, matches in sorted(by_call.items()):
             owner = owners.get(key[:-1])
+            if owner is None and self.placeholders and key[-2] and len(matches) == 1:
+                owner = owners[key[:-1]] = Call(
+                    matches[0],
+                    self.identity("codex-agent-call", *key[:-1]),
+                    agent=matches[0].agent,
+                )
+                self.counts["placeholder_codex_turn"] += 1
             if owner is None or len(matches) != 1:
                 self.counts[
                     "missing_codex_tool_owner" if owner is None else "ambiguous_codex_tool_span"
@@ -1655,7 +1680,10 @@ class _Replay:
                 endTime=end,
                 duration=(end - start) * 1000,
             )
-            self.node(N.Session(id=session, name=session, **fields), execution=True)
+            self.node(
+                N.Session(id=session, name=session, status=self.session_status, **fields),
+                execution=True,
+            )
             self.node(N.MAS(id=mas, name=mas))
             self.node(N.MASCall(id=mas_call, name=mas_call, **fields), execution=True)
             self.edge(E.executesSession, session, mas)

@@ -32,6 +32,7 @@ def handle_session_start(
             id=session_id,
             name=f"Session {session_id}",
             sessionId=session_id,
+            status="done",  # normalized once the session has ended
             startTime=start_time,
             endTime=start_time,
             duration=0.0,

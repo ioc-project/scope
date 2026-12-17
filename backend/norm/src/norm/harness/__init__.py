@@ -3,5 +3,10 @@
 """Harness telemetry normalization adapter."""
 
 from .replay import HarnessReplay, normalize_harness
+from .rows import read_jsonl
 
-__all__ = ["HarnessReplay", "normalize_harness"]
+__all__ = [
+    "HarnessReplay",
+    "read_jsonl",
+    "normalize_harness",
+]

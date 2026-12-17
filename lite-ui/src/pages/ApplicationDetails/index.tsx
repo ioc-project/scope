@@ -25,9 +25,19 @@ const ApplicationDetails = () => {
         showBreadcrumbs={false}
         sx={pageGradientContentSx}
       >
-        <Stack direction={'column'} gap={'32px'} sx={{ height: '100%' }}>
+        <Stack
+          direction={'column'}
+          gap={{ xs: '24px', lg: '32px' }}
+          sx={{
+            width: '100%',
+            maxWidth: '100%',
+            minWidth: 0,
+            height: { xs: 'auto', lg: '100%' },
+            minHeight: { lg: 0 }
+          }}
+        >
           <ApplicationOverview applicationId={applicationId} />
-          <Stack direction={'column'} gap={'16px'}>
+          <Stack direction={'column'} gap={'16px'} sx={{ flexShrink: 0, width: '100%' }}>
             <Stack direction={'column'} gap={'4px'}>
               <Typography
                 variant={'captionSemibold'}
@@ -39,15 +49,21 @@ const ApplicationDetails = () => {
             </Stack>
             <ApplicationProtocolImpact applicationId={applicationId} />
           </Stack>
-          <Stack direction={'column'} gap={'16px'} sx={{ flex: 1 }}>
+          <Stack
+            direction={'column'}
+            gap={'16px'}
+            sx={{ flex: { xs: '0 0 auto', lg: 1 }, width: '100%', minHeight: { lg: 0 } }}
+          >
             <Typography variant={'h6'}>Multi-agent system Topology</Typography>
             <Box
               sx={{
-                flex: 1,
-                minHeight: 500,
+                flex: { xs: '0 0 auto', lg: 1 },
+                height: { xs: 420, lg: 'auto' },
+                minHeight: { xs: 420, lg: 500 },
                 width: '100%',
-                maxWidth: '1260px',
+                maxWidth: { xs: '100%', lg: '1260px' },
                 alignSelf: 'center',
+                overflow: 'hidden',
                 borderRadius: '8px'
               }}
             >

@@ -102,6 +102,7 @@ const PageWithTitle = ({
         sx={{
           flex: 1,
           width: '100%',
+          minWidth: 0,
           position: 'relative'
         }}
       >

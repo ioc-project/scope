@@ -4,7 +4,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Box, Grid, IconButton, Typography, useTheme } from '@mui/material';
+import { Box, IconButton, Typography, useTheme } from '@mui/material';
 import { GaugeChart, Spinner, Stack } from '@open-ui-kit/core';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import { Link as RouterLink, useParams } from 'react-router-dom';
@@ -23,7 +23,12 @@ import {
 import { useApplicationSummaryMetrics, useSessionsIoC } from '@/api/scopeApi';
 import { ApplicationHeader } from '@/components/ApplicationHeader';
 import { SessionDetailsDrawer } from '@/components/SessionDetailsDrawer';
-import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
+import {
+  METRIC_CHART_MIN_HEIGHT,
+  metricChartGridSx,
+  pageGradientBottomSx,
+  pageGradientContentSx
+} from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
 import { useTimeRangeStore } from '@/store';
 import {
@@ -65,8 +70,6 @@ const toTimelineData = (
       : { unit: Unit.Percentage, value: Math.round(pointValue) }
   }));
 };
-
-const chartGridSize = { xxl: 6, xl: 12, lg: 12, md: 12, sm: 12, xs: 12 };
 
 const ApplicationDetailsPerformance = () => {
   const { applicationId = '' } = useParams();
@@ -191,9 +194,9 @@ const ApplicationDetailsPerformance = () => {
           />
         </Stack>
 
-        <Grid container spacing="16px">
+        <Box sx={metricChartGridSx}>
           {Object.entries(metricDefs).map(([key, def]) => (
-            <Grid size={chartGridSize} key={key}>
+            <Box key={key} sx={{ minWidth: 0 }}>
               <MetricChart
                 data={chartDataMap[key] ?? []}
                 metricKey={key}
@@ -201,10 +204,11 @@ const ApplicationDetailsPerformance = () => {
                 chartSuffix=""
                 operation={def.operation ?? 'average'}
                 chartType="scatter"
+                containerSx={{ minHeight: METRIC_CHART_MIN_HEIGHT }}
               />
-            </Grid>
+            </Box>
           ))}
-        </Grid>
+        </Box>
       </Stack>
     );
   };

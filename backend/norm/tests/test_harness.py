@@ -994,6 +994,40 @@ def test_agentbridge_caller_is_the_turn_owning_the_tool_without_an_interaction_s
     assert hop["caller_call_id"] != hop["callee_call_id"]
 
 
+@pytest.mark.parametrize("shared_session", [False, True])
+def test_agentbridge_caller_is_the_turn_admitted_by_the_receive_above_the_send(shared_session):
+    # Claude was itself asked over agentbridge, then forwards the work: its send span
+    # hangs under the receive that admitted its turn, not under one of the turn's tools.
+    # One turn only: a second owner under the same receive would make the caller ambiguous.
+    traces = [r for r in fixture("claude_traces") if r["SpanName"] != "claude_code.llm_request"]
+    send, receive = fixture("agentbridge_traces")
+    inbound_send = {**send, "SpanId": "in-send", "ParentSpanId": ""}
+    inbound_receive = {**receive, "SpanId": "in-receive", "ParentSpanId": "in-send"}
+    for row in traces:
+        if row["SpanName"] == "claude_code.interaction":
+            row["ParentSpanId"] = "in-receive"
+    send["ParentSpanId"] = "in-receive"
+    logs = fixture("codex_logs")
+    for row in logs:
+        if row["TraceId"] == "trace-codex":
+            row.update(TraceId="trace-claude", SpanId="ab-receive")
+    traces = [*traces, inbound_send, inbound_receive, send, receive]
+    if shared_session:  # what SCOPE Lite does: one `ioc.session.id` on every record of the run
+        for row in [*traces, *logs]:
+            row["ResourceAttributes"] = {
+                **row.get("ResourceAttributes", {}),
+                "ioc.session.id": "run",
+            }
+    replay = normalize_harness("test", traces=traces, logs=logs)
+    # The inbound hop has no caller turn (an external client); the forwarded one has.
+    (hop,) = [h for h in replay.coverage["hops"] if "caller_call_id" in h]
+    assert hop["classification"] == "end_to_end"
+    assert hop["caller_call_id"] != hop["callee_call_id"]
+    assert ("createdBy", hop["caller_call_id"]) in {
+        (e["edge_type"], e["to_id"]) for e in replay.edges if e["edge_type"] == "createdBy"
+    }
+
+
 def _claude_receiver(*, with_model_span):
     """A standalone `agentbridge delegate` to a Claude listener: Claude's logs carry
     the receive span context while its model span is an unrelated root."""

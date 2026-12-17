@@ -1910,14 +1910,22 @@ class _Replay:
                 ]
             else:
                 callees = received_by[receive]
-            callers = next(
-                (
-                    by_span[s]
-                    for s in self.lineage(send)
-                    if s in by_span and (not shared or s.scope == ("shared", shared))
-                ),
-                [],
-            )
+            # The send is often parented by the receive that admitted the caller's own
+            # turn (an agent forwarding work it was asked to do), not by one of that
+            # turn's spans: the turn received there is then the caller. A bridge span has
+            # no scope of its own, only the shared session it names.
+            callers: list[str] = []
+            for ancestor in self.lineage(send):
+                if (found := by_span.get(ancestor)) and (
+                    not shared or ancestor.scope == ("shared", shared)
+                ):
+                    callers = found
+                    break
+                if (found := received_by.get(ancestor)) and (
+                    not shared or ancestor.shared == shared
+                ):
+                    callers = found
+                    break
             hop = {
                 "id": self.identity("hop", *send.span_key, *receive.span_key),
                 "classification": "end_to_end"

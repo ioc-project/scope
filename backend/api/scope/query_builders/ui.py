@@ -3433,6 +3433,33 @@ def neo4j_application_protocol_metrics_query(
     }
 
 
+def neo4j_application_protocol_status_query(
+    *,
+    application_id: str,
+    start_epoch: Optional[float] = None,
+    end_epoch: Optional[float] = None,
+):
+    """Build a Neo4j query returning the Cognition protocol status of an application's sessions.
+
+    One row per session started in the time range: ``sessionId`` and ``cognitionProtocolReports`` (the properties
+    of its ``CognitionProtocolReport`` nodes: protocols enabled and activated).
+    """
+    stmt = """
+    MATCH (s:Session)-[:executesSession]->(ma:MAS) WHERE ma.id = $application_id
+    WITH DISTINCT s
+    WHERE ($start_epoch IS NULL OR toFloat(s.startTime) >= $start_epoch)
+      AND ($end_epoch IS NULL OR toFloat(s.startTime) <= $end_epoch)
+    OPTIONAL MATCH (r:CognitionProtocolReport)-[:reportsOn]->(s)
+    RETURN s.sessionId AS sessionId,
+           [x IN collect(DISTINCT properties(r)) WHERE x IS NOT NULL] AS cognitionProtocolReports
+    """
+    return stmt, {
+        "application_id": application_id,
+        "start_epoch": start_epoch,
+        "end_epoch": end_epoch,
+    }
+
+
 def neo4j_session_cognition_protocol_reports_query(*, session_id: str):
     """Build a Neo4j query returning the Cognition protocol reports of a session.
 

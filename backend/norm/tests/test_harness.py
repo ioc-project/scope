@@ -165,6 +165,20 @@ def test_claude_tool_content_from_tool_result_log_and_tool_output_event():
     )
     approved = normalize_harness("test", traces=traces, logs=logs, include_content=True)
     assert call_io(approved, tool)["hasInitialState"] == '{"bash_command":"echo"}'
+    # a long input that Claude Code shortened is read from the full parameters instead
+    full = '{"bash_command":"python3","full_command":"python3 a.py verify --responses v.json"}'
+    result["LogAttributes"]["tool_input"] = (
+        '{"command":"python3 a.py ve…[719 chars]","timeout":60000}'
+    )
+    result["LogAttributes"]["tool_parameters"] = full
+    cut = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(cut, "ToolCall")
+    assert call_io(cut, tool)["hasInitialState"] == full
+    result["LogAttributes"]["tool_parameters"] = "<REDACTED>"
+    cut = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(cut, "ToolCall")
+    assert "719 chars" in call_io(cut, tool)["hasInitialState"]
+    del result["LogAttributes"]["tool_input"]
     # redacted or absent content is not stored
     result["LogAttributes"]["tool_parameters"] = "<REDACTED>"
     span["Events.Attributes"] = [{"output": "<REDACTED>"}]
@@ -402,6 +416,31 @@ def test_resource_ioc_mas_id_is_the_mas_node_and_wins_over_the_name():
         row["ResourceAttributes"]["ioc.mas.id"] = "team-8"
     (other,) = nodes(normalize_harness("test", traces=traces, logs=logs), "MAS")
     assert other["id"] != by_id["id"]
+
+
+def test_mas_comes_from_the_callers_span_in_the_same_trace():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    trace = traces[0]["TraceId"]
+    caller = {
+        "Timestamp": "2026-01-01 00:00:00.000000000",
+        "TraceId": trace,
+        "SpanId": "caller-send",
+        "ParentSpanId": "",
+        "ServiceName": "agentbridge",
+        "SpanName": "agentbridge.a2a.send",
+        "Duration": 1_000_000,
+        "StatusCode": "Unset",
+        "ResourceAttributes": {"ioc.mas": "team-x", "ioc.mas.id": "team-x-id"},
+        "SpanAttributes": {},
+    }
+    (mas,) = nodes(normalize_harness("test", traces=[*traces, caller], logs=logs), "MAS")
+    assert mas["name"] == "team-x"
+    (same,) = nodes(normalize_harness("other", traces=[*traces, caller], logs=logs), "MAS")
+    assert same["id"] == mas["id"]
+    # a span of another trace does not name the MAS
+    caller["TraceId"] = "someone-elses-trace"
+    (plain,) = nodes(normalize_harness("test", traces=[*traces, caller], logs=logs), "MAS")
+    assert plain["name"] == plain["id"]
 
 
 def test_codex_usage_and_payload_boundary():

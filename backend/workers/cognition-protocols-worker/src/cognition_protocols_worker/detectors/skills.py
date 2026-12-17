@@ -2,13 +2,18 @@
 
   enabled    an agent's system prompt lists one of the protocol's skills among its
              available skills, as a bullet ``- **l9-accord-initiator**: description``
-  activated  one of the protocol's skills was actually called: ``activate_skill``
-             with that name, or ``run_skill_script`` against it
+  activated  one of the protocol's skills was actually called, whichever harness ran it:
+             ``activate_skill`` / ``read_skill`` / ``Skill`` (Claude Code) / ``run_skill_script`` with that
+             name, or a shell tool (``Bash``, Codex's ``exec`` / ``exec_command``) reading the skill's
+             ``SKILL.md`` or running one of its scripts
 
 Skill calls are matched on the raw argument text, so a call whose arguments were
 cut short in storage is still seen as long as the skill name survived. A skill that
 was called but is not listed in any readable prompt still counts as enabled (the
 evidence is then recorded as ``"activation"``).
+
+A prefix written ``l9-<name>-`` also matches the skill installed without the ``l9-``: the same protocol is
+shipped as ``l9-accord-initiator`` or ``accord-initiator`` depending on who installed it.
 """
 
 from __future__ import annotations
@@ -46,6 +51,17 @@ def _system_text(prompt: Any) -> str:
     return _text(prompt)
 
 
+# Tools that load a skill: the name is in the arguments, under ``name`` or ``skill``.
+SKILL_TOOLS = frozenset({"activate_skill", "read_skill", "run_skill_script", "Skill"})
+# Tools that run shell commands: a skill is used when its file or one of its scripts is in the command.
+SHELL_TOOLS = frozenset({"Bash", "exec", "exec_command", "shell", "bash"})
+
+
+def _tool_name(span: dict[str, Any]) -> str:
+    """The tool's own name: the normalizer labels it ``Skill [harness:tool]``."""
+    return str(span.get("toolName") or span.get("name") or "").split(" [", 1)[0].strip()
+
+
 class SkillProtocolDetector(ProtocolDetector):
     """A protocol whose skills are named ``<prefix>...``: ``SkillProtocolDetector("accord", "l9-accord-")``."""
 
@@ -54,16 +70,17 @@ class SkillProtocolDetector(ProtocolDetector):
             raise ValueError("a skill protocol needs at least one skill-name prefix")
         self.name = name
         self.prefixes = prefixes
-        skill = "(?:" + "|".join(re.escape(p) for p in prefixes) + r")[\w.-]+"
+        names = {p for prefix in prefixes for p in (prefix, prefix.removeprefix("l9-"))}
+        skill = "(?:" + "|".join(re.escape(p) for p in sorted(names, key=len, reverse=True)) + r")[\w.-]+"
         self._listed = re.compile(
             rf"^\s*[-*]\s*\*\*({skill})\*\*", re.MULTILINE
         )  # in a system prompt's skill list
-        self._activated = re.compile(
-            rf'"name"\s*:\s*"({skill})"'
-        )  # activate_skill arguments
+        self._loaded = re.compile(
+            rf'"(?:name|skill)"\s*:\s*"({skill})"'
+        )  # activate_skill, read_skill, Skill, run_skill_script arguments
         self._scripted = re.compile(
-            rf'"skill"\s*:\s*"({skill})"'
-        )  # run_skill_script arguments
+            rf"skills/({skill})/(?:SKILL\.md|scripts/[\w.-]+)"
+        )  # a shell command reading the skill or running its script
 
     def detect(self, context: dict[str, Any]) -> ProtocolFinding:
         spans = SessionSpans.of(context)
@@ -78,17 +95,17 @@ class SkillProtocolDetector(ProtocolDetector):
                 bucket.extend(s for s in listed if s not in bucket)
 
         for span in spans.tools:
-            tool = str(span.get("toolName") or span.get("name") or "")
+            tool = _tool_name(span)
             arguments = _text(
                 span.get("toolArguments")
                 or span.get("inputContent")
                 or span.get("inputParams")
             )
             pattern = (
-                self._activated
-                if tool == "activate_skill"
+                self._loaded
+                if tool in SKILL_TOOLS
                 else self._scripted
-                if tool == "run_skill_script"
+                if tool in SHELL_TOOLS
                 else None
             )
             match = pattern.search(arguments) if pattern else None

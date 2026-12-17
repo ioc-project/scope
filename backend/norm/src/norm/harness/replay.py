@@ -126,6 +126,19 @@ def _text(*values: Any) -> str:
     return next((v for v in values if isinstance(v, str) and v.strip()), "")
 
 
+# Claude Code shortens a long ``tool_input`` to its head and tail around ``…[719 chars]``.
+_CUT_INPUT = re.compile(r"…\[\d+ chars\]")
+
+
+def _claude_tool_input(attrs: dict[str, Any]) -> str:
+    """The input of a Claude tool call: the JSON of ``tool_input`` or, where that was cut short, the full
+    ``tool_parameters`` (``{"bash_command": ..., "full_command": ...}`` for a shell command)."""
+    shown, parameters = _text(attrs.get("tool_input")), _text(attrs.get("tool_parameters"))
+    if shown and not (_CUT_INPUT.search(shown) and parameters and parameters != "<REDACTED>"):
+        return shown
+    return parameters or shown
+
+
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
         return None
@@ -221,7 +234,11 @@ class Signal:
     def event_text(self, event: str, key: str) -> str:
         """The first non-empty ``key`` attribute among this span's ``event`` events."""
         return next(
-            (_text(attrs.get(key)) for name, attrs in self.events if name == event and _text(attrs.get(key))),
+            (
+                _text(attrs.get(key))
+                for name, attrs in self.events
+                if name == event and _text(attrs.get(key))
+            ),
             "",
         )
 
@@ -274,7 +291,13 @@ def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signa
             source = NATIVE_SOURCES.get(service, "")
             if not source and (
                 (kind == "trace" and name.startswith("claude_code."))
-                or (kind == "log" and (name.startswith("claude_code.") or _text(row.get("Body")).startswith("claude_code.")))
+                or (
+                    kind == "log"
+                    and (
+                        name.startswith("claude_code.")
+                        or _text(row.get("Body")).startswith("claude_code.")
+                    )
+                )
             ):
                 # A listener agent renames its service after itself; its spans and logs keep Claude's names.
                 source = CLAUDE
@@ -685,9 +708,7 @@ class _Replay:
                     sides=(
                         (
                             "tool_input",
-                            _text(log.attrs.get("tool_input"), log.attrs.get("tool_parameters"))
-                            if log
-                            else None,
+                            _claude_tool_input(log.attrs) if log else None,
                         ),
                         (
                             "tool.output",
@@ -1561,17 +1582,32 @@ class _Replay:
             a_start, a_end, session = spans[agent]
             first, last = ordered[0], ordered[-1]
             self.bridge_states(
-                agent, session, state(agent, "initial"), state(first, "initial"),
-                "capability-chain-boundary", a_start, spans[first][0],
+                agent,
+                session,
+                state(agent, "initial"),
+                state(first, "initial"),
+                "capability-chain-boundary",
+                a_start,
+                spans[first][0],
             )
             self.bridge_states(
-                agent, session, state(last, "final"), state(agent, "final"),
-                "capability-chain-boundary", spans[last][1], a_end,
+                agent,
+                session,
+                state(last, "final"),
+                state(agent, "final"),
+                "capability-chain-boundary",
+                spans[last][1],
+                a_end,
             )
             for previous, current in zip(ordered, ordered[1:]):
                 self.bridge_states(
-                    agent, session, state(previous, "final"), state(current, "initial"),
-                    "capability-chain", spans[previous][1], spans[current][0],
+                    agent,
+                    session,
+                    state(previous, "final"),
+                    state(current, "initial"),
+                    "capability-chain",
+                    spans[previous][1],
+                    spans[current][0],
                 )
 
     def boundary(self, owner: str, session: str, initial: str, final: str) -> None:
@@ -1584,7 +1620,9 @@ class _Replay:
         ):
             self.edge(edge, owner, state)
         transition = self.node(
-            N.Transition(id=self.identity("transition", "container-boundary", owner), sessionId=session)
+            N.Transition(
+                id=self.identity("transition", "container-boundary", owner), sessionId=session
+            )
         )
         self.edge(E.inputTo, initial, transition)
         self.edge(E.leadsTo, transition, final)
@@ -1598,16 +1636,28 @@ class _Replay:
         # A MAS the harness is tagged with (``ioc.mas``) is one node however many sessions ran in it;
         # without the tag, each session scope stands alone.
         teams: dict[Key, Counter[str]] = defaultdict(Counter)
+        declared: dict[Key, Counter[str]] = defaultdict(Counter)
+        # The MAS also comes from the other spans of the traces of the session: the caller's spans (the
+        # agentbridge send, a wrapper) carry it when the agent itself is not tagged.
+        scopes_of_trace: dict[str, set[Key]] = defaultdict(set)
         for call in owners + calls:
-            if call.signal.mas:
-                teams[call.signal.scope][call.signal.mas] += 1
+            if call.signal.scope and call.signal.trace:
+                scopes_of_trace[call.signal.trace].add(call.signal.scope)
+        tagged_signals = [(c.signal, {c.signal.scope}) for c in owners + calls]
+        tagged_signals += [
+            (s, scopes_of_trace[s.trace])
+            for s in self.spans.values()
+            if s.trace in scopes_of_trace and (s.mas or s.mas_ref is not None)
+        ]
+        for signal, scopes in tagged_signals:
+            for scope in scopes:
+                if signal.mas:
+                    teams[scope][signal.mas] += 1
+                if signal.mas_ref:
+                    declared[scope][signal.mas_ref] += 1
         mas_names = {
             scope: min(tagged, key=lambda t: (-tagged[t], t)) for scope, tagged in teams.items()
         }
-        declared: dict[Key, Counter[str]] = defaultdict(Counter)
-        for call in owners + calls:
-            if call.signal.mas_ref:
-                declared[call.signal.scope][call.signal.mas_ref] += 1
         mas_refs = {
             scope: min(found, key=lambda t: (-found[t], t)) for scope, found in declared.items()
         }
@@ -1722,8 +1772,11 @@ class _Replay:
                     agent_id = _id("agent", "identity", row.agent_identity)
                 elif named:
                     agent_id = _id(
-                        "agent", "named", mas_refs.get(row.scope) or mas_names.get(row.scope, ""),
-                        row.source, named,
+                        "agent",
+                        "named",
+                        mas_refs.get(row.scope) or mas_names.get(row.scope, ""),
+                        row.source,
+                        named,
                     )
                 else:
                     agent_id = session_agent_id
@@ -1960,18 +2013,33 @@ class _Replay:
             if sender is None:
                 a_end = self.span_info[caller][1]
                 self.bridge_states(
-                    caller, session, state(caller, "final"), state(callee, "initial"),
-                    "handoff", a_end, c_start,
+                    caller,
+                    session,
+                    state(caller, "final"),
+                    state(callee, "initial"),
+                    "handoff",
+                    a_end,
+                    c_start,
                 )
                 continue
             s_start, s_end, _ = self.span_info[sender]
             self.bridge_states(
-                caller, session, state(sender, "initial"), state(callee, "initial"),
-                "handoff", s_start, c_start,
+                caller,
+                session,
+                state(sender, "initial"),
+                state(callee, "initial"),
+                "handoff",
+                s_start,
+                c_start,
             )
             self.bridge_states(
-                caller, session, state(callee, "final"), state(sender, "final"),
-                "handoff-return", c_end, s_end,
+                caller,
+                session,
+                state(callee, "final"),
+                state(sender, "final"),
+                "handoff-return",
+                c_end,
+                s_end,
             )
 
     def run(self) -> HarnessReplay:

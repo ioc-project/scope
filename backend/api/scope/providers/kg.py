@@ -314,6 +314,13 @@ class SCOPEKGProvider(KGProvider, DataProvider):
         ]
         enrichment = self._fetch_enrichment(all_ids)
 
+        # The graph says which agent call each LLM / tool call belongs to; a span's OTel ``parentSpanId`` does not
+        # always lead to it (Codex's tool spans have a parent that is no agent span).
+        owners = self._fetch_call_owners(resource_id)
+        for node in (*llm_call_nodes, *tool_call_nodes):
+            if node.get("id") in owners:
+                node["agentCallId"] = owners[node["id"]]
+
         agent_spans = [
             self._normalize_agent_call(n, enrichment=enrichment.get(n.get("id")))
             for n in agent_call_nodes
@@ -362,6 +369,19 @@ class SCOPEKGProvider(KGProvider, DataProvider):
             "conversation_data": conversation_data,
             "input_text": input_text,
             "output_text": output_text,
+        }
+
+    def _fetch_call_owners(self, session_id: str) -> dict[str, str]:
+        """``{call id: id of the agent call that has it}`` from the graph's edges."""
+        try:
+            rows = self._db.execute(*kg_qb.fetch_call_owners_query(session_id))
+        except Exception as exc:
+            logger.debug("fetch_call_owners failed for %s: %s", session_id, exc)
+            return {}
+        return {
+            str(r["callId"]): str(r["agentCallId"])
+            for r in rows or []
+            if r.get("callId") and r.get("agentCallId")
         }
 
     def _fetch_enrichment(self, call_ids: list[str]) -> dict[str, dict[str, Any]]:

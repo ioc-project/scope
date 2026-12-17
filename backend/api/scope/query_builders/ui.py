@@ -2480,11 +2480,16 @@ def execution_hierarchy_agent_query(
             -[:representsExecution]->(ac:AgentCall)
         OPTIONAL MATCH (ac)-[:executesAgent]->(agent:Agent)
         OPTIONAL MATCH (t)-[:leadsTo]->(outputState:State)
+        // The turn that delegated to this one: the Task is ownedBy the delegate and
+        // createdBy the delegator. Both edges in one pattern, so a Task with only the
+        // owner (a delegation from outside the session) leaves the parent null.
+        OPTIONAL MATCH (task:Task)-[:ownedBy]->(ac), (task)-[:createdBy]->(parent:AgentCall)
         RETURN t.id as transitionId,
                ac.startTime as timestamp,
                ac.duration as duration,
                agent.name as agentName,
                ac.id as executionId,
+               parent.id as delegatedByExecId,
                inputState.content as inputContent,
                outputState.content as outputContent
         ORDER BY ac.startTime
@@ -2517,6 +2522,38 @@ def execution_hierarchy_tool_call_query(
                inputState.content as inputContent,
                outputState.content as outputContent
         ORDER BY tc.startTime
+    """
+    return query, {"sessionId": session_id}
+
+
+def execution_hierarchy_handoff_call_query(
+    *,
+    session_id: str,
+) -> tuple[str, dict[str, Any]]:
+    """Build the Cypher query for the handoffs between agents.
+
+    A ``handoff`` ProcessingCall carries the request from the delegator's tool
+    call into the delegate's turn, a ``handoff-return`` carries the reply back.
+    Each hangs off the delegator's AgentCall (``parentAgentExecId``).
+    """
+    query = """
+        MATCH (inputState:State)-[:inputTo]->(t:Transition {sessionId: $sessionId})
+            -[:representsExecution]->(pc:ProcessingCall)
+        MATCH (pc)-[:executesProcessing]->(proc:Processing)
+        WHERE proc.name STARTS WITH 'handoff'
+        OPTIONAL MATCH (ac:AgentCall)-[:hasProcessingCall]->(pc)
+        OPTIONAL MATCH (ac)-[:executesAgent]->(agent:Agent)
+        OPTIONAL MATCH (t)-[:leadsTo]->(outputState:State)
+        RETURN t.id as transitionId,
+               pc.startTime as timestamp,
+               pc.duration as duration,
+               proc.name as processingName,
+               pc.id as executionId,
+               agent.name as agentName,
+               ac.id as parentAgentExecId,
+               inputState.content as inputContent,
+               outputState.content as outputContent
+        ORDER BY pc.startTime
     """
     return query, {"sessionId": session_id}
 

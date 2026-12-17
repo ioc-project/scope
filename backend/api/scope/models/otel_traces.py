@@ -844,12 +844,18 @@ class AgentSubCallMessage(BaseModel):
 
     transition_id: str
     execution_id: Optional[str] = None
-    call_type: str  # "llm" | "tool"
-    name: Optional[str] = None  # model name (llm) or tool name (tool)
+    # "llm" | "tool" | "processing" (a handoff to or back from another agent) | "agent"
+    # (an agent this turn delegated to, with that agent's own calls nested in ``calls``)
+    call_type: str
+    name: Optional[str] = None  # model, tool, processing or agent name, by call_type
     timestamp: float
     duration: float = 0.0
     input: Optional[str] = None
     output: Optional[str] = None
+    calls: List["AgentSubCallMessage"] = []
+
+
+AgentSubCallMessage.model_rebuild()
 
 
 class AgentConversationMessage(BaseModel):

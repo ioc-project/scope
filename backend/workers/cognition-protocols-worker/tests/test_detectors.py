@@ -182,3 +182,20 @@ def test_the_tool_label_the_normalizer_adds_does_not_hide_activate_skill():
         "sre": ["l9-accord-initiator"]
     }
 
+
+
+def test_a_span_belongs_to_the_agent_call_the_graph_links_it_to():
+    from cognition_protocols_worker.detectors.base import SessionSpans
+
+    agents = [
+        {"id": "ac-1", "spanId": "s-1", "agentName": "agent1"},
+        {"id": "ac-2", "spanId": None, "agentName": "agent2"},
+    ]
+    spans = SessionSpans.of({"agent_spans": agents})
+    # Codex's tool span has an OTel parent that is no agent span, but the graph links it to the agent call.
+    assert spans.agent_of({"agentCallId": "ac-2", "parentSpanId": "lost"}) == "agent2"
+    # The graph wins over the OTel parent.
+    assert spans.agent_of({"agentCallId": "ac-2", "parentSpanId": "s-1"}) == "agent2"
+    # Without a graph link, the OTel parent still resolves.
+    assert spans.agent_of({"parentSpanId": "s-1"}) == "agent1"
+    assert spans.agent_of({"parentSpanId": "lost"}) == "unknown"

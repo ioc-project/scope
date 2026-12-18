@@ -47,8 +47,8 @@ export const ApplicationsGridIoC = () => {
             );
           }
           return (
-            new Date(a.timestamp ?? 0).getTime() -
-            new Date(b.timestamp ?? 0).getTime()
+            (parseTimestamp(a.timestamp)?.getTime() ?? 0) -
+            (parseTimestamp(b.timestamp)?.getTime() ?? 0)
           );
         }),
     [data?.applications, queryFilter, sortBy]

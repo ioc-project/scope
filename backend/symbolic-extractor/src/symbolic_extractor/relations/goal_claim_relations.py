@@ -29,8 +29,10 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel
 
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, Goal, GoalStatus, SymbolicStateElement
+from symbolic_extractor.relations.constants import FULFILS
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import ANSWERS, SymbolicSessionStore
 from symbolic_extractor.usage import LLMUsage
@@ -39,7 +41,6 @@ logger = logging.getLogger(__name__)
 
 #: Store relation recorded by ``GoalClaimRelationExtractor.extract``: claim -> the goal it fulfils
 #: (``mas:fulfils`` of the ontology).
-FULFILS = "fulfils"
 
 SYSTEM_PROMPT = """\
 You are given the GOAL of a multi-agent system (what the user wants, with its success criteria) \
@@ -154,12 +155,14 @@ class GoalClaimRelationExtractor(SemanticRelationExtractor):
     each, the claims that ``answers`` it in the store are judged in one request. A goal that has no
     such claim is skipped (nothing to judge). It returns one ``GoalEvaluation`` per goal judged,
     records ``fulfils`` (claim -> goal) for the claims of a satisfied one, and replaces the goal in
-    the store with its new ``status``.
+    the store with its new ``status``. At most ``bounds.limits.claims_per_prompt`` answer claims (the most
+    recent) are listed in the request; the rest is dropped and reported by ``bounds``.
     """
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         super().__init__()
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
 
     def extract(
         self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
@@ -203,6 +206,9 @@ class GoalClaimRelationExtractor(SemanticRelationExtractor):
         usable (not JSON at all, the client raises ``ValueError``, or JSON that ``parse_evaluation``
         rejects). The usage of every request that returned is added to ``last_usage``. API errors
         are not caught. Raises ``ValueError`` when the second reply is unusable too."""
+        claims = self._bounds.cap(
+            claims, "claims_per_prompt", subject=f"answer claims of goal {goal.id}", keep="last"
+        )
         prompt = render_prompt(goal, claims)
         for attempt in (1, 2):
             try:

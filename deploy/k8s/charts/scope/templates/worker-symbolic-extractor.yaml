@@ -75,6 +75,18 @@ spec:
             - name: SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS
               value: "1"
             {{- end }}
+            - name: SYMBOLIC_LLM_CONCURRENCY
+              value: {{ $worker.llmConcurrency | quote }}
+            - name: SYMBOLIC_FACT_CLAIMS_PER_REQUEST
+              value: {{ $worker.factClaimsPerRequest | quote }}
+            - name: SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS
+              value: {{ $worker.matchInputFacts | quote }}
+            {{- range $name, $limit := $worker.limits }}
+            {{- if ne (toString $limit) "" }}
+            - name: SYMBOLIC_LIMIT_{{ snakecase $name | upper }}
+              value: {{ toString $limit | quote }}
+            {{- end }}
+            {{- end }}
             - name: MAX_INFLIGHT_MESSAGES
               value: {{ $worker.maxInflightMessages | quote }}
             {{- if $workerOverrides.aiGatewayApiKey }}

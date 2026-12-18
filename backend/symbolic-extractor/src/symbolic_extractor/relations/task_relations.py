@@ -24,23 +24,22 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from functools import partial
 from typing import Literal
 
 from pydantic import BaseModel
 
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Goal, SymbolicStateElement, Task
 from symbolic_extractor.relations.claim_claim_relations import SAME_AS
+from symbolic_extractor.relations.constants import ACHIEVES, IMPLEMENTS
+from symbolic_extractor.relations.jobs import RelationJob, UsageMeter
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import PRECEDED_BY, SymbolicSessionStore
-from symbolic_extractor.usage import LLMUsage
 
 logger = logging.getLogger(__name__)
 
-#: Store relation recorded by ``TaskRelationExtractor.extract``: task -> the task it implements.
-IMPLEMENTS = "implements"
-#: Store relation recorded by ``TaskRelationExtractor.extract``: task -> the goal it achieves.
-ACHIEVES = "achieves"
 
 _PROMPT_TEMPLATE = """\
 You are given a TASK assigned to an agent of a multi-agent system, and numbered CANDIDATES \
@@ -159,9 +158,10 @@ class TaskRelationExtractor(SemanticRelationExtractor):
     tasks of the trajectory); without ``preceded_by`` every task looks like a top-level one.
     """
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         super().__init__()
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
 
     def extract(
         self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
@@ -169,18 +169,43 @@ class TaskRelationExtractor(SemanticRelationExtractor):
         """The relations found, also recorded in ``store``. ``last_usage`` is the total usage.
         Tasks that are not in the store are ignored. Raises ``ValueError`` when a reply has no
         list of labels (the relations of the tasks already done are kept)."""
-        self.last_usage = LLMUsage()
-        relations: list[TaskRelation] = []
+        return self.run_jobs(store, self.jobs(store, elements))
+
+    def jobs(
+        self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
+    ) -> list[RelationJob]:
+        """One job per task of ``elements`` that has something to be compared with (see ``candidates``).
+        The subject of a job is the task."""
+        jobs: list[RelationJob] = []
         for element in elements:
             if not isinstance(element, Task) or store.get(element.id) is None:
                 continue
             candidates = self.candidates(store, element)
             if not candidates:
                 continue
-            found = self.relate(element, candidates)
-            for relation in found:
-                store.link(relation.relation, relation.task_id, relation.target_id)
-            relations.extend(found)
+            if isinstance(candidates[0], Task):
+                candidates = self._bounds.cap(
+                    candidates,
+                    "tasks_per_prompt",
+                    subject=f"tasks the task {element.id} is compared with",
+                    keep="last",
+                )
+            jobs.append(
+                RelationJob(
+                    label=f"task {element.id}",
+                    ask=partial(self._relate, element, candidates),
+                    record=self._record_all,
+                    subject_id=element.id,
+                )
+            )
+        return jobs
+
+    @staticmethod
+    def _record_all(
+        store: SymbolicSessionStore, relations: list[TaskRelation]
+    ) -> list[TaskRelation]:
+        for relation in relations:
+            store.link(relation.relation, relation.task_id, relation.target_id)
         return relations
 
     @staticmethod
@@ -204,6 +229,12 @@ class TaskRelationExtractor(SemanticRelationExtractor):
         ``ValueError``, or JSON without a list under the key of the relation). The usage of every
         request that returned is added to ``last_usage``. API errors are not caught. Raises
         ``ValueError`` when the second reply is unusable too."""
+        return self._counted(partial(self._relate, task, candidates))
+
+    def _relate(
+        self, task: Task, candidates: Sequence[Candidate], meter: UsageMeter
+    ) -> list[TaskRelation]:
+        """``relate``, with the usage of the requests added to ``meter``."""
         relation = _relation_of(candidates)
         system = GOAL_SYSTEM_PROMPT if relation == ACHIEVES else SYSTEM_PROMPT
         prompt = render_prompt(task, candidates)
@@ -213,12 +244,12 @@ class TaskRelationExtractor(SemanticRelationExtractor):
                     system, prompt if attempt == 1 else prompt + retry_reminder(relation)
                 )
             except ValueError as exc:
-                self.last_usage = self.last_usage + usage_of(exc)
+                meter.add(usage_of(exc))
                 if attempt == 2:
                     raise
                 logger.warning("Reply is not valid JSON, asking again: %.200s", exc)
                 continue
-            self.last_usage = self.last_usage + reply.usage
+            meter.add(reply.usage)
             try:
                 found, reasoning = parse_relation(reply.data, candidates)
             except ValueError:

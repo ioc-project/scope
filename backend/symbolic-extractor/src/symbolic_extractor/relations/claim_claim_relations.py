@@ -23,15 +23,18 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from functools import partial
 from typing import Literal
 
 from pydantic import BaseModel
 
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, SymbolicStateElement
+from symbolic_extractor.relations.constants import CONFLICTS_WITH, DERIVED_FROM, SAME_AS
+from symbolic_extractor.relations.jobs import RelationJob, UsageMeter
 from symbolic_extractor.relations.semantic_relations import SemanticRelationExtractor
 from symbolic_extractor.store import SymbolicSessionStore
-from symbolic_extractor.usage import LLMUsage
 
 logger = logging.getLogger(__name__)
 
@@ -40,9 +43,6 @@ logger = logging.getLogger(__name__)
 #: another one (a new claim) to the claim it is built on (an input claim, or another new claim).
 #: ``same_as`` is the LLM-judged counterpart of ``same_claim``, which is the one computed from
 #: embeddings.
-CONFLICTS_WITH = "conflicts_with"
-SAME_AS = "same_as"
-DERIVED_FROM = "derived_from"
 
 RelationKind = Literal["conflict", "same", "derived_from"]
 
@@ -163,7 +163,9 @@ def parse_relations(
     for pair, variants in found.items():
         if len(variants) > 1:
             logger.warning(
-                "Claims %s got several relations %s: dropped", sorted(pair), sorted(variants)
+                "Claims %s got several relations %s: dropped",
+                sorted(pair),
+                sorted(variants),
             )
             continue
         relations.extend(variants.values())
@@ -179,12 +181,14 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
     per call, none when the call has no input claims and only one new claim (there is no pair to
     judge), and records the relations in the store (see the constants ``CONFLICTS_WITH``,
     ``SAME_AS``, ``DERIVED_FROM``). The prompt lists every claim, so it grows with the number of
-    claims, and the pairs to judge with its square.
+    claims, and the pairs to judge with its square: at most ``bounds.limits.claims_per_prompt`` earlier
+    claims (the most recent) are listed, the rest is dropped and reported by ``bounds``.
     """
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         super().__init__()
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
 
     def extract(
         self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
@@ -192,14 +196,20 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
         """The relations found, also recorded in ``store``. ``last_usage`` is the total usage.
         Claims that are not in the store are ignored. Raises ``ValueError`` when a reply has no
         list of relations (the relations of the calls already done are kept)."""
-        self.last_usage = LLMUsage()
+        return self.run_jobs(store, self.jobs(store, elements))
+
+    def jobs(
+        self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
+    ) -> list[RelationJob]:
+        """One job per LLM call (node) that has claims in ``elements``, none for a call with nothing to
+        compare. The earlier claims are the ones recorded as the input of the call when this is called."""
         by_node: dict[str, list[Claim]] = {}
         for element in elements:
             stored = store.get(element.id) if isinstance(element, Claim) else None
             if stored is not None:
                 by_node.setdefault(stored.node_id, []).append(element)
 
-        relations: list[ClaimRelation] = []
+        jobs: list[RelationJob] = []
         for node_id, new_claims in by_node.items():
             new_ids = {c.id for c in new_claims}
             earlier_claims = [
@@ -209,13 +219,50 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
                 and isinstance(s.element, Claim)
                 and s.element.id not in new_ids
             ]
+            earlier_claims = self._bounds.cap(
+                earlier_claims,
+                "claims_per_prompt",
+                subject=f"earlier claims of {node_id}",
+                keep="last",
+            )
             if not earlier_claims and len(new_claims) < 2:
                 continue
-            found = self.relate(new_claims, earlier_claims)
-            for relation in found:
-                self._record(store, relation)
-            relations.extend(found)
+            jobs.append(
+                RelationJob(
+                    label=f"claims of {node_id}",
+                    ask=partial(self._relate, new_claims, earlier_claims),
+                    record=self._record_all,
+                    subject_id=node_id,
+                )
+            )
+        return jobs
+
+    @classmethod
+    def _record_all(
+        cls, store: SymbolicSessionStore, relations: list[ClaimRelation]
+    ) -> list[ClaimRelation]:
+        for relation in relations:
+            cls._record(store, relation)
+            if relation.relation == "conflict":
+                cls._log_conflict(store, relation)
         return relations
+
+    @staticmethod
+    def _log_conflict(store: SymbolicSessionStore, relation: ClaimRelation) -> None:
+        """The only trace of why a pair was judged a conflict: the edge does not keep the reasoning."""
+
+        def text(claim_id: str) -> str:
+            stored = store.get(claim_id)
+            return getattr(stored.element, "claim_text", "?") if stored else "?"
+
+        logger.info(
+            "Conflict recorded between %s %r and %s %r: %s",
+            relation.claim_id,
+            text(relation.claim_id),
+            relation.other_id,
+            text(relation.other_id),
+            relation.reasoning or "(no reasoning given)",
+        )
 
     def relate(
         self, new_claims: Sequence[Claim], earlier_claims: Sequence[Claim]
@@ -225,6 +272,15 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
         ``ValueError``) or JSON without a ``relations`` list (the model sometimes answers with
         something else). The usage of every request that returned is added to ``last_usage``. API
         errors are not caught. Raises ``ValueError`` when the second reply is unusable too."""
+        return self._counted(partial(self._relate, new_claims, earlier_claims))
+
+    def _relate(
+        self,
+        new_claims: Sequence[Claim],
+        earlier_claims: Sequence[Claim],
+        meter: UsageMeter,
+    ) -> list[ClaimRelation]:
+        """``relate``, with the usage of the requests added to ``meter``."""
         prompt = render_prompt(new_claims, earlier_claims)
         for attempt in (1, 2):
             try:
@@ -232,19 +288,20 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
                     SYSTEM_PROMPT, prompt if attempt == 1 else prompt + RETRY_REMINDER
                 )
             except ValueError as exc:
-                self.last_usage = self.last_usage + usage_of(exc)
+                meter.add(usage_of(exc))
                 if attempt == 2:
                     raise
                 logger.warning("Reply is not valid JSON, asking again: %.200s", exc)
                 continue
-            self.last_usage = self.last_usage + reply.usage
+            meter.add(reply.usage)
             try:
                 return parse_relations(reply.data, new_claims, earlier_claims)
             except ValueError:
                 if attempt == 2:
                     raise
                 logger.warning(
-                    "Reply without a relations list, asking again: %.200s", str(reply.data)
+                    "Reply without a relations list, asking again: %.200s",
+                    str(reply.data),
                 )
         raise AssertionError("unreachable")
 

@@ -763,6 +763,27 @@ workers:
     feedbackQueue: ""
     # Compare the claims with the embedding model to find the ones that say the same.
     sameClaims: true
+    # Maximum LLM requests in flight at the same time, for all the sessions of the extractor together (the output does
+    # not depend on it, only the time): SYMBOLIC_LLM_CONCURRENCY.
+    llmConcurrency: "4"
+    # Maximum claims of one tool result judged in one LLM request, instead of one request per claim: fewer tokens and
+    # requests, but a harder question for a small model (SYMBOLIC_FACT_CLAIMS_PER_REQUEST).
+    factClaimsPerRequest: "4"
+    # false: every fact of the earlier tool calls of an agent call is its input, without checking that its text occurs
+    # in the input of the LLM call, for stored inputs that are cut (SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS).
+    matchInputFacts: true
+    # Bounds on the LLM work of a session, one SYMBOLIC_LIMIT_<NAME> variable per entry (the key in camelCase). Give a
+    # whole number as a string, or "none" to remove the bound; "" keeps the default of the extractor. What a limit cuts
+    # is logged as a warning and counted at the end of the session. Defaults in the comments.
+    limits:
+      itemsPerCall: "" # 50: elements kept from what an LLM returns for one call
+      tasksPerCall: "" # 10: tasks kept from the reply for one call
+      claimsPerPrompt: "" # 50: claims listed in one prompt (relations, delegation briefs, tool arguments)
+      tasksPerPrompt: "" # 10: tasks listed in one prompt (earlier tasks, tasks a task is compared with)
+      factChars: "" # 20000: characters of a tool output in a prompt
+      promptChars: "" # 20000: characters of one text (input, output, brief) in a prompt
+      valueChars: "" # 500: characters of one argument value of a tool call in a prompt
+      factRequestsPerNode: "" # 50: requests judging the facts against the claims of one LLM call (batching counted)
     maxInflightMessages: "2"
     extraEnv: {}
     image:

@@ -70,3 +70,26 @@ def test_a_failing_member_stops_the_process_with_an_error(monkeypatch):
 def test_member_args_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("ANALYSIS_ARGS", "--batch_size 20 --debug")
     assert runner.Member("analysis", "ANALYSIS", "m:main").args() == ["--batch_size", "20", "--debug"]
+
+
+def test_shared_libraries_are_imported_before_the_members_start(monkeypatch):
+    events: list[str] = []
+    monkeypatch.setattr(runner, "_preload_shared_libraries", lambda: events.append("preload"))
+    monkeypatch.setattr(runner.Member, "load", lambda self: events.append(f"load {self.name}") or good)
+    one = runner.Member("one", "ONE", "m:main")
+    two = runner.Member("two", "TWO", "m:main")
+
+    assert runner.run_members([one, two]) == 0
+    assert events == ["load one", "load two", "preload"]
+
+
+def test_preloading_skips_what_is_not_installed(monkeypatch):
+    imported = []
+
+    def fake_import(name):
+        imported.append(name)
+        raise ImportError(name)
+
+    monkeypatch.setattr(runner.importlib, "import_module", fake_import)
+    runner._preload_shared_libraries()  # no error
+    assert "openai.resources.embeddings" in imported

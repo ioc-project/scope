@@ -88,7 +88,13 @@ CODEX_HOUSEKEEPING = {
 CLAUDE_HOUSEKEEPING = {"away_summary", "generate_session_title", "prompt_suggestion"}
 CLAUDE_LOG_EVENTS = {
     f"claude_code.{name}"
-    for name in ("api_request", "tool_result", "tool_decision", "user_prompt", "assistant_response")
+    for name in (
+        "api_request",
+        "tool_result",
+        "tool_decision",
+        "user_prompt",
+        "assistant_response",
+    )
 }
 
 Row = dict[str, Any]
@@ -263,7 +269,10 @@ def _tool_label(name: str, tool_id: str) -> str:
 def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signal]:
     result: list[Signal] = []
     seen: set[str] = set()
-    maps = ("ResourceAttributes", "SpanAttributes" if kind == "trace" else "LogAttributes")
+    maps = (
+        "ResourceAttributes",
+        "SpanAttributes" if kind == "trace" else "LogAttributes",
+    )
     for index, row in enumerate(rows, 1):
         try:
             if not isinstance(row, dict) or not all(isinstance(row.get(m, {}), dict) for m in maps):
@@ -378,8 +387,21 @@ class HarnessReplay:
 
 
 class _Replay:
-    def __init__(self, capture: str, traces: Iterable[Row], logs: Iterable[Row], content: bool):
+    def __init__(
+        self,
+        capture: str,
+        traces: Iterable[Row],
+        logs: Iterable[Row],
+        content: bool,
+        placeholders: bool = False,
+        session_status: str = "done",
+    ):
         self.capture = capture
+        # Row-by-row use: a Codex call whose turn span has not arrived gets a placeholder turn
+        # built from the call itself; the real turn span later writes the same node ids.
+        self.placeholders = placeholders
+        # A whole capture is normalized after the fact ("done"); a live feed says "running".
+        self.session_status = session_status
         self.content = content
         self.counts: Counter[str] = Counter()
         self.spans: dict[tuple[str, str], Signal] = {}
@@ -666,7 +688,10 @@ class _Replay:
                 )
                 for prop, keys in {
                     "promptTokenCount": ("gen_ai.usage.input_tokens", "input_tokens"),
-                    "completionTokenCount": ("gen_ai.usage.output_tokens", "output_tokens"),
+                    "completionTokenCount": (
+                        "gen_ai.usage.output_tokens",
+                        "output_tokens",
+                    ),
                     "cacheReadTokenCount": (
                         "gen_ai.usage.cache_read.input_tokens",
                         "cache_read_tokens",
@@ -702,7 +727,9 @@ class _Replay:
                     owner=owner,
                     label=_label(
                         _text(
-                            a.get("gen_ai.tool.name"), a.get("tool_name_safe"), a.get("tool_name")
+                            a.get("gen_ai.tool.name"),
+                            a.get("tool_name_safe"),
+                            a.get("tool_name"),
                         )
                     ),
                     enrichment=log
@@ -858,7 +885,8 @@ class _Replay:
         owners: dict[Key, Call] = {}
         for key, by_name in candidates.items():
             anchor = next(
-                (by_name[n][0] for n in CODEX_TURN_SPANS if len(by_name.get(n, [])) == 1), None
+                (by_name[n][0] for n in CODEX_TURN_SPANS if len(by_name.get(n, [])) == 1),
+                None,
             )
             if anchor is None:
                 self.counts["ambiguous_codex_turn_span"] += 1
@@ -880,6 +908,11 @@ class _Replay:
             turn = _text(span.attrs.get("turn.id"), span.attrs.get("turn_id"))
             if span.name == CODEX_SAMPLING:
                 owner = owners.get((*scope, turn)) if scope and turn else None
+                if owner is None and self.placeholders and scope and turn:
+                    owner = owners[(*scope, turn)] = Call(
+                        span, self.identity("codex-agent-call", *scope, turn), agent=span.agent
+                    )
+                    self.counts["placeholder_codex_turn"] += 1
                 if owner is None:
                     self.counts["missing_codex_model_owner"] += 1
                     continue
@@ -916,6 +949,13 @@ class _Replay:
             by_call[(*self.join_scope(span), turn, _text(span.attrs.get("call_id")))].append(span)
         for key, matches in sorted(by_call.items()):
             owner = owners.get(key[:-1])
+            if owner is None and self.placeholders and key[-2] and len(matches) == 1:
+                owner = owners[key[:-1]] = Call(
+                    matches[0],
+                    self.identity("codex-agent-call", *key[:-1]),
+                    agent=matches[0].agent,
+                )
+                self.counts["placeholder_codex_turn"] += 1
             if owner is None or len(matches) != 1:
                 self.counts[
                     "missing_codex_tool_owner" if owner is None else "ambiguous_codex_tool_span"
@@ -950,7 +990,10 @@ class _Replay:
         for prop, keys in {
             "promptTokenCount": ("gen_ai.usage.input_tokens", "input_tokens"),
             "completionTokenCount": ("gen_ai.usage.output_tokens", "output_tokens"),
-            "cacheReadTokenCount": ("gen_ai.usage.cache_read.input_tokens", "cache_read_tokens"),
+            "cacheReadTokenCount": (
+                "gen_ai.usage.cache_read.input_tokens",
+                "cache_read_tokens",
+            ),
             "totalTokenCount": ("gen_ai.usage.total_tokens", "ioc.usage.total_tokens"),
         }.items():
             value = next((v for k in keys if (v := _tokens(attrs.get(k))) is not None), None)
@@ -1247,7 +1290,10 @@ class _Replay:
                         self.span_id("muse-llm-call", span),
                         owner=owner.id,
                         label=_label(
-                            _text(attrs.get("gen_ai.request.model"), attrs.get("muse.model"))
+                            _text(
+                                attrs.get("gen_ai.request.model"),
+                                attrs.get("muse.model"),
+                            )
                         ),
                         provider=_label(attrs.get("gen_ai.provider.name")),
                         llm=True,
@@ -1333,7 +1379,10 @@ class _Replay:
 
         for phase in ("invoke_agent", "subagent"):
             for span in (s for s in spans if op(s) == phase):
-                scope, turn = self.join_scope(span), _text(span.attrs.get("ioc.turn.id"))
+                scope, turn = (
+                    self.join_scope(span),
+                    _text(span.attrs.get("ioc.turn.id")),
+                )
                 agent_id = _text(span.attrs.get("gen_ai.agent.id"))
                 if not turn or (phase == "subagent" and not agent_id):
                     self.counts["missing_tap_turn"] += 1
@@ -1459,7 +1508,11 @@ class _Replay:
         return sorted(hops, key=lambda h: h["id"])
 
     def _trace_hop(
-        self, span: Signal, callee: Call, by_span: dict[Signal, Call], owner_by_id: dict[str, Call]
+        self,
+        span: Signal,
+        callee: Call,
+        by_span: dict[Signal, Call],
+        owner_by_id: dict[str, Call],
     ) -> Row | None:
         for ancestor in self.lineage(span):
             if ancestor.name in BRIDGE_SPANS:
@@ -1470,7 +1523,10 @@ class _Replay:
             caller = owner_by_id.get(via.owner) if via.owner else via
             if caller is None:
                 return None
-            if (caller.signal.source, caller.signal.native) == (span.source, span.native):
+            if (caller.signal.source, caller.signal.native) == (
+                span.source,
+                span.native,
+            ):
                 return None  # ordinary nesting inside one harness session
             hop = {
                 "id": self.identity("trace-hop", caller.id, callee.id),
@@ -1515,7 +1571,11 @@ class _Replay:
             if self.content:
                 self.counts["payload_observed" if content else "payload_missing_or_redacted"] += 1
             self.node(
-                N.State(id=state, sessionId=session, content=content or "(no content recorded)")
+                N.State(
+                    id=state,
+                    sessionId=session,
+                    content=content or "(no content recorded)",
+                )
             )
             self.edge(E.hasState, call.id, state)
         transition = self.node(
@@ -1800,7 +1860,11 @@ class _Replay:
                 if not call.label:
                     self.counts["missing_model_name"] += 1
                 llm_id = self.identity(
-                    "llm", row.source, call.provider, call.label, call.id if not call.label else ""
+                    "llm",
+                    row.source,
+                    call.provider,
+                    call.label,
+                    call.id if not call.label else "",
                 )
                 self.node(
                     N.LLM(
@@ -1844,7 +1908,14 @@ class _Replay:
             start = min((pair[0] for pair in bounds), default=0.0)
             end = max((pair[1] for pair in bounds), default=0.0)
             fields = dict(
-                sessionId=session, startTime=start, endTime=end, duration=(end - start) * 1000
+                sessionId=session,
+                startTime=start,
+                endTime=end,
+                duration=(end - start) * 1000,
+            )
+            self.node(
+                N.Session(id=session, name=session, status=self.session_status, **fields),
+                execution=True,
             )
             self.node(N.Session(id=session, name=session, **fields), execution=True)
             self.node(N.MAS(id=mas, name=mas_names.get(scope, mas_refs.get(scope, mas))))

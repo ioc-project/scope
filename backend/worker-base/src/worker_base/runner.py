@@ -92,9 +92,27 @@ def select(members: Sequence[Member], names: str | Sequence[str] | None) -> list
     return [member for member in members if member.name in wanted]
 
 
+def _preload_shared_libraries() -> None:
+    """Import, in the main thread and before the members start, the modules that several members load lazily.
+
+    The ``openai`` package imports its resources (chat, embeddings, ...) on the first use of a client. If two
+    members do that at the same moment (the embedding worker and the symbolic extractor both build a client when
+    their first message arrives), Python's import locks can deadlock (``_DeadlockError: deadlock detected by
+    _ModuleLock('openai.resources...')``) and the session fails. Once the modules are in ``sys.modules`` the
+    threads only read them.
+    """
+    for module in ("openai.resources.chat", "openai.resources.embeddings", "langchain_openai"):
+        try:
+            importlib.import_module(module)
+        except ImportError:  # not installed in this image: no member can use it
+            logger.debug("%s is not installed, not preloaded", module)
+
+
 def run_members(members: Sequence[Member]) -> int:
     """Run the members until one of them fails or all of them have stopped. Returns the exit code."""
     commands = {member.name: member.load() for member in members if not member.isolated}  # import errors show up now
+    if len(commands) > 1:
+        _preload_shared_libraries()
 
     errors: dict[str, BaseException] = {}
     threads = [

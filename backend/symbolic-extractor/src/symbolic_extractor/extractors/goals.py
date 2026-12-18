@@ -106,6 +106,7 @@ class GoalExtractionPrompt(ExtractionPrompt[GoalItem, Goal]):
     """The goal is what the user asked for, so only the ``Conversation`` node applies."""
 
     element_key = "goals"
+    independent = True
     node_types = frozenset({CONVERSATION_NODE_TYPE})
     item_model = GoalItem
     system_prompt = SYSTEM_PROMPT
@@ -117,8 +118,10 @@ class GoalExtractionPrompt(ExtractionPrompt[GoalItem, Goal]):
         request = _user_request(query)
         response = _final_answer(_first_text(node.node, "response"))
         return (
-            f"=== REQUEST OF THE USER (extract goals from this) ===\n{_clip(request)}\n\n"
-            f"=== RESPONSE OF THE SYSTEM (only to set the status) ===\n{_clip(response) or '(empty)'}\n"
+            "=== REQUEST OF THE USER (extract goals from this) ===\n"
+            f"{_clip(request, self._bounds, f'request of the user in {node.node_id}')}\n\n"
+            "=== RESPONSE OF THE SYSTEM (only to set the status) ===\n"
+            f"{_clip(response, self._bounds, f'response of the system in {node.node_id}') or '(empty)'}\n"
         )
 
     def build_element(self, item: GoalItem, node: KGNode) -> Goal:

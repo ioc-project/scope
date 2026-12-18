@@ -269,6 +269,32 @@ def test_node_without_output_skips_llm_call():
     assert llm.calls == []
 
 
+@pytest.mark.parametrize(
+    "output",
+    [
+        "(no content recorded)",
+        "  (no content recorded)\n",
+        "llm-output:sre:1234",
+        "llm-output:sre:5b0f7e5c-1111-2222-3333-444455556666",
+    ],
+)
+def test_node_with_a_placeholder_or_reference_output_skips_llm_call(output):
+    llm = FakeLLM(REPLY)
+    node = KGNode(node_type="LLMCall", node={"id": "l3", "completion": output})
+    assert ElementExtractor(llm, ClaimExtractionPrompt()).extract(node) == []
+    assert llm.calls == []
+
+
+def test_output_that_mentions_the_placeholder_is_still_extracted():
+    llm = FakeLLM(REPLY)
+    node = KGNode(
+        node_type="LLMCall",
+        node={"id": "l4", "completion": "The log said (no content recorded) for that call."},
+    )
+    ElementExtractor(llm, ClaimExtractionPrompt()).extract(node)
+    assert len(llm.calls) == 1
+
+
 def test_claims_only_apply_to_llm_calls():
     extractor = ElementExtractor(FakeLLM(REPLY), ClaimExtractionPrompt())
     assert extractor.applies_to(LLM_NODE)

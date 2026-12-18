@@ -43,7 +43,7 @@ def test_dr2_same_value_or_other_number_is_not_rounding():
     )
 
 
-def dilution(conflict=True, new_fact=False):
+def dilution(conflict=True, new_fact=False, same_agent=False):
     calls = [
         call("H", "agent", agent="mod", start=0),
         call("W1", "agent", agent="a", start=1, end=2, state_claims=("r",)),
@@ -55,7 +55,10 @@ def dilution(conflict=True, new_fact=False):
     claims = [claim("r", "LH"), claim("m1", "L1"), claim("m2", "L2")]
     edges = [edge("m1", "sameAs", "r"), edge("m2", "sameAs", "r")]
     if conflict:
-        claims += [claim("u1", "LH"), claim("u2", "LH")]
+        calls.append(
+            call("LH2", parent="H", agent="mod" if same_agent else "aud", start=0, end=0.5)
+        )
+        claims += [claim("u1", "LH"), claim("u2", "LH2")]
         edges.append(edge("u1", "contradicts", "u2"))
     if new_fact:
         calls.append(call("T", "tool", parent="W1", start=1.5, end=1.6))
@@ -65,8 +68,12 @@ def dilution(conflict=True, new_fact=False):
 
 
 def test_dc1_successive_restating_handoffs_with_an_unresolved_conflict():
-    # every claim of each worker restates r, and the hub's two claims u1, u2 contradict
+    # every claim of each worker restates r, and u1, u2 (two agents) contradict
     assert ids(run(dilution()), rule="DC-1 restating") == [("W1", "W2")]
+
+
+def test_dc1_not_when_the_conflict_is_within_one_agent():
+    assert ids(run(dilution(same_agent=True)), rule="DC-1 restating") == []
 
 
 def test_dc1_not_without_a_conflict():

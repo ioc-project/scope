@@ -12,9 +12,9 @@ from __future__ import annotations
 from failure_detection.finding import Hit
 from failure_detection.primitives import (
     adopted_side,
-    conflict_pairs,
     conflict_status,
     contradicting_facts,
+    cross_agent_pairs,
     final_claims,
     unsupported,
 )
@@ -70,7 +70,7 @@ def contradicted(g, delta):
 
 @rule("CE-1 unreconciled contradiction", "CE-1", "risk", on=CLAIM_OR_LINK)
 def unreconciled_risk(g, delta):
-    for pair in conflict_pairs(g):
+    for pair in cross_agent_pairs(g):
         if conflict_status(g, pair) == "open":
             yield Hit(
                 evidence=pair, message="Two claims contradict and no later claim reconciles them"
@@ -79,7 +79,7 @@ def unreconciled_risk(g, delta):
 
 @rule("CE-1 unreconciled contradiction", "CE-1", "detect", phase="final")
 def unreconciled(g, delta):
-    for pair in conflict_pairs(g):
+    for pair in cross_agent_pairs(g):
         side = adopted_side(g, pair)
         if side and conflict_status(g, pair) == "open":
             other = pair[1] if side == pair[0] else pair[0]

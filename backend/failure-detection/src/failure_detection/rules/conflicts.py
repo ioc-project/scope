@@ -27,6 +27,7 @@ from failure_detection.primitives import (
     conflict_status,
     conflicts_of,
     correction_kind,
+    cross_agent_pairs,
     facts_in,
     final_claims,
     is_commitment,
@@ -38,9 +39,11 @@ from failure_detection.rules import rule
 CHANGED = ("claim", "edge:contradicts", "edge:derivedFrom", "transition")
 
 
-def open_pairs(g):
-    """The conflicts the later agent never had in front of it, and nothing reconciles."""
-    return [p for p in conflict_pairs(g) if conflict_status(g, p) == "open"]
+def open_pairs(g, across_agents=False):
+    """The conflicts the later agent never had in front of it, and nothing reconciles.
+    `across_agents`: leave out the conflicts between claims of the same agent."""
+    pairs = cross_agent_pairs(g) if across_agents else conflict_pairs(g)
+    return [p for p in pairs if conflict_status(g, p) == "open"]
 
 
 def seen_pairs(g, *kinds):
@@ -91,9 +94,9 @@ def overrode_evidence(g, delta):
         )
 
 
-def adopted_pairs(g):
+def adopted_pairs(g, across_agents=False):
     """(pair, adopted, dropped) for the open conflicts where the final answer took a side."""
-    for pair in open_pairs(g):
+    for pair in open_pairs(g, across_agents):
         if side := adopted_side(g, pair):
             yield pair, side, pair[1] if side == pair[0] else pair[0]
 
@@ -123,7 +126,7 @@ def hub_picked_a_side(g, delta):
 def peers_never_agreed(g, delta):
     if architecture(g).kind == "hub":
         return
-    for a, b in open_pairs(g):
+    for a, b in open_pairs(g, across_agents=True):
         sides = {agent_of(g, a): b, agent_of(g, b): a}  # an agent -> the claim of the other side
         settled = any(
             is_commitment(c)
@@ -143,7 +146,7 @@ def peers_never_agreed(g, delta):
 @rule("DE-1-CM", "DE-1-CM", "detect", phase="final")
 def weaker_answer_adopted(g, delta):
     arch = architecture(g)
-    for (a, b), side, dropped in adopted_pairs(g):
+    for (a, b), side, dropped in adopted_pairs(g, across_agents=True):
         if not same_query(g, a, b) or arch.hub in adopters(g, side):
             continue
         weaker = (unsupported(g, side) and not unsupported(g, dropped)) or facts_in(

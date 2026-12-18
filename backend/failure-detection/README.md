@@ -67,6 +67,17 @@ The extractor's `contradicts` edges are the raw conflicts. Rules never read them
 The raw edge stays in the graph; `dropped_conflicts(graph)` lists what was dropped as
 `(earlier, later, reason)`.
 
+### Same-agent conflicts, per rule
+
+Four rules also ignore a conflict between two claims of the same agent: DC-1 restating, DC-3,
+DE-1-CM and CE-1 unreconciled contradiction (live and final). They read `cross_agent_pairs(graph)`
+(`conflict_pairs` without those pairs), and DC-3 and DE-1-CM pass `across_agents=True` to
+`open_pairs` and `adopted_pairs` in `rules/conflicts.py`. The other rules keep the conflict, among
+them IC-1 and IC-2, which are about one agent. A claim whose agent is unknown keeps its conflicts.
+This is a blunt filter: it hides a genuine self-contradiction or a revision by one agent. A rule
+about supersession or scope would be a safer replacement. Nothing is stored for it, since it
+depends on the rule.
+
 ## Tests
 
 From `backend/`:

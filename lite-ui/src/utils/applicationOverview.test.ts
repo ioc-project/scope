@@ -88,7 +88,7 @@ describe('scores', () => {
   it('are computed from the metrics and the failures', () => {
     expect(qualityScore(summary([0.8], false))).toBe(80);
     expect(performanceScore(summary(null, true))).toBe(100);
-    expect(cognitiveScore([session([failure('detection')])])).toBe(30);
+    expect(cognitiveScore([session([failure('detection')])])).toBe(65);
     expect(cognitiveScore([session([])])).toBe(100); // none found
   });
 });

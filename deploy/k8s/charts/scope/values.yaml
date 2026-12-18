@@ -769,6 +769,10 @@ workers:
     # Maximum claims of one tool result judged in one LLM request, instead of one request per claim: fewer tokens and
     # requests, but a harder question for a small model (SYMBOLIC_FACT_CLAIMS_PER_REQUEST).
     factClaimsPerRequest: "4"
+    # Maximum claims judged in one LLM request by the common-knowledge check: the claims that need a fact and have none
+    # get a verdict (correct / incorrect / unknown, from the model alone), and a correct one needs no fact in the
+    # failure detection. "0" turns the check off (SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST).
+    commonKnowledgeClaimsPerRequest: "10"
     # false: every fact of the earlier tool calls of an agent call is its input, without checking that its text occurs
     # in the input of the LLM call, for stored inputs that are cut (SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS).
     matchInputFacts: true

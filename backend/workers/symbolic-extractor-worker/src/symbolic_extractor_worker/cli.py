@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 # Environment variables of the extraction settings (option, then variable, then default).
 LLM_CONCURRENCY_ENV = "SYMBOLIC_LLM_CONCURRENCY"
 FACT_CLAIMS_PER_REQUEST_ENV = "SYMBOLIC_FACT_CLAIMS_PER_REQUEST"
+COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST_ENV = "SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST"
 MATCH_INPUT_FACTS_ENV = "SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS"
 #: One variable per limit of the library: ``SYMBOLIC_LIMIT_`` and the name of the limit in capitals.
 LIMIT_ENV_PREFIX = "SYMBOLIC_LIMIT_"
@@ -47,13 +48,17 @@ _NO_BOUND_VALUES = {"none", "unlimited"}
 
 DEFAULT_LLM_CONCURRENCY = 4
 DEFAULT_FACT_CLAIMS_PER_REQUEST = 4
+DEFAULT_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST = 10
 
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 _FALSE_VALUES = {"0", "false", "no", "off"}
 
 
-def _resolve_count(option_value: Optional[int], env_name: str, default: int) -> int:
-    """The option, else the whole number >= 1 in ``env_name`` (empty counts as not set), else ``default``."""
+def _resolve_count(
+    option_value: Optional[int], env_name: str, default: int, minimum: int = 1
+) -> int:
+    """The option, else the whole number >= ``minimum`` in ``env_name`` (empty counts as not set), else
+    ``default``."""
     if option_value is not None:
         return option_value
     raw = os.getenv(env_name, "").strip()
@@ -62,9 +67,9 @@ def _resolve_count(option_value: Optional[int], env_name: str, default: int) -> 
     try:
         value = int(raw)
     except ValueError:
-        value = 0
-    if value < 1:
-        raise click.UsageError(f"{env_name} must be a whole number >= 1, got {raw!r}")
+        value = minimum - 1
+    if value < minimum:
+        raise click.UsageError(f"{env_name} must be a whole number >= {minimum}, got {raw!r}")
     return value
 
 
@@ -126,6 +131,7 @@ def _build_worker(
     debug: bool,
     llm_concurrency: int,
     fact_claims_per_request: int,
+    common_knowledge_claims_per_request: int,
     match_input_facts: bool,
     same_claim_threshold: float,
     similarity_threshold: float,
@@ -142,6 +148,7 @@ def _build_worker(
         debug=debug,
         llm_concurrency=llm_concurrency,
         fact_claims_per_request=fact_claims_per_request,
+        common_knowledge_claims_per_request=common_knowledge_claims_per_request,
         match_input_facts=match_input_facts,
         same_claim_threshold=same_claim_threshold,
         similarity_threshold=similarity_threshold,
@@ -225,6 +232,14 @@ def _build_worker(
     f"(default: {FACT_CLAIMS_PER_REQUEST_ENV}, or {DEFAULT_FACT_CLAIMS_PER_REQUEST}; 1: one request per claim)",
 )
 @click.option(
+    "--common-knowledge-claims-per-request",
+    type=click.IntRange(min=0),
+    default=None,
+    help="Maximum claims judged in one LLM request by the common-knowledge check (the claims no fact backs: "
+    "correct / incorrect / unknown, with no source); 0 turns the check off "
+    f"(default: {COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST_ENV}, or {DEFAULT_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST})",
+)
+@click.option(
     "--no-fact-match",
     is_flag=True,
     default=False,
@@ -273,6 +288,7 @@ def main(
     live: bool,
     llm_concurrency: Optional[int],
     fact_claims_per_request: Optional[int],
+    common_knowledge_claims_per_request: Optional[int],
     no_fact_match: bool,
     limit_options: tuple,
     same_claim_threshold: float,
@@ -305,13 +321,20 @@ def main(
     fact_claims_per_request = _resolve_count(
         fact_claims_per_request, FACT_CLAIMS_PER_REQUEST_ENV, DEFAULT_FACT_CLAIMS_PER_REQUEST
     )
+    common_knowledge_claims_per_request = _resolve_count(
+        common_knowledge_claims_per_request,
+        COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST_ENV,
+        DEFAULT_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST,
+        minimum=0,
+    )
     match_input_facts = _resolve_match_input_facts(no_fact_match)
     limits = _resolve_limits(limit_options)
     logger.info(
-        "Extraction: llm concurrency %d | fact claims per request %d | match input facts %s | "
-        "same claim threshold %s | similarity threshold %s",
+        "Extraction: llm concurrency %d | fact claims per request %d | common knowledge claims per request %s | "
+        "match input facts %s | same claim threshold %s | similarity threshold %s",
         llm_concurrency,
         fact_claims_per_request,
+        common_knowledge_claims_per_request or "off",
         match_input_facts,
         same_claim_threshold,
         similarity_threshold,
@@ -329,6 +352,7 @@ def main(
         debug=debug,
         llm_concurrency=llm_concurrency,
         fact_claims_per_request=fact_claims_per_request,
+        common_knowledge_claims_per_request=common_knowledge_claims_per_request,
         match_input_facts=match_input_facts,
         same_claim_threshold=same_claim_threshold,
         similarity_threshold=similarity_threshold,

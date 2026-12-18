@@ -12,6 +12,7 @@ from symbolic_extractor_worker.worker import SymbolicExtractorWorker
 ENV_VARIABLES = (
     "SYMBOLIC_LLM_CONCURRENCY",
     "SYMBOLIC_FACT_CLAIMS_PER_REQUEST",
+    "SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST",
     "SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS",
     *(cli.LIMIT_ENV_PREFIX + name.upper() for name in cli.LIMIT_NAMES),
 )
@@ -55,6 +56,7 @@ def settings_of(built):
         for name in (
             "llm_concurrency",
             "fact_claims_per_request",
+            "common_knowledge_claims_per_request",
             "match_input_facts",
             "same_claim_threshold",
             "similarity_threshold",
@@ -69,6 +71,7 @@ def test_nothing_given_the_worker_gets_the_defaults(built, tmp_path):
     assert settings_of(built) == {
         "llm_concurrency": 4,
         "fact_claims_per_request": 4,
+        "common_knowledge_claims_per_request": 10,
         "match_input_facts": True,
         "same_claim_threshold": DEFAULT_SAME_CLAIM_THRESHOLD,
         "similarity_threshold": DEFAULT_SIMILARITY_THRESHOLD,
@@ -80,6 +83,7 @@ def test_the_options_reach_the_worker(built, tmp_path):
         tmp_path,
         "--llm-concurrency", "6",
         "--fact-claims-per-request", "8",
+        "--common-knowledge-claims-per-request", "3",
         "--no-fact-match",
         "--same-claim-threshold", "0.5",
         "--similarity-threshold", "0.8",
@@ -89,6 +93,7 @@ def test_the_options_reach_the_worker(built, tmp_path):
     assert settings_of(built) == {
         "llm_concurrency": 6,
         "fact_claims_per_request": 8,
+        "common_knowledge_claims_per_request": 3,
         "match_input_facts": False,
         "same_claim_threshold": 0.5,
         "similarity_threshold": 0.8,
@@ -98,6 +103,7 @@ def test_the_options_reach_the_worker(built, tmp_path):
 def test_the_environment_is_used_when_there_is_no_option(built, tmp_path, monkeypatch):
     monkeypatch.setenv("SYMBOLIC_LLM_CONCURRENCY", "5")
     monkeypatch.setenv("SYMBOLIC_FACT_CLAIMS_PER_REQUEST", " 6 ")
+    monkeypatch.setenv("SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST", "7")
     monkeypatch.setenv("SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS", "False")
 
     outcome = run_cli(tmp_path)
@@ -105,6 +111,7 @@ def test_the_environment_is_used_when_there_is_no_option(built, tmp_path, monkey
     assert outcome.exit_code == 0, outcome.output
     assert built["llm_concurrency"] == 5
     assert built["fact_claims_per_request"] == 6
+    assert built["common_knowledge_claims_per_request"] == 7
     assert built["match_input_facts"] is False
 
 
@@ -133,6 +140,7 @@ def test_an_empty_variable_counts_as_not_set(built, tmp_path, monkeypatch):
     assert outcome.exit_code == 0, outcome.output
     assert built["llm_concurrency"] == 4
     assert built["fact_claims_per_request"] == 4
+    assert built["common_knowledge_claims_per_request"] == 10
     assert built["match_input_facts"] is True
 
 
@@ -150,6 +158,8 @@ def test_a_count_below_one_is_refused(built, tmp_path, option):
         ("SYMBOLIC_LLM_CONCURRENCY", "0"),
         ("SYMBOLIC_LLM_CONCURRENCY", "many"),
         ("SYMBOLIC_FACT_CLAIMS_PER_REQUEST", "-2"),
+        ("SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST", "-1"),
+        ("SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST", "some"),
         ("SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS", "sometimes"),
     ],
 )
@@ -173,6 +183,7 @@ def test_the_pipeline_gets_every_setting_of_the_worker(monkeypatch):
         "amqp://x",
         "in",
         fact_claims_per_request=7,
+        common_knowledge_claims_per_request=2,
         match_input_facts=False,
         same_claim_threshold=0.5,
         similarity_threshold=0.8,
@@ -186,6 +197,7 @@ def test_the_pipeline_gets_every_setting_of_the_worker(monkeypatch):
             "embedder": None,
             "executor": None,
             "fact_claims_per_request": 7,
+            "common_knowledge_claims_per_request": 2,
             "match_input_facts": False,
             "same_claim_threshold": 0.5,
             "similarity_threshold": 0.8,
@@ -266,6 +278,7 @@ def test_a_worker_without_settings_has_the_defaults(monkeypatch):
     worker.new_pipeline()
 
     assert seen[0]["fact_claims_per_request"] == 4
+    assert seen[0]["common_knowledge_claims_per_request"] == 10
     assert seen[0]["match_input_facts"] is True
     assert seen[0]["same_claim_threshold"] == DEFAULT_SAME_CLAIM_THRESHOLD
     assert seen[0]["similarity_threshold"] == DEFAULT_SIMILARITY_THRESHOLD
@@ -323,3 +336,27 @@ def test_concurrent_extractions_build_the_components_once(monkeypatch):
 
     assert len(builds) == 1
     assert results == [("db", "llm")] * 4
+
+
+def test_zero_turns_the_common_knowledge_check_off(built, tmp_path, monkeypatch):
+    assert run_cli(tmp_path, "--common-knowledge-claims-per-request", "0").exit_code == 0
+    assert built["common_knowledge_claims_per_request"] == 0
+
+    built.clear()
+    monkeypatch.setenv("SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST", "0")
+    assert run_cli(tmp_path).exit_code == 0
+    assert built["common_knowledge_claims_per_request"] == 0
+
+
+def test_the_pipeline_gets_no_common_knowledge_check_when_it_is_off(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "symbolic_extractor.pipeline.build_pipeline",
+        lambda llm, **options: seen.append(options) or FakePipeline(),
+    )
+    worker = SymbolicExtractorWorker("amqp://x", "in", common_knowledge_claims_per_request=0)
+    worker._db, worker._llm = "db", object()
+
+    worker.new_pipeline()
+
+    assert seen[0]["common_knowledge_claims_per_request"] is None

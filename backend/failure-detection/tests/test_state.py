@@ -11,6 +11,16 @@ def delta(st=None):
     return build_delta(st or state(), trajectory())
 
 
+def test_the_common_knowledge_check_of_a_claim_is_read_when_there_is_one():
+    nodes, edges = rows()
+    for node in nodes:
+        if node["id"] == "c2":
+            node["props"]["commonKnowledgeCheck"] = "correct"
+    claims = {c.id: c for c in delta(state(nodes, edges)).claims}
+    assert claims["c2"].common_knowledge_check == "correct"
+    assert claims["c1"].common_knowledge_check is None
+
+
 def test_elements_are_read_with_the_ontology_names():
     d = delta()
     claims = {c.id: c for c in d.claims}

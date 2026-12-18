@@ -50,8 +50,14 @@ def is_coordinative(claim: Claim) -> bool:
 
 
 def needs_support(claim: Claim) -> bool:
-    """Does the claim state something a fact should back? Not an opinion or a directive."""
-    return not is_coordinative(claim) and claim.kind != "evaluative"
+    """Does the claim state something a fact should back? Not an opinion or a directive, and not general
+    knowledge the extractor checked and found correct (`common_knowledge_check`; `incorrect` and
+    `unknown` still need a fact)."""
+    return (
+        not is_coordinative(claim)
+        and claim.kind != "evaluative"
+        and claim.common_knowledge_check != "correct"
+    )
 
 
 def is_commitment(claim: Claim) -> bool:

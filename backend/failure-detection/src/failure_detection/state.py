@@ -127,6 +127,7 @@ def _elements(state: SymbolicState, delta: Delta) -> set[str]:
                 text=p.get("claimText", ""),
                 force=p.get("claimForce") or "assertive",
                 kind=p.get("claimKind"),
+                common_knowledge_check=p.get("commonKnowledgeCheck"),
                 generated_by=_first(state, i, "generatedBy") or "",
             )
         )

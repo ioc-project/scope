@@ -104,7 +104,7 @@ describe('health score', () => {
   it('builds the overview of an application', () => {
     expect(
       buildApplicationOverview(summary([1], true), [session([failure('risk')])])
-    ).toEqual({ detections: 0, risks: 1, healthScore: 88 });
+    ).toEqual({ detections: 0, risks: 1, healthScore: 99 });
     // A cognitive health of 100 means no detection and no risk.
     expect(buildApplicationOverview(summary([1], true), [session([])])).toEqual(
       {

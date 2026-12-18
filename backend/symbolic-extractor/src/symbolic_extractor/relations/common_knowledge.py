@@ -42,7 +42,7 @@ from symbolic_extractor.store import SymbolicSessionStore
 logger = logging.getLogger(__name__)
 
 #: How many claims one request holds by default.
-DEFAULT_CLAIMS_PER_REQUEST = 10
+DEFAULT_CLAIMS_PER_REQUEST = 2
 
 SYSTEM_PROMPT = """\
 You are given numbered CLAIMS (C1, C2, ...) made by an agent in a multi-agent system. No source is available \

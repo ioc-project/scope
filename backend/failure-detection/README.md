@@ -54,6 +54,19 @@ def missing_evidence(g, delta):
 
 Write a function `f(g, *ids)` in `primitives.py` decorated with `@primitive`.
 
+## Conflicts that are dropped
+
+The extractor's `contradicts` edges are the raw conflicts. Rules never read them directly: they use
+`conflicts_of`, `conflict_pairs` or `contradict` (`primitives.py`), which leave out a conflict that
+`dropped_reason` rejects. One reason exists:
+
+- `kind_mismatch`: both elements are claims, both have a `kind`, and the kinds differ (an `evaluative`
+  claim and a `factual` one, say). A claim with no kind keeps its conflicts, and so does a conflict
+  with a fact. It can drop a true conflict too.
+
+The raw edge stays in the graph; `dropped_conflicts(graph)` lists what was dropped as
+`(earlier, later, reason)`.
+
 ## Tests
 
 From `backend/`:

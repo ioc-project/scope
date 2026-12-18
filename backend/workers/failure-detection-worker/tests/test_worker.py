@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
-from conftest import SESSION
+import logging
+
+from conftest import NODES, SESSION
 from failure_detection import EDGE_TYPES
 from worker_base.queue_message import BaseQueueMessage
 
@@ -72,3 +74,21 @@ async def test_a_failing_detection_is_not_forwarded(kg):
     worker.detect = boom
 
     assert await worker.handle_message(message()) is None
+
+
+def with_kinds(**kinds):
+    """The fixture's nodes with the given kinds (claim id -> kind)."""
+    return [(i, label, {**p, "claimKind": kinds[i]} if i in kinds else p) for i, label, p in NODES]
+
+
+def test_a_conflict_between_two_kinds_is_dropped_and_logged(kg, caplog):
+    kg.nodes = with_kinds(c1="factual", c2="factual")
+    with caplog.at_level(logging.INFO):
+        make().detect(SESSION)
+    assert "conflicts dropped" not in caplog.text
+
+    kg.nodes = with_kinds(c1="factual", c2="evaluative")
+    with caplog.at_level(logging.INFO):
+        make().detect(SESSION)
+
+    assert "conflicts dropped (kind_mismatch: 1)" in caplog.text

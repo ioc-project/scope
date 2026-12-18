@@ -18,13 +18,14 @@ from failure_detection.flow import (
     same_query,
     stale,
 )
-from failure_detection.models import CONTRADICTS, DERIVED_FROM
+from failure_detection.models import DERIVED_FROM
 from failure_detection.primitives import (
     adopted_side,
     agent_of,
     ancestry,
     conflict_pairs,
     conflict_status,
+    conflicts_of,
     correction_kind,
     facts_in,
     final_claims,
@@ -189,7 +190,7 @@ def plan_kept_despite_contradiction(g, delta):
         if call.kind != "llm" or not call.agent:
             continue
         for b in (*call.input_claims, *call.input_facts):
-            for a in g.out(b, CONTRADICTS) + g.into(b, CONTRADICTS):
+            for a in conflicts_of(g, b):
                 if a not in g.claims or agent_of(g, a) != call.agent:
                     continue
                 plan = [  # commitments of the agent, made before this call, that rest on `a`

@@ -8,11 +8,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from failure_detection.graph import SymbolicGraph
-from failure_detection.models import CONTRADICTS, Call, Transition
+from failure_detection.models import Call, Transition
 from failure_detection.primitives import (
     agent_call_of,
     agent_of,
     claims_of,
+    conflicts_of,
     primitive,
     restates,
     unsupported,
@@ -94,7 +95,7 @@ def stale(g: SymbolicGraph, call_id: str) -> tuple[tuple[str, str], ...]:
     for a in call.input_claims:
         if a not in g.claims:
             continue
-        for b in g.out(a, CONTRADICTS) + g.into(a, CONTRADICTS):
+        for b in conflicts_of(g, a):
             if b not in g.claims or b in call.input_claims:
                 continue
             other = g.calls.get(g.claims[b].generated_by)

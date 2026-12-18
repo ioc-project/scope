@@ -29,6 +29,7 @@ from failure_detection.models import (
 )
 
 NO_SUPPORT_NEEDED = {"committing", "directive"}  # claims that do not state something checkable
+KIND_MISMATCH = "kind_mismatch"  # why a conflict is dropped: the two claims differ in kind
 
 
 def primitive(fn):
@@ -69,6 +70,20 @@ def agent_of(g: SymbolicGraph, claim_id: str) -> str | None:
     """The name of the agent a claim comes from."""
     call = g.calls.get(g.claims[claim_id].generated_by)
     return call.agent if call else None
+
+
+def dropped_reason(g: SymbolicGraph, a: str, b: str) -> str | None:
+    """Why a conflict between two elements is dropped; None: it stands.
+
+    `kind_mismatch`: both are claims, both have a kind and the kinds differ, for example an evaluative
+    claim and a factual one, which do not contradict each other.
+    A claim with no kind keeps its conflicts. It may also drop a true conflict. The raw edge stays in
+    the graph; `dropped_conflicts` lists what was dropped and why.
+    """
+    ca, cb = g.claims.get(a), g.claims.get(b)
+    if ca and cb and ca.kind and cb.kind and ca.kind != cb.kind:
+        return KIND_MISMATCH
+    return None
 
 
 def facts_in(g: SymbolicGraph, ids) -> int:
@@ -182,14 +197,34 @@ def reaches_final(g: SymbolicGraph, cid: str) -> bool:
 
 
 @primitive
+def conflicts_of(g: SymbolicGraph, eid: str) -> tuple[str, ...]:
+    """The elements in conflict with `eid` (`contradicts`, either direction), without the dropped
+    conflicts (`dropped_reason`). Every rule reads conflicts through this, `conflict_pairs` or
+    `contradict`, never from the raw edges."""
+    found = g.out(eid, CONTRADICTS) + g.into(eid, CONTRADICTS)
+    return tuple(dict.fromkeys(x for x in found if not dropped_reason(g, eid, x)))
+
+
+@primitive
 def conflict_pairs(g: SymbolicGraph) -> tuple[tuple[str, str], ...]:
     """Claims in a `contradicts` relation, earlier first. Needed by: CE-1 unreconciled."""
     pairs = set()
     for a in g.claims:
-        for b in g.out(a, CONTRADICTS) + g.into(a, CONTRADICTS):
+        for b in conflicts_of(g, a):
             if b in g.claims and a != b:
                 pairs.add(tuple(sorted((a, b), key=g.time)))
     return tuple(sorted(pairs, key=lambda p: (g.time(p[0]), g.time(p[1]))))
+
+
+@primitive
+def dropped_conflicts(g: SymbolicGraph) -> tuple[tuple[str, str, str], ...]:
+    """The conflicts between claims that were dropped, as (earlier, later, reason), see `dropped_reason`."""
+    found = set()
+    for a in g.claims:
+        for b in g.out(a, CONTRADICTS) + g.into(a, CONTRADICTS):
+            if b in g.claims and a != b and (reason := dropped_reason(g, a, b)):
+                found.add((*sorted((a, b), key=g.time), reason))
+    return tuple(sorted(found, key=lambda t: (g.time(t[0]), g.time(t[1]))))
 
 
 @primitive
@@ -244,16 +279,16 @@ def adopted_side(g: SymbolicGraph, pair: tuple[str, str]) -> str | None:
 @primitive
 def contradicting_facts(g: SymbolicGraph, cid: str) -> tuple[str, ...]:
     """Facts that contradict the claim. Needed by: CE-1 contradicted by evidence."""
-    found = g.out(cid, CONTRADICTS) + g.into(cid, CONTRADICTS)
-    return tuple(dict.fromkeys(f for f in found if f in g.facts))
+    return tuple(f for f in conflicts_of(g, cid) if f in g.facts)
 
 
 # -- goals, tasks, constraints ---------------------------------------------------------------------
 
 
 def contradict(g: SymbolicGraph, a: str, b: str) -> bool:
-    """Is there a `contradicts` link between two elements, in either direction?"""
-    return b in g.out(a, CONTRADICTS) or a in g.out(b, CONTRADICTS)
+    """Is there a `contradicts` link between two elements, in either direction? A dropped conflict
+    (`dropped_reason`) is not one."""
+    return b in conflicts_of(g, a)
 
 
 def agent_call_of(g: SymbolicGraph, call_id: str) -> str | None:

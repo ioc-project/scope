@@ -53,7 +53,7 @@ class SymbolicExtractorWorker(BaseWorker):
         debug: bool = False,
         llm_concurrency: int = 4,
         fact_claims_per_request: int = 4,
-        common_knowledge_claims_per_request: int = 10,
+        common_knowledge_claims_per_request: int = 2,
         match_input_facts: bool = True,
         same_claim_threshold: float = DEFAULT_SAME_CLAIM_THRESHOLD,
         similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,

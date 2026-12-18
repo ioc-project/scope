@@ -17,7 +17,7 @@ from failure_detection.flow import (
 )
 from failure_detection.primitives import (
     acknowledged,
-    conflict_pairs,
+    cross_agent_pairs,
     needs_support,
     reaches_final,
     restates,
@@ -42,7 +42,7 @@ def only_restating(g, delta):
         if bad:
             run.append(call)
             continue
-        unresolved = [p for p in conflict_pairs(g) if not acknowledged(g, p)]
+        unresolved = [p for p in cross_agent_pairs(g) if not acknowledged(g, p)]
         if len(run) >= MIN_RUN and unresolved:
             yield Hit(
                 evidence=tuple(run),

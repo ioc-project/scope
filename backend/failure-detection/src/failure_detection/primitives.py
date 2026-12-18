@@ -217,6 +217,21 @@ def conflict_pairs(g: SymbolicGraph) -> tuple[tuple[str, str], ...]:
 
 
 @primitive
+def cross_agent_pairs(g: SymbolicGraph) -> tuple[tuple[str, str], ...]:
+    """`conflict_pairs` without the conflicts between two claims of the same agent.
+
+    A blunt filter: it also hides a genuine self-contradiction or revision by one agent. A claim whose
+    agent is unknown keeps its conflicts. Only some rules read this instead of `conflict_pairs`.
+    Needed by: DC-1 restating, DC-3, DE-1-CM, CE-1 unreconciled contradiction.
+    """
+    return tuple(
+        (a, b)
+        for a, b in conflict_pairs(g)
+        if (agent_of(g, a) is None) or agent_of(g, a) != agent_of(g, b)
+    )
+
+
+@primitive
 def dropped_conflicts(g: SymbolicGraph) -> tuple[tuple[str, str, str], ...]:
     """The conflicts between claims that were dropped, as (earlier, later, reason), see `dropped_reason`."""
     found = set()

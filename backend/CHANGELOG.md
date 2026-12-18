@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The conversation of a session carries the detections and risks found at each call.** Every turn and sub-call of
+  `GET /sessions/{session_id}/conversation` has a `cognitive_failures` list: the `CognitiveFailureReport`s attached to
+  that call (`atCall`), each with its code, `level`, `reasoning` and `rule`. Findings of one failure at several calls are
+  not merged. A finding that did not happen in a call stays on the session only.
+- **`cognitiveFailures` counts the findings.** Each failure of a session is still reported once, with its most
+  confident finding, and now also has `detections` and `risks`: how many findings of the failure the session has, at
+  all its calls.
+
 ## [1.3.0] - 2026-12-16
 
 ### Changed

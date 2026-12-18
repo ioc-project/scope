@@ -146,8 +146,29 @@ export const toImpactedSession = (
   tokens: session.tokens,
   duration: session.duration,
   cognitionProtocols: session.cognitionProtocols ?? [],
-  ...countLevels(failuresOf(session))
+  ...countLevels(failuresOf(session)),
+  failures: failuresOf(session)
 });
+
+/**
+ * The session seen from one failure: `detections` and `risks` are the findings of
+ * the failure `code` only. `failures` keeps all of them.
+ */
+export const forFailure = (
+  session: CognitiveFailureImpactedSession,
+  code: string
+): CognitiveFailureImpactedSession => {
+  let detections = 0;
+  let risks = 0;
+  for (const failure of session.failures) {
+    if (failure.name === code) {
+      const counts = findingCounts(failure);
+      detections += counts.detections;
+      risks += counts.risks;
+    }
+  }
+  return { ...session, detections, risks };
+};
 
 // Most recent first.
 const byTimestampDesc = (
@@ -165,6 +186,16 @@ export const sessionsWithFailure = (
       failuresOf(session).some((failure) => failure.name === code)
     )
     .sort(byTimestampDesc);
+
+/** The detections and risks a failure stands for in its session. */
+export const findingCounts = (
+  failure: CognitiveFailure
+): { detections: number; risks: number } =>
+  failure.detections === undefined && failure.risks === undefined
+    ? failure.level === 'risk'
+      ? { detections: 0, risks: 1 }
+      : { detections: 1, risks: 0 }
+    : { detections: failure.detections ?? 0, risks: failure.risks ?? 0 };
 
 const distinctAgents = (session: SessionWithCognitionProtocols) =>
   new Set((session.agents ?? []).filter(Boolean)).size;
@@ -187,6 +218,18 @@ const buildPattern = (
     }
   }
 
+  let detections = 0;
+  let risks = 0;
+  for (const session of impacted) {
+    for (const failure of failuresOf(session)) {
+      if (failure.name === code) {
+        const counts = findingCounts(failure);
+        detections += counts.detections;
+        risks += counts.risks;
+      }
+    }
+  }
+
   const level = getCognitiveFailureLocus(code);
   return {
     code,
@@ -203,7 +246,9 @@ const buildPattern = (
     totalAlerts: impacted.length,
     reasoning,
     protocolResponse: getCognitiveFailureProtocolResponse(code),
-    impactedSessionCount: impacted.length
+    impactedSessionCount: impacted.length,
+    detections,
+    risks
   };
 };
 

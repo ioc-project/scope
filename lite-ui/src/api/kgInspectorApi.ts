@@ -316,6 +316,18 @@ export const useHierarchy = (sessionId: string) => {
 };
 
 // Agent conversation types
+
+// A detection or a risk the failure detection found at a call, with the
+// reasoning of that finding.
+export interface CallCognitiveFailure {
+  id: string;
+  // Taxonomy code of the failure, e.g. 'CE-1'
+  name: string;
+  level?: 'detection' | 'risk' | null;
+  reasoning: string;
+  rule?: string | null;
+}
+
 export interface AgentSubCallMessage {
   transition_id: string;
   execution_id: string | null;
@@ -325,6 +337,10 @@ export interface AgentSubCallMessage {
   duration: number;
   input: string | null;
   output: string | null;
+  // Absent when the API predates the failure markers
+  cognitive_failures?: CallCognitiveFailure[];
+  // The calls of an agent this turn delegated to
+  calls?: AgentSubCallMessage[];
 }
 
 export interface AgentConversationMessage {
@@ -336,6 +352,7 @@ export interface AgentConversationMessage {
   edge_type: string;
   input: string | null;
   output: string | null;
+  cognitive_failures?: CallCognitiveFailure[];
   calls: AgentSubCallMessage[];
 }
 

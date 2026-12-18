@@ -2219,12 +2219,14 @@ def _build_cognitive_failures(raw_failures: object) -> list[CognitiveFailure]:
     """Map ``CognitiveFailureReport`` node properties to :class:`CognitiveFailure`.
 
     The name is the challenge code. A failure detected at several calls of a session is reported
-    once, with its highest confidence (and the level of that report). Most confident first.
+    once, with its highest confidence (and the level of that report), and ``detections`` and
+    ``risks`` count all its findings. Most confident first.
     """
     if not isinstance(raw_failures, (list, tuple)):
         return []
 
     by_name: dict[str, CognitiveFailure] = {}
+    counts: dict[str, list[int]] = {}  # name -> [detections, risks]
     for props in raw_failures:
         if not isinstance(props, dict):
             continue
@@ -2233,6 +2235,8 @@ def _build_cognitive_failures(raw_failures: object) -> list[CognitiveFailure]:
         level = str(props.get("level") or "").lower()
         if not name or confidence not in _FAILURE_CONFIDENCE_RANK:
             continue
+        found = counts.setdefault(str(name), [0, 0])
+        found[1 if level == "risk" else 0] += 1
         known = by_name.get(str(name))
         if known is None or (
             _FAILURE_CONFIDENCE_RANK[confidence]
@@ -2244,6 +2248,8 @@ def _build_cognitive_failures(raw_failures: object) -> list[CognitiveFailure]:
                 reasoning=str(props.get("reasoning") or ""),
                 level=level if level in ("detection", "risk") else None,
             )
+    for name, failure in by_name.items():
+        failure.detections, failure.risks = counts[name]
     return sorted(
         by_name.values(),
         key=lambda f: _FAILURE_CONFIDENCE_RANK[f.confidence],

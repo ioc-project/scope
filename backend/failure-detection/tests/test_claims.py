@@ -86,6 +86,18 @@ def test_an_evaluative_claim_needs_no_evidence():
     assert ids(run(Delta(calls=[call("A")], claims=[c])), rule="IE-1 missing evidence") == []
 
 
+def test_a_claim_checked_as_correct_general_knowledge_needs_no_evidence():
+    claims = [
+        claim(v, "A").model_copy(update={"common_knowledge_check": v})
+        for v in ("correct", "incorrect", "unknown")
+    ]
+    f = run(Delta(calls=[call("A")], claims=claims))
+    assert ids(f, rule="IE-1 missing evidence") == [
+        ("incorrect", "incorrect"),
+        ("unknown", "unknown"),
+    ]
+
+
 def test_ie1_claim_made_after_a_tool_failed():
     d = Delta(
         calls=[

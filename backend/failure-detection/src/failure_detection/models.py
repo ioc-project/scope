@@ -60,6 +60,8 @@ class Claim(Element):
     force: str = "assertive"  # assertive | committing | directive (to become kind/force)
     kind: str | None = None
     generated_by: str  # id of the Call
+    # correct | incorrect | unknown: what the extractor's model thinks of a claim no fact backs; None = not checked
+    common_knowledge_check: str | None = None
 
 
 class Fact(Element):

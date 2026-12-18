@@ -71,6 +71,7 @@ PROPERTIES = {
     "claim_text": "claimText",
     "claim_force": "claimForce",
     "claim_kind": "claimKind",
+    "common_knowledge_check": "commonKnowledgeCheck",
     "verbatim_source": "verbatimSource",
     "fact_text": "factText",
     "fact_source_type": "factSourceType",

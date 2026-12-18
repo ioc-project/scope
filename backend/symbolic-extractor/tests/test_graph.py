@@ -189,6 +189,16 @@ def test_what_comes_from_a_system_prompt_is_attached_to_it_and_marked():
     )  # a standing task has no AgentCall
 
 
+def test_the_common_knowledge_check_of_a_claim_is_written_when_there_is_one():
+    result = _result()
+    for node in result.nodes:
+        for claim in node.symbolic_state_elements.get("claims", []):
+            claim["common_knowledge_check"] = "correct"
+    nodes = {n.id: n for n in to_graph(result).nodes}
+    assert nodes["c1"].props["commonKnowledgeCheck"] == "correct"
+    assert "commonKnowledgeCheck" not in nodes["dc1"].props
+
+
 def test_delegation_claims_are_written_as_claims():
     nodes = {n.id: n for n in to_graph(_result()).nodes}
     assert nodes["dc1"].label == "Claim"

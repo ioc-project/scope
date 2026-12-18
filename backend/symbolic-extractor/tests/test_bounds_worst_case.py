@@ -17,8 +17,13 @@ from relation_fakes import pair_reply
 
 from symbolic_extractor import SessionData, SessionTrajectory
 from symbolic_extractor.limits import ExtractionLimits
-from symbolic_extractor.llm import LLMReply
+from symbolic_extractor.llm import LLMReply, StructuredOutputReply
 from symbolic_extractor.pipeline import build_pipeline
+from symbolic_extractor.relations.common_knowledge import (
+    DEFAULT_CLAIMS_PER_REQUEST,
+    ClaimCheck,
+    CommonKnowledgeOutputModel,
+)
 from symbolic_extractor.usage import LLMUsage
 
 OVERFLOW = 100  # items the LLM returns whatever it was asked
@@ -81,6 +86,16 @@ class HostileLLM:
     def complete_structured_output(self, llm_input, structured_output_schema):
         system, user = llm_input[0].content, llm_input[1].content
         self._record(system, len(user))
+        if structured_output_schema is CommonKnowledgeOutputModel:
+            # every claim answered, plus far more verdicts than there are claims
+            numbers = range(1, len(re.findall(r"^C\d+\. ", user, re.MULTILINE)) + OVERFLOW)
+            checks = [ClaimCheck(claim_number=n, verdict="unknown") for n in numbers]
+            return StructuredOutputReply(
+                raw_output=None,
+                parsed_output=CommonKnowledgeOutputModel(checks=checks),
+                parsing_error=None,
+                usage=LLMUsage(),
+            )
         return pair_reply("NO")
 
 
@@ -182,7 +197,8 @@ def ceiling(agents, llm_per_agent, limits=None):
     relation to the tasks before it and one to the capabilities; and what is done once for the session or
     for each agent (goal, constraints, system tasks, constraints, capabilities)."""
     limits = limits or ExtractionLimits()
-    per_llm_call = limits.fact_requests_per_node + 2 + limits.tasks_per_call
+    checks = -(-limits.items_per_call // DEFAULT_CLAIMS_PER_REQUEST)
+    per_llm_call = limits.fact_requests_per_node + 2 + limits.tasks_per_call + checks
     per_agent_call = 1 + 2 * limits.tasks_per_call + 3
     return agents * (llm_per_agent * per_llm_call + per_agent_call) + 2
 

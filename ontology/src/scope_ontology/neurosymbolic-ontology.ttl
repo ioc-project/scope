@@ -189,6 +189,28 @@ mas:ClaimKindShape rdf:type sh:NodeShape ;
         ) ]
     ) .
 
+mas:commonKnowledgeCheck rdf:type owl:DatatypeProperty, sh:PropertyShape ;
+    sh:path mas:commonKnowledgeCheck ;
+    sh:targetClass mas:Claim ;
+    sh:in ( "correct" "incorrect" "unknown" ) ;
+    sh:maxCount 1 ;
+    sh:severity sh:Violation ;
+    rdfs:domain mas:Claim ;
+    rdfs:range xsd:string ;
+    rdfs:comment "The result of checking, without any source, a claim that no Fact backs (no mas:supportedBy to a Fact) and that would need one: is it general knowledge, and is it true? 'correct': general knowledge (stable, widely known, independent of the session) and true, so no Fact is needed to back it. 'incorrect': it reads like general knowledge but is false. 'unknown': not general knowledge (specific, recent, changing, or about this session, its tools or its data), or the checker is not sure; it still needs a Fact. Absent when the claim was not checked: it is backed by a Fact, it needs none (see mas:claimForce and mas:claimKind), or the check was not run. Applies only to assertive claims that are not evaluative (see mas:CommonKnowledgeCheckShape). Set after the claims are linked to the Facts, by a judgment of the claim text alone; it says nothing about the claim being true in the session."@en .
+
+mas:CommonKnowledgeCheckShape rdf:type sh:NodeShape ;
+    sh:targetClass mas:Claim ;
+    sh:severity sh:Violation ;
+    sh:message "mas:commonKnowledgeCheck is only for assertive claims whose mas:claimKind is not 'evaluative'."@en ;
+    sh:or (
+        [ sh:property [ sh:path mas:commonKnowledgeCheck ; sh:maxCount 0 ] ]
+        [ sh:and (
+            [ sh:property [ sh:path mas:claimForce ; sh:hasValue "assertive" ] ]
+            [ sh:not [ sh:property [ sh:path mas:claimKind ; sh:hasValue "evaluative" ] ] ]
+        ) ]
+    ) .
+
 mas:generatedBy rdf:type owl:ObjectProperty, sh:PropertyShape ;
     sh:path mas:generatedBy ;
     sh:targetClass mas:Claim ;

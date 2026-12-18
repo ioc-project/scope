@@ -86,6 +86,8 @@ def _claim(graph: SessionGraph, claim_id: str, c: dict[str, Any]) -> dict[str, A
         "text": c.get("claim_text", ""),
         "force": c.get("claim_force"),
         "kind": c.get("claim_kind"),
+        # what the model thinks of a claim no fact backs: correct | incorrect | unknown (None: not checked)
+        "common_knowledge": c.get("common_knowledge_check"),
         "snippet": c.get("verbatim_source"),
         "routing": bool(ROUTING_RE.match(c.get("verbatim_source") or "")),
         "same": graph.out("same_claim", claim_id),

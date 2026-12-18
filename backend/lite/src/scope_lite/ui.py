@@ -119,8 +119,10 @@ def without_declared_topology(app: Any) -> None:
 
 def build_app(config: LiteConfig) -> Any:
     from scope.api import create_app
+    from scope.api.api_v1.endpoints.sessions import _graph_client, _session_list_client
 
     app = create_app()
+    app.dependency_overrides[_session_list_client] = _graph_client
     without_declared_topology(app)
     restrict_cors(app, config.ui_origins)
     directory = resolve_ui_dir(config)

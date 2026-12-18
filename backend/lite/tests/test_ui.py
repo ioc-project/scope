@@ -73,6 +73,50 @@ def test_the_api_is_served_next_to_the_page(server):
     assert json.loads(get(server.url() + "/api/v1/ping")[1]) == {"pong": True}
 
 
+def test_the_session_list_uses_the_graph_without_clickhouse(tmp_path, dist, monkeypatch):
+    from unittest.mock import Mock
+
+    from clickhouse_connect.driver.exceptions import OperationalError
+    from fastapi.testclient import TestClient
+    from neo4j.exceptions import ServiceUnavailable
+    from scope import dependencies
+    from scope.connectors.neo4j import Neo4JConnector
+
+    graph = Mock(spec=Neo4JConnector)
+    graph.execute.side_effect = [
+        [{"session_id": "harness:session:one", "timestamp": 1735689600.0}],
+        [],
+        ServiceUnavailable(),
+    ]
+    clickhouse = Mock(side_effect=OperationalError("ClickHouse is not installed"))
+    monkeypatch.setattr(dependencies, "_get_db_singleton", clickhouse)
+    monkeypatch.setattr(dependencies, "_get_neo4j_singleton", lambda: graph)
+    app = ui.build_app(LiteConfig(home=tmp_path, ui_dir=dist))
+    client = TestClient(app, raise_server_exceptions=False)
+
+    response = client.get("/api/v1/sessions/")
+    assert response.status_code == 200
+    assert response.json() == {"sessions": [{"session_id": "harness:session:one", "timestamp": "2025-01-01 00:00:00"}]}
+
+    response = client.get(
+        "/api/v1/sessions/",
+        params={"start_time": "1735689600", "end_time": "1735776000", "limit": 1, "offset": 1},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"sessions": []}
+    assert graph.execute.call_args.args[1] == {
+        "start_time": 1735689600.0,
+        "end_time": 1735776000.0,
+        "limit": 1,
+        "offset": 1,
+    }
+
+    response = client.get("/api/v1/sessions/")
+    assert response.status_code == 503
+    assert "Neo4j" in response.json()["detail"]
+    clickhouse.assert_not_called()
+
+
 def test_no_other_site_can_read_the_api_from_a_browser(server):
     _, _, headers = get(server.url() + "/api/v1/ping", {"Origin": "https://example.org"})
     assert "access-control-allow-origin" not in {k.lower() for k in headers}

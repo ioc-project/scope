@@ -2,8 +2,8 @@
 #  SPDX-License-Identifier: Apache-2.0
 """Query builders for the **Sessions** feature domain.
 
-Provides SQL queries (via SQLAlchemy Core) for the session-level
-endpoints: session listing and span retrieval by session / type.
+Provides SQL queries (via SQLAlchemy Core) for session listing and span
+retrieval, and a Cypher session list for deployments without a span store.
 """
 
 from __future__ import annotations
@@ -110,6 +110,32 @@ def _cols(dialect: Dialect):
 
 
 # ── public query builders ────────────────────────────────────────────────────
+
+
+def neo4j_list_sessions_query(
+    *,
+    start_time: float | None,
+    end_time: float | None,
+    limit: int,
+    offset: int,
+) -> tuple[str, dict[str, float | int | None]]:
+    """Page normalized sessions by their graph start time (epoch seconds)."""
+    query = """
+    MATCH (s:Session)
+    WITH s.sessionId AS session_id, toFloat(s.startTime) AS timestamp
+    WHERE session_id <> '' AND timestamp IS NOT NULL
+      AND ($start_time IS NULL OR timestamp >= $start_time)
+      AND ($end_time IS NULL OR timestamp <= $end_time)
+    RETURN session_id, timestamp
+    ORDER BY timestamp DESC, session_id
+    SKIP $offset LIMIT $limit
+    """
+    return query, {
+        "start_time": start_time,
+        "end_time": end_time,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 def list_sessions_query(

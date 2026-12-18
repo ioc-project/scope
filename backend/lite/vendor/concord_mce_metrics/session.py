@@ -387,7 +387,25 @@ def shell_calls(tool_spans: list[dict[str, Any]] | None, agent_spans: list[dict[
         if steps:
             steps[-1].stdout = out  # what the last call of the command printed
             calls += steps
+    if calls and all(c.command == "init" for c in calls):
+        calls += _from_forged_replies(forged, calls[0].start)
     return calls
+
+
+def _from_forged_replies(forged: dict[str, list[list[Any]]], since: float) -> list[Call]:
+    """The ``handle`` calls of a run whose initiator a wrapper script drove, rebuilt from what the agents forged.
+
+    A script (``python3 cc.py state.json``) can run every ``handle`` itself: the trace then holds the ``init`` and the
+    agents' own ``concord_receiver.py forge ...`` calls, but not one ``record-reply``. The replies are still all there,
+    in the order the agents produced them, and the engine takes them as the script did: a reply it does not expect at
+    that point (a second attempt, a reply for a phase already over) is rejected again. What cannot be known is which
+    attempt the script recorded when an agent forged several, so this is only used when no call of the script is visible.
+    """
+    replies = sorted(
+        ((f[0], f[3], agent, f[1]) for agent, found in forged.items() for f in found if f[0] >= since),
+        key=lambda r: (r[0], r[1]),
+    )
+    return [Call(["handle"], f"--- from: {agent}\n{xml}\n", 0, "", "", when, when) for when, _, agent, xml in replies]
 
 
 # ---- replay -------------------------------------------------------------

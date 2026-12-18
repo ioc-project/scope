@@ -12,6 +12,7 @@ import { ProtocolImpactMetric } from '@/types/scope.type';
 import { useDebouncedValue } from '@/utils';
 import { getHealthScoreColor } from '@/utils/metrics';
 import { CustomTooltip } from '../CustomTooltip';
+import { LegacyBenefitText, ProtocolBenefitText } from '../ProtocolBenefits';
 import { SegmentedBar } from '../SegmentedBar';
 
 export interface ApplicationProtocolImpactProps {
@@ -79,8 +80,7 @@ export const ApplicationProtocolImpact = ({
 
   return (
     <Stack
-      direction={{ xs: 'column', md: 'row' }}
-      gap="32px"
+      gap="12px"
       sx={{
         width: '100%',
         padding: '16px 20px',
@@ -89,39 +89,46 @@ export const ApplicationProtocolImpact = ({
         backgroundColor: theme.palette.background.paper
       }}
     >
-      {names.map((name) => {
-        const count = counts.find((c) => c.protocol === name);
-        const protocolMetrics = metrics.filter((m) => m.protocol === name);
-        return (
-          <Stack key={name} gap="4px" flex={1} minWidth={0}>
-            <Stack direction="row" alignItems="baseline" gap="12px">
-              <Typography variant="h6">{name}</Typography>
-              {count && (
+      <LegacyBenefitText applicationId={applicationId} />
+      <Stack direction={{ xs: 'column', md: 'row' }} gap="32px">
+        {names.map((name) => {
+          const count = counts.find((c) => c.protocol === name);
+          const protocolMetrics = metrics.filter((m) => m.protocol === name);
+          return (
+            <Stack key={name} gap="4px" flex={1} minWidth={0}>
+              <Stack direction="row" alignItems="baseline" gap="12px">
+                <Typography variant="h6">{name}</Typography>
+                {count && (
+                  <Typography
+                    variant="body2"
+                    sx={{ color: theme.palette.vars.baseTextMedium }}
+                  >
+                    {`activated in ${count.activated}/${totalSessions} ${
+                      totalSessions === 1 ? 'session' : 'sessions'
+                    } · enabled in ${count.enabled}/${totalSessions}`}
+                  </Typography>
+                )}
+              </Stack>
+              <ProtocolBenefitText
+                applicationId={applicationId}
+                protocol={name}
+              />
+              {protocolMetrics.length === 0 ? (
                 <Typography
                   variant="body2"
                   sx={{ color: theme.palette.vars.baseTextMedium }}
                 >
-                  {`activated in ${count.activated}/${totalSessions} ${
-                    totalSessions === 1 ? 'session' : 'sessions'
-                  } · enabled in ${count.enabled}/${totalSessions}`}
+                  No metric computed yet.
                 </Typography>
+              ) : (
+                protocolMetrics.map((metric) => (
+                  <MetricRow key={metric.id} metric={metric} />
+                ))
               )}
             </Stack>
-            {protocolMetrics.length === 0 ? (
-              <Typography
-                variant="body2"
-                sx={{ color: theme.palette.vars.baseTextMedium }}
-              >
-                No metric computed yet.
-              </Typography>
-            ) : (
-              protocolMetrics.map((metric) => (
-                <MetricRow key={metric.id} metric={metric} />
-              ))
-            )}
-          </Stack>
-        );
-      })}
+          );
+        })}
+      </Stack>
     </Stack>
   );
 };

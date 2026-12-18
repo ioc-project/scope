@@ -26,6 +26,7 @@ class Contracts:
     canonical: dict[str, Any] | None = None
     canonical_at: float = 0.0  # start time of the span that returned it
     relayed: dict[str, Any] | None = None
+    relayed_at: float = 0.0  # start time of the first span whose prompt carried it
     relay_attempted: bool = False  # a contract block appeared in some prompt
     activated: bool = False  # the orchestrator loaded l9-accord-initiator
     activated_at: float = 0.0  # start time of the first span that showed it
@@ -95,12 +96,14 @@ def _note_activation(span: dict[str, Any], found: Contracts) -> None:
             found.phases.add(match.group(1))
 
 
-def _note_relay(value: Any, found: Contracts) -> None:
+def _note_relay(value: Any, found: Contracts, at: float = 0.0) -> None:
     """Record a contract block pasted into a prompt (first one that parses wins)."""
     if found.relayed is not None or not isinstance(value, str) or C.MARKER not in value:
         return
     found.relay_attempted = True
     found.relayed = C._locked(value, after_marker=True)
+    if found.relayed is not None:
+        found.relayed_at = at
 
 
 def contracts_from_spans(tool_spans: list[dict[str, Any]], agent_spans: list[dict[str, Any]] | None = None) -> Contracts:
@@ -124,13 +127,27 @@ def contracts_from_spans(tool_spans: list[dict[str, Any]], agent_spans: list[dic
         # The orchestrator's retyped copy, if it was pasted into a tool argument.
         args = tool_arguments(span)
         for value in args.values() if isinstance(args, dict) else [args]:
-            _note_relay(value, found)
+            _note_relay(value, found, float(span.get("startTime") or 0.0))
 
     # Delegation prompts are stored on the delegated agent's call, not on the
     # delegate_to_* tool call, so the relayed copy is usually found here.
     for span in ordered(agent_spans):
-        _note_relay(span.get("inputContent") or span.get("input"), found)
+        _note_relay(span.get("inputContent") or span.get("input"), found, float(span.get("startTime") or 0.0))
+    _recover_canonical(found)
     return found
+
+
+def _recover_canonical(found: Contracts) -> None:
+    """The kernel's contract, taken from the specialists' prompts when the kernel's own output is not in the trace.
+
+    A wrapper script can run ``verify`` and hand its contract to the specialists itself: the trace then holds the
+    ``verify`` call and the prompts that carry the contract, but not what ``verify`` printed. A lock in a prompt is a
+    fabrication only when the kernel never ran ``verify``; when it did, the copy is the one it produced.
+    """
+    if found.canonical is None and found.relayed is not None and "verify" in found.phases:
+        if found.relayed.get("status") == C.LOCKED_STATUS:
+            found.canonical = found.relayed
+            found.canonical_at = found.relayed_at
 
 
 def _outcome(report: C.Report | None, missing_reason: str) -> dict[str, Any]:

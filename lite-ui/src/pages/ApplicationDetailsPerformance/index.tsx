@@ -32,13 +32,12 @@ import {
 import { PATHS } from '@/routes/routes.tsx';
 import { useTimeRangeStore } from '@/store';
 import {
-  ApplicationSummaryMetricsValue,
   CognitiveFailureImpactedSession,
-  TimelineData,
-  Unit
+  TimelineData
 } from '@/types/scope.type';
 import { getScoreVariant, useDebouncedValue } from '@/utils';
 import { computeOverallPerformance } from '@/utils/metrics';
+import { toTimelineData } from '@/utils/timelineData';
 
 const METRIC_CATEGORY = 'performance';
 // Gauge diameter in px (the open-ui-kit default is 132)
@@ -56,20 +55,6 @@ const SESSION_METRIC_KEYS = Object.keys(apiMetricNameToDefKey);
 
 // Metrics that are plain counts rather than percentages
 const scalarMetrics = new Set(['CyclesCount']);
-
-const toTimelineData = (
-  values: ApplicationSummaryMetricsValue[],
-  apiMetricName: string
-): TimelineData[] => {
-  const isScalar = scalarMetrics.has(apiMetricName);
-  return values.map(([timestamp, pointValue]) => ({
-    timestamp: new Date(timestamp * 1000).toISOString(),
-    sessionIDs: ['_'],
-    value: isScalar
-      ? { unit: Unit.Scalar, value: pointValue }
-      : { unit: Unit.Percentage, value: Math.round(pointValue) }
-  }));
-};
 
 const ApplicationDetailsPerformance = () => {
   const { applicationId = '' } = useParams();
@@ -105,7 +90,10 @@ const ApplicationDetailsPerformance = () => {
     for (const metric of applicationSummaryMetrics?.performance ?? []) {
       const defKey =
         apiMetricNameToDefKey[metric.metric_name] ?? metric.metric_name;
-      map[defKey] = toTimelineData(metric.values, metric.metric_name);
+      map[defKey] = toTimelineData(
+        metric.values,
+        scalarMetrics.has(metric.metric_name)
+      );
     }
     return map;
   }, [applicationSummaryMetrics?.performance]);

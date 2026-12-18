@@ -21,6 +21,9 @@ prompt = sys.stdin.read()
 log = os.environ["FAKE_CLAUDE_LOG"]
 open(log, "w").write(json.dumps({{"args": args, "prompt": prompt, "key": os.environ.get("ANTHROPIC_API_KEY")}}))
 mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
+if mode == "max_turns":
+    print(json.dumps({{"is_error": False, "subtype": "error_max_turns", "num_turns": 2}}))
+    sys.exit(0)
 if mode == "fail":
     print(json.dumps({{"is_error": True, "result": "not logged in"}}))
     sys.exit(1)
@@ -170,3 +173,28 @@ def test_the_config_reads_the_settings(monkeypatch, tmp_path):
     assert config.judge_enabled() and config.failures_enabled()  # auto: the command is there, no key is needed
     monkeypatch.setenv("SCOPE_LITE_CLAUDE_BIN", str(Path(tmp_path) / "missing"))
     assert not LiteConfig.from_env().failures_enabled()
+
+
+def test_with_tools_the_command_gets_only_those_tools_a_turn_limit_and_nothing_of_the_host(fake, tmp_path):
+    workdir = tmp_path / "evidence"
+    workdir.mkdir()
+    fake.run("q", "s", tools=("Read", "Grep"), max_turns=7, workdir=workdir)
+    args = fake.log()["args"]
+    assert args[args.index("--tools") + 1] == "Read,Grep"
+    assert args[args.index("--allowedTools") + 1] == "Read,Grep"
+    assert args[args.index("--max-turns") + 1] == "7"
+    assert "--strict-mcp-config" in args
+    assert args[args.index("--setting-sources") + 1] == ""
+
+
+def test_without_tools_a_turn_limit_is_ignored(fake):
+    fake.run("q", max_turns=9)
+    args = fake.log()["args"]
+    assert args[args.index("--max-turns") + 1] == "1"
+    assert "--allowedTools" not in args
+
+
+def test_running_out_of_turns_is_an_error_that_says_so(fake, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "max_turns")
+    with pytest.raises(ClaudeCLIError, match="all its turns"):
+        fake.run("q", tools=("Read",), max_turns=2)

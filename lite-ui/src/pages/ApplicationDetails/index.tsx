@@ -8,6 +8,8 @@ import { useParams } from 'react-router-dom';
 import {
   ApplicationOverview,
   ApplicationProtocolImpact,
+  ProtocolBenefits,
+  ProtocolBenefitsSummary,
   PageWithTitle,
   StaticTopology
 } from '@/components';
@@ -37,22 +39,39 @@ const ApplicationDetails = () => {
           }}
         >
           <ApplicationOverview applicationId={applicationId} />
-          <Stack direction={'column'} gap={'16px'} sx={{ flexShrink: 0, width: '100%' }}>
-            <Stack direction={'column'} gap={'4px'}>
-              <Typography
-                variant={'captionSemibold'}
-                sx={{ color: theme.palette.vars.baseTextWeak }}
-              >
-                COGNITION PROTOCOLS
-              </Typography>
-              <Typography variant={'h6'}>Protocol Impact</Typography>
+          <Stack
+            direction={'column'}
+            gap={'16px'}
+            sx={{ flexShrink: 0, width: '100%' }}
+          >
+            <Stack
+              direction={'row'}
+              alignItems={'flex-end'}
+              justifyContent={'space-between'}
+              gap={'16px'}
+            >
+              <Stack direction={'column'} gap={'4px'}>
+                <Typography
+                  variant={'captionSemibold'}
+                  sx={{ color: theme.palette.vars.baseTextWeak }}
+                >
+                  COGNITION PROTOCOLS
+                </Typography>
+                <Typography variant={'h6'}>Protocol Impact</Typography>
+              </Stack>
+              <ProtocolBenefits applicationId={applicationId} />
             </Stack>
             <ApplicationProtocolImpact applicationId={applicationId} />
+            <ProtocolBenefitsSummary applicationId={applicationId} />
           </Stack>
           <Stack
             direction={'column'}
             gap={'16px'}
-            sx={{ flex: { xs: '0 0 auto', lg: 1 }, width: '100%', minHeight: { lg: 0 } }}
+            sx={{
+              flex: { xs: '0 0 auto', lg: 1 },
+              width: '100%',
+              minHeight: { lg: 0 }
+            }}
           >
             <Typography variant={'h6'}>Multi-agent system Topology</Typography>
             <Box

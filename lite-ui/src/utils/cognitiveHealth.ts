@@ -28,13 +28,18 @@ const CONFIDENCE_RANK: Record<CognitiveFailureConfidence, number> = {
   high: 2
 };
 
-// How much a session weighs on the health score, by the confidence of its most
-// confident failure: a session without any failure weighs nothing.
+// How much a failure weighs on the health score, by its confidence. Even a high
+// confidence failure does not weigh 1: a session with a failure still partly
+// worked, so a run where every session fails stays above 0.
 const SEVERITY: Record<CognitiveFailureConfidence, number> = {
-  low: 1 / 3,
-  medium: 2 / 3,
-  high: 1
+  low: 0.1,
+  medium: 0.35,
+  high: 0.7
 };
+
+// A risk is a failure that could happen, not one that did: it weighs half as
+// much as a detection of the same confidence.
+const RISK_FACTOR = 0.5;
 
 // Lowest score of each status.
 const STATUSES: { minScore: number; status: string }[] = [
@@ -55,20 +60,19 @@ const failuresOf = (
   session: SessionWithCognitionProtocols
 ): CognitiveFailure[] => session.cognitiveFailures ?? [];
 
-const topConfidence = (failures: CognitiveFailure[]) =>
-  failures.reduce<CognitiveFailureConfidence | null>(
-    (top, failure) =>
-      top === null || CONFIDENCE_RANK[failure.confidence] > CONFIDENCE_RANK[top]
-        ? failure.confidence
-        : top,
-    null
-  );
+const failureWeight = (failure: CognitiveFailure): number =>
+  SEVERITY[failure.confidence] * (failure.level === 'risk' ? RISK_FACTOR : 1);
+
+// A session weighs as much as its heaviest failure, not the sum of them.
+const sessionWeight = (session: SessionWithCognitionProtocols): number =>
+  Math.max(0, ...failuresOf(session).map(failureWeight));
 
 /**
- * Health score, from 0 (every session has a high confidence failure) to 100 (no
- * session has a failure): 100 minus the average weight of the sessions, a
- * session weighing by the confidence of its most confident failure (low: 1/3,
- * medium: 2/3, high: 1). `null` without sessions.
+ * Health score, from 100 (no session has a failure) down to 30 when every
+ * session has a high confidence detection: 100 minus the average weight of the
+ * sessions. A session weighs as much as its heaviest failure: by confidence
+ * (low: 0.1, medium: 0.35, high: 0.7), halved for a risk (a failure that could
+ * happen) as opposed to a detection (one that did). `null` without sessions.
  */
 export const computeHealthScore = (
   sessions: SessionWithCognitionProtocols[]
@@ -76,10 +80,10 @@ export const computeHealthScore = (
   if (sessions.length === 0) {
     return null;
   }
-  const weight = sessions.reduce((sum, session) => {
-    const top = topConfidence(failuresOf(session));
-    return sum + (top === null ? 0 : SEVERITY[top]);
-  }, 0);
+  const weight = sessions.reduce(
+    (sum, session) => sum + sessionWeight(session),
+    0
+  );
   return Math.round(100 * (1 - weight / sessions.length));
 };
 

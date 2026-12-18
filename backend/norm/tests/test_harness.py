@@ -191,6 +191,26 @@ def test_claude_tool_content_from_tool_result_log_and_tool_output_event():
     assert set(call_io(bare, tool).values()) == {"(no content recorded)"}
 
 
+def test_claude_tool_output_falls_back_to_the_result_the_span_carries():
+    # Skill has no `tool.output` event: its small result is in the span's `new_context`
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    span = next(r for r in traces if r["SpanName"] == "claude_code.tool")
+    span["SpanAttributes"]["new_context"] = (
+        '[TOOL RESULT: Skill]\n{"success":true,"commandName":"accord-initiator"}'
+    )
+    approved = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(approved, "ToolCall")
+    assert call_io(approved, tool)["hasFinalState"] == '{"success":true,"commandName":"accord-initiator"}'
+    # content stays off by default
+    assert "accord-initiator" not in repr(normalize_harness("test", traces=traces, logs=logs).nodes)
+    # the `tool.output` event is still preferred when there is one
+    span["Events.Name"] = ["tool.output"]
+    span["Events.Attributes"] = [{"output": "the real output"}]
+    approved = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(approved, "ToolCall")
+    assert call_io(approved, tool)["hasFinalState"] == "the real output"
+
+
 def test_claude_llm_call_output_from_detailed_trace_model_output():
     traces = deepcopy(fixture("claude_traces"))
     llm = next(r for r in traces if r["SpanName"] == "claude_code.llm_request")

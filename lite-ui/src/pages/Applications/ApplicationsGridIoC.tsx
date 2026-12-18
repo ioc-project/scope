@@ -7,7 +7,7 @@ import { parseTimestamp } from '@/utils/dateUtils';
 import {
   MenuItem,
   Select,
-  Grid,
+  Box,
   Stack,
   Typography,
   FormControl,
@@ -22,8 +22,6 @@ import {
 } from '@/common/constants';
 import { SearchInput, Spinner } from '@open-ui-kit/core';
 import { useMemo, useState } from 'react';
-
-const size = { xxl: 2, xl: 3, lg: 4, md: 3 };
 
 export const ApplicationsGridIoC = () => {
   const theme = useTheme();
@@ -49,8 +47,8 @@ export const ApplicationsGridIoC = () => {
             );
           }
           return (
-            new Date(a.timestamp ?? 0).getTime() -
-            new Date(b.timestamp ?? 0).getTime()
+            (parseTimestamp(a.timestamp)?.getTime() ?? 0) -
+            (parseTimestamp(b.timestamp)?.getTime() ?? 0)
           );
         }),
     [data?.applications, queryFilter, sortBy]
@@ -117,13 +115,19 @@ export const ApplicationsGridIoC = () => {
           </Select>
         </FormControl>
       </Stack>
-      <Grid container spacing={'16px'}>
+      <Box
+        sx={{
+          display: 'grid',
+          gap: '16px',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(370px, 1fr))'
+        }}
+      >
         {applications.map((application) => (
-          <Grid size={size} key={application.applicationName}>
+          <Box key={application.applicationName} sx={{ minWidth: 0 }}>
             <ApplicationCard application={application} />
-          </Grid>
+          </Box>
         ))}
-      </Grid>
+      </Box>
     </Stack>
   );
 };

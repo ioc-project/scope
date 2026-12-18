@@ -4,6 +4,10 @@ A lighter dashboard for SCOPE: a standalone React app (Vite, MUI) that shows app
 sessions, quality and performance metrics, cognitive failures and the knowledge graph of a session.
 It is separate from [`ui/`](../ui) and talks to the same REST API.
 
+On Cognitive Health, Quality and Performance, click a session in the sessions table to open its
+conversation, cost, token usage and duration in a right-side drawer. The expand button opens the full
+session details page, whose Back link returns to the originating page.
+
 Originally written by Paul Sterpu ([@psterpu-c](https://github.com/psterpu-c)).
 
 ## Run it

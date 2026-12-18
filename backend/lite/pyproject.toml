@@ -1,0 +1,139 @@
+#  Copyright (c) 2026 Cisco Systems, Inc. and its affiliates
+#  SPDX-License-Identifier: Apache-2.0
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ioc-scope-lite"
+version = "0.1.5"
+authors = [
+    { name = "Outshift Open", email = "oss-github@cisco.com" }
+]
+license = "Apache-2.0"
+description = "SCOPE Lite: a single host daemon that normalizes OTel sessions into a graph and runs MCE and failure-detection jobs on a thread pool"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    # The SCOPE libraries (norm, api, mce, retention, symbolic-extractor, failure-detection,
+    # cognition-protocols-worker, worker-base) and the two protocol metric packages are bundled in
+    # this wheel (see [tool.hatch.build.targets.wheel.force-include]); this lists their third-party
+    # dependencies, so keep it in step with their pyproject.toml files.
+    "ioc-scope-ontology[models,verify]>=1.2.0",
+    "ioc-concord~=0.1.0",
+    "neo4j>=6.3.1",
+    "rdflib>=7.0.0",
+    "pyshacl>=0.25.0",
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.13.1",
+    "python-dotenv>=1.2.1",
+    "requests>=2.32.5",
+    "packaging>=26.0",
+    "numpy>=2.3.5",
+    "pandas>=1.5.0",
+    "networkx>=3.0.0",
+    "click>=8.0.0",
+    "typer>=0.9.0",
+    "fastapi>=0.129.0",
+    "uvicorn>=0.41.0",
+    "sqlalchemy>=2.0.46",
+    "redis>=5.0.0",
+    "clickhouse-connect>=0.11.0",
+    "aio_pika>=8.0.0",
+    "pika>=1.3.0",
+    "langchain-core>=1.8.5",
+    "langchain-openai>=1.8.5",
+    "opentelemetry-proto>=1.20",
+    "grpcio>=1.60",
+    "openai>=1.0.0",
+    "pyyaml>=6.0.0",
+    # Of the DeepEval metric provider bundled below.
+    "deepeval>=3.3.9",
+    "instructor>=1.11.3",
+]
+
+[project.scripts]
+scope-lite = "scope_lite.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "ruff<=0.15.22",
+]
+
+# In the uv workspace the libraries are installed editable from their sources, so tests run against the
+# working tree. The published wheel does not carry this group: it bundles them instead.
+[dependency-groups]
+workspace = [
+    "ioc-scope-norm[graph]",
+    "ioc-scope-api",
+    "ioc-scope-mce-client",
+    "ioc-scope-mce-provider-deepeval",
+    "ioc-scope-mce-provider-native",
+    "ioc-scope-mce-provider-sdk",
+    "ioc-scope-retention",
+    "symbolic-extractor",
+    "failure-detection",
+    "cognition-protocols-worker",
+]
+
+[tool.uv]
+default-groups = ["workspace"]
+
+[tool.uv.sources]
+ioc-scope-norm = { workspace = true }
+ioc-scope-api = { workspace = true }
+ioc-scope-mce-client = { workspace = true }
+ioc-scope-mce-provider-deepeval = { workspace = true }
+ioc-scope-mce-provider-native = { workspace = true }
+ioc-scope-mce-provider-sdk = { workspace = true }
+ioc-scope-retention = { workspace = true }
+symbolic-extractor = { workspace = true }
+failure-detection = { workspace = true }
+cognition-protocols-worker = { workspace = true }
+
+# The SCOPE libraries are copied into the wheel from their sibling directories, so the wheel needs no
+# git or workspace references. Build the wheel only (`uv build --wheel`): the paths are relative to
+# this directory, so a wheel built from an sdist would miss them.
+[tool.hatch.build.targets.wheel]
+packages = ["src/scope_lite"]
+exclude = ["**/__pycache__", "*.pyc"]
+# The built Lite UI is gitignored; scripts/bundle_ui.sh puts it here before the wheel is built.
+artifacts = ["src/scope_lite/ui_dist"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"../norm/src/norm" = "norm"
+"../api/scope" = "scope"
+"../retention/src/scope_retention" = "scope_retention"
+"../symbolic-extractor/src/symbolic_extractor" = "symbolic_extractor"
+"../failure-detection/src/failure_detection" = "failure_detection"
+"../workers/cognition-protocols-worker/src/cognition_protocols_worker" = "cognition_protocols_worker"
+"../worker-base/src/worker_base" = "worker_base"
+# `mce` is a namespace shared by mce-core, mce-helper and mce-client: each part is placed on its own.
+"../mce/mce-core/src/mce" = "mce"
+"../mce/mce-helper/src/mce/helper" = "mce/helper"
+"../mce/mce-client/src/mce/api" = "mce/api"
+"../mce/mce-client/src/mce/cli" = "mce/cli"
+"../mce/mce-client/src/mce/client" = "mce/client"
+# The providers of the metrics MCE computes: without them it discovers none.
+"../mce/mce-provider-deepeval/src/mce/providers/deepeval" = "mce/providers/deepeval"
+"../mce/mce-provider-native/src/mce/providers/native" = "mce/providers/native"
+"../mce/mce-provider-sdk/src/mce/providers/sdk" = "mce/providers/sdk"
+# Copied from github.com/ioc-project/cognition-protocols (protocols/{accord,concord}/mce-metrics, 45dd6cf).
+"vendor/accord_mce_metrics" = "accord_mce_metrics"
+"vendor/concord_mce_metrics" = "concord_mce_metrics"
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["vendor"]  # copied from the cognition-protocols repository: linted there
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+python_files = "test_*.py"

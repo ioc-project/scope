@@ -13,53 +13,12 @@ export const COGNITIVE_FAILURE_PROTOCOL_RESPONSES: Record<
   string,
   CognitiveFailureProtocolResponse
 > = {
-  'IR-1': {
+  // ACCORD: agreeing on what is asked and what the terms mean before acting.
+  'CE-1': {
     protocol: 'ACCORD',
-    title: 'Lock the shared request',
+    title: 'Check against the locked contract',
     description:
-      "Accord turns the traveler's request into a shared intent contract so each agent keeps the same destinations, dates, and constraints. The final response is checked against the locked request before it is returned."
-  },
-  'IC-1': {
-    protocol: 'ACCORD',
-    title: 'Keep commitments visible',
-    description:
-      'Accord records each commitment as an open obligation and reminds the agent of it until it is fulfilled or explicitly cancelled.'
-  },
-  'IE-1': {
-    protocol: 'CONCORD',
-    title: 'Require evidence for claims',
-    description:
-      'Concord asks the agent to attach the source of each factual claim and flags answers that are not backed by a tool result.'
-  },
-  'IC-2': {
-    protocol: 'ACCORD',
-    title: 'Re-plan on changed context',
-    description:
-      'Accord detects changes to the locked request and triggers a plan revision before the next step is executed.'
-  },
-  'DR-1': {
-    protocol: 'CONCORD',
-    title: 'Share a common vocabulary',
-    description:
-      'Concord attaches shared definitions to the terms exchanged between agents so that both sides resolve them the same way.'
-  },
-  'DC-4': {
-    protocol: 'CONCORD',
-    title: 'Advertise agent capabilities',
-    description:
-      'Concord keeps a verified capability registry so tasks are delegated to the peer that can actually perform them.'
-  },
-  'DE-1': {
-    protocol: 'CONCORD',
-    title: 'Route by knowledge ownership',
-    description:
-      'Concord tracks which agent owns which knowledge and routes queries, and weighs replies, accordingly.'
-  },
-  'DC-3': {
-    protocol: 'ACCORD',
-    title: 'Turn positions into proposals',
-    description:
-      'Accord requires negotiations to end in an explicit proposal that both agents accept or reject.'
+      'Accord fixes a verifiable objective and its acceptance checks in the locked contract, and a cross-checker verifies the result against them, so a conclusion is not accepted without the evidence the checks ask for.'
   },
   'CR-1': {
     protocol: 'ACCORD',
@@ -67,11 +26,18 @@ export const COGNITIVE_FAILURE_PROTOCOL_RESPONSES: Record<
     description:
       'Accord has the team confirm a single task definition before any agent starts working on it.'
   },
-  'CC-2': {
+  'DR-1': {
     protocol: 'ACCORD',
-    title: 'Hold the goal together',
+    title: 'Share a common vocabulary',
     description:
-      'Accord maintains a shared goal state that every agent reads and updates, so sub-goals stay aligned with the collective goal.'
+      'Accord pins down the terms the agents exchange in a glossary, so that every agent resolves them the same way.'
+  },
+  // CONCORD: reaching one outcome that every agent accepts.
+  'DC-3': {
+    protocol: 'CONCORD',
+    title: 'Turn a disagreement into one accepted outcome',
+    description:
+      'Concord turns the positions of the agents into candidates that every agent scores, repairs the ones that fall short, and commits only an outcome that all of them accept.'
   },
   'CC-3': {
     protocol: 'CONCORD',
@@ -79,11 +45,11 @@ export const COGNITIVE_FAILURE_PROTOCOL_RESPONSES: Record<
     description:
       'Concord blocks the final answer until conflicts between sub-agent results are resolved or surfaced.'
   },
-  'CE-1': {
+  'CS-1': {
     protocol: 'CONCORD',
-    title: 'Verify as a team',
+    title: 'Score against your own anchors',
     description:
-      'Concord adds a collective verification step that checks the final output against every agent’s findings.'
+      'Concord has each agent state what it would reject and what it would accept before it sees the others’ proposals, and score every candidate against those anchors, so an agent cannot just echo the group.'
   }
 };
 

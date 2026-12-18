@@ -360,3 +360,47 @@ def test_fetch_fills_partial_conversation_from_llm_spans_and_normalizes_tool_spa
     assert result["tool_spans"][0]["toolArguments"] == '{"q": "math"}'
     assert result["tool_spans"][0]["toolOutput"] == "calculator failed"
     assert result["tool_spans"][0]["contains_error"] is True
+
+
+def test_fetch_tags_llm_and_tool_spans_with_the_agent_call_that_has_them() -> None:
+    class OwnersConnector:
+        def ensure_connected(self) -> None:
+            return None
+
+        def execute(self, query: str, params: dict):
+            if "collect(DISTINCT ac)" in query:
+                return [
+                    {
+                        "s": {"sessionId": "sess"},
+                        "agent_calls": [{"id": "a-1"}],
+                        "llm_calls": [{"id": "l-1"}],
+                        "tool_calls": [
+                            {"id": "t-1", "parentSpanId": "lost"},
+                            {"id": "t-2"},
+                        ],
+                        "processing_calls": [],
+                    }
+                ]
+            if "hasLLMCall|hasToolCall" in query:
+                return [
+                    {"agentCallId": "a-1", "callId": "t-1"},
+                    {"agentCallId": "a-1", "callId": "l-1"},
+                ]
+            return []
+
+    result = SCOPEKGProvider(db=OwnersConnector()).fetch("sess", None)
+    tools = {t["id"]: t for t in result["tool_spans"]}
+    assert tools["t-1"]["agentCallId"] == "a-1"
+    assert result["llm_spans"][0]["agentCallId"] == "a-1"
+    assert "agentCallId" not in tools["t-2"]  # no edge: nothing is invented
+
+
+def test_fetch_survives_a_failing_owners_query() -> None:
+    class Failing(FakeConnector):
+        def execute(self, query: str, params: dict):
+            if "hasLLMCall|hasToolCall" in query:
+                raise RuntimeError("down")
+            return super().execute(query, params)
+
+    result = SCOPEKGProvider(db=Failing()).fetch("session-1", None)
+    assert result["tool_spans"] and "agentCallId" not in result["tool_spans"][0]

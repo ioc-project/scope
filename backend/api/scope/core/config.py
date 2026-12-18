@@ -512,7 +512,12 @@ class Settings(BaseSettings):
     NEO4J_DATABASE: str = os.getenv("NEO4J_DATABASE", "neo4j")
 
     CACHE_REDIS_URL: str = os.getenv("CACHE_REDIS_URL", "redis://localhost:6379/0")
-    CACHE_ENABLED: bool = os.getenv("CACHE_ENABLED", "true").lower() == "true"
+    CACHE_ENABLED: bool = os.getenv("CACHE_ENABLED", "false").strip().lower() in (
+        "1",
+        "true",
+        "on",
+        "yes",
+    )
     CACHE_TTL_SECONDS: int = int(os.getenv("CACHE_TTL_SECONDS", "55"))
 
     METRIC_CATEGORIES: Dict[str, Dict[str, dict]] = _DEFAULT_METRIC_CATEGORIES

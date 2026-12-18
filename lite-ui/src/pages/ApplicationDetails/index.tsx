@@ -3,91 +3,86 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useMemo } from 'react';
 import { Box, Stack, Typography, useTheme } from '@mui/material';
 import { useParams } from 'react-router-dom';
 import {
   ApplicationOverview,
   ApplicationProtocolImpact,
+  ProtocolBenefits,
+  ProtocolBenefitsSummary,
   PageWithTitle,
   StaticTopology
 } from '@/components';
-import { useApplicationsIoC } from '@/api/scopeApi';
+import { ApplicationHeader } from '@/components/ApplicationHeader';
 import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
-import { PATHS } from '@/routes/routes.tsx';
-import type { Application } from '@/types/scope.type';
 
 const ApplicationDetails = () => {
   const theme = useTheme();
-  const { applicationId } = useParams();
-
-  const { data: applicationList } = useApplicationsIoC();
-  const applicationDescription =
-    applicationList?.applications.find(
-      (application: Application) =>
-        application.applicationName === applicationId
-    )?.description ?? '';
-
-  const breadcrumbItems = useMemo(
-    () => [
-      { text: 'Applications', link: PATHS.applications },
-      {
-        text: applicationId ?? '',
-        link: PATHS.application.replace(
-          ':applicationId',
-          encodeURIComponent(applicationId ?? '')
-        )
-      }
-    ],
-    [applicationId]
-  );
+  const { applicationId = '' } = useParams();
 
   return (
     <Box sx={pageGradientBottomSx}>
       <PageWithTitle
-        title={
-          <Stack direction={'column'} alignItems={'flex-start'} gap={'4px'}>
-            <Typography
-              variant={'h5'}
-              sx={{
-                color: theme.palette.vars.interactivePrimaryDefaultDefault
-              }}
-            >
-              {applicationId ?? ''}
-            </Typography>
-            {applicationDescription && (
-              <Typography variant={'body2'}>
-                {applicationDescription}
-              </Typography>
-            )}
-          </Stack>
-        }
-        breadcrumbItems={breadcrumbItems}
+        title={<ApplicationHeader applicationId={applicationId} />}
+        showBreadcrumbs={false}
         sx={pageGradientContentSx}
       >
-        <Stack direction={'column'} gap={'32px'} sx={{ height: '100%' }}>
-          <ApplicationOverview applicationId={applicationId ?? ''} />
-          <Stack direction={'column'} gap={'16px'}>
-            <Stack direction={'column'} gap={'4px'}>
-              <Typography
-                variant={'captionSemibold'}
-                sx={{ color: theme.palette.vars.baseTextWeak }}
-              >
-                COGNITION PROTOCOLS
-              </Typography>
-              <Typography variant={'h6'}>Protocol Impact</Typography>
+        <Stack
+          direction={'column'}
+          gap={{ xs: '24px', lg: '32px' }}
+          sx={{
+            width: '100%',
+            maxWidth: '100%',
+            minWidth: 0,
+            height: { xs: 'auto', lg: '100%' },
+            minHeight: { lg: 0 }
+          }}
+        >
+          <ApplicationOverview applicationId={applicationId} />
+          <Stack
+            direction={'column'}
+            gap={'16px'}
+            sx={{ flexShrink: 0, width: '100%' }}
+          >
+            <Stack
+              direction={'row'}
+              alignItems={'flex-end'}
+              justifyContent={'space-between'}
+              gap={'16px'}
+            >
+              <Stack direction={'column'} gap={'4px'}>
+                <Typography
+                  variant={'captionSemibold'}
+                  sx={{ color: theme.palette.vars.baseTextWeak }}
+                >
+                  COGNITION PROTOCOLS
+                </Typography>
+                <Typography variant={'h6'}>Protocol Impact</Typography>
+              </Stack>
+              <ProtocolBenefits applicationId={applicationId} />
             </Stack>
-            <ApplicationProtocolImpact applicationId={applicationId ?? ''} />
+            <ApplicationProtocolImpact applicationId={applicationId} />
+            <ProtocolBenefitsSummary applicationId={applicationId} />
           </Stack>
-          <Stack direction={'column'} gap={'16px'} sx={{ flex: 1 }}>
+          <Stack
+            direction={'column'}
+            gap={'16px'}
+            sx={{
+              flex: { xs: '0 0 auto', lg: 1 },
+              width: '100%',
+              minHeight: { lg: 0 }
+            }}
+          >
             <Typography variant={'h6'}>Multi-agent system Topology</Typography>
             <Box
               sx={{
-                flex: 1,
-                minHeight: 500,
+                flex: { xs: '0 0 auto', lg: 1 },
+                height: { xs: 420, lg: 'auto' },
+                minHeight: { xs: 420, lg: 500 },
                 width: '100%',
-                maxWidth: '1260px',
+                maxWidth: { xs: '100%', lg: '1260px' },
                 alignSelf: 'center',
+                overflow: 'hidden',
                 borderRadius: '8px'
               }}
             >

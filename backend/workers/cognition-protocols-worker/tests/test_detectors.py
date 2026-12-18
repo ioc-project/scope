@@ -136,3 +136,74 @@ ACCORD_CLASH = SkillProtocolDetector("accord", "l9-clash-")
 
 def factory():
     return SkillProtocolDetector("factory-made", "l9-fact-")
+
+
+def _tool(tool, arguments, parent="a1"):
+    return {
+        "parentSpanId": parent,
+        "toolName": f"{tool} [harness:tool]",
+        "toolArguments": arguments,
+    }
+
+
+def test_skills_installed_without_the_l9_prefix_are_seen_through_each_harnesses_tools():
+    context = {
+        "agent_spans": AGENTS,
+        "llm_spans": [],
+        "tool_spans": [
+            _tool("Skill", '{"skill":"accord-initiator"}'),
+            _tool("read_skill", '{"name": "accord-receiver"}', "a2"),
+            _tool(
+                "exec_command",
+                '{"cmd":"cat /home/x/.agents/skills/accord-receiver/SKILL.md"}',
+                "a2",
+            ),
+            _tool(
+                "Bash",
+                '{"command":"python3 /home/x/.claude/skills/accord-initiator/scripts/accord_initiator.py init"}',
+            ),
+            # not a use of the skill: only listing its folder, or an unrelated skill
+            _tool(
+                "Bash",
+                '{"command":"ls /home/x/.claude/skills/accord-initiator/scripts/"}',
+            ),
+            _tool("Skill", '{"skill":"triage-protocol"}'),
+        ],
+    }
+    accord = detect(context, builtin_detectors())["accord"]
+    assert (
+        accord.enabled and accord.activated and accord.enabled_evidence == "activation"
+    )
+    assert accord.activated_by_agent == {
+        "sre": ["accord-initiator"],
+        "db": ["accord-receiver"],
+    }
+    assert not detect(context, builtin_detectors())["concord"].activated
+
+
+def test_the_tool_label_the_normalizer_adds_does_not_hide_activate_skill():
+    context = {
+        "agent_spans": AGENTS,
+        "llm_spans": [],
+        "tool_spans": [_tool("activate_skill", '{"name": "l9-accord-initiator"}')],
+    }
+    assert detect(context, builtin_detectors())["accord"].activated_by_agent == {
+        "sre": ["l9-accord-initiator"]
+    }
+
+
+def test_a_span_belongs_to_the_agent_call_the_graph_links_it_to():
+    from cognition_protocols_worker.detectors.base import SessionSpans
+
+    agents = [
+        {"id": "ac-1", "spanId": "s-1", "agentName": "agent1"},
+        {"id": "ac-2", "spanId": None, "agentName": "agent2"},
+    ]
+    spans = SessionSpans.of({"agent_spans": agents})
+    # Codex's tool span has an OTel parent that is no agent span, but the graph links it to the agent call.
+    assert spans.agent_of({"agentCallId": "ac-2", "parentSpanId": "lost"}) == "agent2"
+    # The graph wins over the OTel parent.
+    assert spans.agent_of({"agentCallId": "ac-2", "parentSpanId": "s-1"}) == "agent2"
+    # Without a graph link, the OTel parent still resolves.
+    assert spans.agent_of({"parentSpanId": "s-1"}) == "agent1"
+    assert spans.agent_of({"parentSpanId": "lost"}) == "unknown"

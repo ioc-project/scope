@@ -50,17 +50,29 @@ const Tags = ({ tags, minDisplayed = 1 }: TagsProps) => {
       gap="10px"
       flexDirection="row"
       alignItems={'center'}
-      sx={{ cursor: 'pointer' }}
+      sx={{ cursor: 'pointer', minWidth: 0, maxWidth: '100%' }}
     >
       {displayedTags.map((tag) => (
-        <Tag
+        <Tooltip
           key={tag.name}
-          sx={{ backgroundColor: theme.palette.vars.controlBackgroundMedium }}
-          size={GeneralSize.Medium}
-          icon={isValidElement(tag?.icon) ? tag.icon : undefined}
+          title={tag.name}
+          placement={'top'}
+          slotProps={{ tooltip: { sx: { maxWidth: 500 } } }}
         >
-          {tag.name}
-        </Tag>
+          <Box sx={{ display: 'flex', minWidth: 0, maxWidth: '100%' }}>
+            <Tag
+              sx={{
+                backgroundColor: theme.palette.vars.controlBackgroundMedium,
+                minWidth: 0,
+                maxWidth: '100%'
+              }}
+              size={GeneralSize.Medium}
+              icon={isValidElement(tag?.icon) ? tag.icon : undefined}
+            >
+              {tag.name}
+            </Tag>
+          </Box>
+        </Tooltip>
       ))}
       {overflowTags.length > 0 && (
         <Tooltip
@@ -68,7 +80,7 @@ const Tags = ({ tags, minDisplayed = 1 }: TagsProps) => {
           placement={'top'}
           slotProps={{ tooltip: { sx: { maxWidth: 500 } } }}
         >
-          <Box>
+          <Box sx={{ flexShrink: 0 }}>
             <Tag
               color={defaultColor}
               size={GeneralSize.Medium}

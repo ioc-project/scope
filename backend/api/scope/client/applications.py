@@ -323,6 +323,34 @@ def _get_applications_from_clickhouse_multiquery(
     return ApplicationsResponse(applications=items)
 
 
+def _application_cost_dollars(
+    db: Connector, session_ids: list[str], total_tokens: int
+) -> float:
+    """What an application cost, in dollars: the sum of its sessions' ``Cost`` metric.
+
+    That metric is the cost the harness reported for the session's calls, with the real model price and the cache
+    discount. A session with no ``Cost`` result is estimated from its tokens at ``COST_PER_TOKEN``, a flat price with
+    no cache discount, so the estimate is only a stand-in. Without the sessions' rows (the query failed), the whole
+    application is estimated from ``total_tokens``.
+    """
+    stmt, params = ui_queries.session_costs_query(session_ids=session_ids)
+    try:
+        rows = db.execute(stmt, params)
+    except Exception as exc:
+        logger.error("session cost query failed: %s", exc)
+        rows = []
+    if not rows:
+        return float(total_tokens) * COST_PER_TOKEN
+    total = 0.0
+    for row in rows:
+        cost = row.get("cost")
+        if isinstance(cost, Real) and not isinstance(cost, bool):
+            total += float(cost)
+        else:
+            total += float(row.get("tokens") or 0.0) * COST_PER_TOKEN
+    return total
+
+
 def _get_applications_multiquery(
     db: Connector,
     dialect: Dialect,
@@ -514,7 +542,7 @@ def _get_applications_multiquery(
                 version=1,
                 description=description,
                 cost=float(total_tokens),
-                costDollars=float(total_tokens) * COST_PER_TOKEN,
+                costDollars=_application_cost_dollars(db, session_ids, total_tokens),
                 timestamp=timestamp,
                 llms=llms,
                 agents=agents,
@@ -526,6 +554,28 @@ def _get_applications_multiquery(
         )
 
     return ApplicationsResponse(applications=items)
+
+
+def _add_display_names(db: Connector, items: list[ApplicationItem]) -> None:
+    """Set each application's ``displayName`` from its MAS node's ``name`` (when that is not the id)."""
+    if not items:
+        return
+    try:
+        rows = db.execute(
+            "MATCH (m:MAS) WHERE m.id IN $ids RETURN m.id AS id, m.name AS name",
+            {"ids": [item.applicationName for item in items]},
+        )
+    except Exception:  # the id is a fine fallback: a name lookup must not fail the list
+        return
+    names = {}
+    for row in rows:
+        key, name = (
+            (row["id"], row["name"]) if isinstance(row, dict) else (row[0], row[1])
+        )
+        if name and name != key:
+            names[str(key)] = str(name)
+    for item in items:
+        item.displayName = names.get(item.applicationName, "")
 
 
 def _get_applications(
@@ -664,7 +714,7 @@ def _get_applications(
                 version=1,
                 description=description,
                 cost=float(total_tokens),
-                costDollars=float(total_tokens) * COST_PER_TOKEN,
+                costDollars=_application_cost_dollars(db, session_ids, total_tokens),
                 timestamp=timestamp,
                 llms=llms,
                 agents=agents,
@@ -675,6 +725,7 @@ def _get_applications(
             )
         )
 
+    _add_display_names(db, items)
     return ApplicationsResponse(applications=items)
 
 

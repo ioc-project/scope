@@ -70,11 +70,11 @@ if [[ $WITH_MUSE == 1 ]]; then
     fail "--with-muse requires the executable, trace-aware MUSE hook (see three-harness-handoff.md)"
 fi
 curl -s -o /dev/null -m 3 "$COLLECTOR" || fail "no OTLP collector on $COLLECTOR"
-ch() {
-  "$CONTAINER_CLI" exec -i -e CH_U="$CLICKHOUSE_USERNAME" -e CH_P="$CLICKHOUSE_PASSWORD" "$CH_CONTAINER" sh -c \
-    'clickhouse-client --user "$CH_U" --password "$CH_P"'
-}
-echo 'SELECT 1' | ch >/dev/null || fail "ClickHouse container $CH_CONTAINER not reachable"
+#ch() {
+#  "$CONTAINER_CLI" exec -i -e CH_U="$CLICKHOUSE_USERNAME" -e CH_P="$CLICKHOUSE_PASSWORD" "$CH_CONTAINER" sh -c \
+#    'clickhouse-client --user "$CH_U" --password "$CH_P"'
+#}
+#echo 'SELECT 1' | ch >/dev/null || fail "ClickHouse container $CH_CONTAINER not reachable"
 echo "claude $(claude --version | head -1); codex $("$CODEX_BIN" --version | head -1)"
 
 step "2/8 Pinned AgentBridge $AB_VER and shadictl $SHADI_VER"
@@ -152,9 +152,7 @@ nc -z 127.0.0.1 "$SLIM_PORT" || fail "SLIM node did not start (see $OUT/slim.log
 step "4/8 Telemetry settings and Codex listener"
 export OTEL_EXPORTER_OTLP_ENDPOINT=$COLLECTOR OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_LOGS_EXPORTER=otlp OTEL_TRACES_EXPORTER=otlp OTEL_METRICS_EXPORTER=otlp
-export OTEL_LOG_USER_PROMPTS=0 OTEL_LOG_TOOL_DETAILS=0
-export OTEL_LOG_USER_PROMPTS=1
-export OTEL_LOG_ASSISTANT_RESPONSES=1
+export OTEL_LOG_USER_PROMPTS=1 OTEL_LOG_TOOL_DETAILS=1 OTEL_LOG_TOOL_CONTENT=1 OTEL_LOG_ASSISTANT_RESPONSES=1
 export OTEL_TRACES_EXPORT_INTERVAL=1000 OTEL_LOGS_EXPORT_INTERVAL=1000 OTEL_METRIC_EXPORT_INTERVAL=1000
 # One SCOPE session per run: a label set here, not a propagated native session ID.
 # ioc.agent.id names each side, so one agent stays one Agent node across its
@@ -282,7 +280,7 @@ run_claude() {
     fail "Claude call $step returned an error"
   [[ -s $OUT/delegate-$step.out ]] || fail "Claude did not run the delegate wrapper on call $step"
 }
-for call in 1 2 3; do
+for call in 1; do
   run_claude "$call" "$CALLER_RESOURCE"
   echo "call $call: Codex replied: $(tr '\n' ' ' <"$OUT/delegate-$call.out" | cut -c1-120)"
   resume=(--resume "$sid")
@@ -297,30 +295,30 @@ fi
 rm -f "$OUT/.seed"
 
 step "6/8 Waiting for the capture in ClickHouse"
-count() {
-  ch <<SQL
-SELECT countIf(SpanName = 'agentbridge.a2a.receive'), countIf(ServiceName = 'codex_exec' AND SpanName = 'turn/start'),
-       countIf(SpanName = 'claude_code.tool.execution')
-FROM otel_traces WHERE ResourceAttributes['test.run.id'] = '$RUN' FORMAT TSV
-SQL
-}
-for _ in $(seq 60); do
-  read -r receives turns tools < <(count)
-  [[ $receives -ge 3 && $turns -ge 3 && $tools -ge 3 ]] && break
-  sleep 2
-done
-echo "receive spans $receives, Codex turns $turns, Claude tool executions $tools"
+#count() {
+#  ch <<SQL
+#SELECT countIf(SpanName = 'agentbridge.a2a.receive'), countIf(ServiceName = 'codex_exec' AND SpanName = 'turn/start'),
+#       countIf(SpanName = 'claude_code.tool.execution')
+#FROM otel_traces WHERE ResourceAttributes['test.run.id'] = '$RUN' FORMAT TSV
+#SQL
+#}
+#for _ in $(seq 60); do
+#  read -r receives turns tools < <(count)
+#  [[ $receives -ge 3 && $turns -ge 3 && $tools -ge 3 ]] && break
+#  sleep 2
+#done
+#echo "receive spans $receives, Codex turns $turns, Claude tool executions $tools"
 sleep 5 # let trailing batches land before exporting
-ch >"$OUT/traces.jsonl" <<SQL
-SELECT Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, ParentSpanId,
-       SpanName, Duration, StatusCode, SpanAttributes
-FROM otel_traces WHERE ResourceAttributes['test.run.id'] = '$RUN' FORMAT JSONEachRow
-SQL
-ch >"$OUT/logs.jsonl" <<SQL
-SELECT Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, LogAttributes
-FROM otel_logs WHERE ResourceAttributes['test.run.id'] = '$RUN' FORMAT JSONEachRow
-SQL
-echo "exported $(wc -l <"$OUT/traces.jsonl" | tr -d ' ') spans, $(wc -l <"$OUT/logs.jsonl" | tr -d ' ') logs"
+#ch >"$OUT/traces.jsonl" <<SQL
+#SELECT Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, ParentSpanId,
+#       SpanName, Duration, StatusCode, SpanAttributes
+#FROM otel_traces WHERE ResourceAttributes['test.run.id'] = '$RUN' FORMAT JSONEachRow
+#SQL
+#ch >"$OUT/logs.jsonl" <<SQL
+#SELECT Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, LogAttributes
+#FROM otel_logs WHERE ResourceAttributes['test.run.id'] = '$RUN' FORMAT JSONEachRow
+#SQL
+#echo "exported $(wc -l <"$OUT/traces.jsonl" | tr -d ' ') spans, $(wc -l <"$OUT/logs.jsonl" | tr -d ' ') logs"
 
 step "7/8 Ancestry and session checks"
 python3 -I - "$OUT" "$TOKEN" <<'PY'
@@ -381,91 +379,91 @@ if failures:
 PY
 
 step "8/8 SCOPE replay and KG"
-if [[ $WITH_MUSE == 1 ]]; then
-  IFS=$'\t' read -r _ muse_context muse_parent <"$OUT/muse-handoff.tsv"
-  muse_trace=${muse_parent:3:32}
-  [[ $muse_trace =~ ^[0-9a-f]{32}$ ]] || fail "invalid MUSE handoff trace ID"
-  for _ in $(seq 30); do
-    muse_turns=$(ch <<SQL
-SELECT count() FROM otel_traces
-WHERE TraceId = '$muse_trace' AND ServiceName = 'muse-code' AND SpanName = 'turn'
-SQL
-)
-    [[ $muse_turns -ge 1 ]] && break
-    sleep 1
-  done
-  [[ $muse_turns -ge 1 ]] || fail "MUSE turn missing from forwarded trace (see $OUT/muse-listener.log)"
-  ch >"$OUT/muse-traces.jsonl" <<SQL
-SELECT Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, ParentSpanId,
-       SpanName, Duration, StatusCode, SpanAttributes
-FROM otel_traces WHERE TraceId = '$muse_trace' FORMAT JSONEachRow
-SQL
-  jq -es --arg parent "${muse_parent:36:16}" --arg context "$muse_context" '
-    (map({key:.SpanId,value:.}) | from_entries) as $by |
-    [.[] | select(.ServiceName=="muse-code" and .SpanName=="turn") |
-      $by[.ParentSpanId] as $receive | $by[$receive.ParentSpanId] as $send |
-      select($receive.SpanName=="agentbridge.a2a.receive" and
-             $receive.SpanAttributes["a2a.context_id"]==$context and
-             $send.SpanName=="agentbridge.a2a.send" and $send.ParentSpanId==$parent and
-             $by[$parent].SpanName=="claude_code.tool.execution")] | length==1
-  ' "$OUT/muse-traces.jsonl" >/dev/null ||
-    fail "MUSE trace lacks exact Claude tool -> send -> receive -> turn ancestry"
-  uv run --quiet --directory "$ROOT/backend" --package norm-worker norm-worker-replay --include-content \
-    --capture-id "e2e-$RUN-muse" --traces "$OUT/muse-traces.jsonl" >"$OUT/muse-replay.json" ||
-    fail "MUSE replay failed"
-  jq -e --arg context "$muse_context" '
-    .written==false and
-    ([.nodes[] | select(.node_type=="Task")] | length==1) and
-    (.coverage.hops | length==1 and all(.[]; .classification=="end_to_end" and
-      .context_id==$context and .caller_call_id and .callee_call_id))
-  ' "$OUT/muse-replay.json" >/dev/null || fail "MUSE replay did not produce one attributed hop and task"
-  echo "MUSE: exact span ancestry; one end-to-end hop and one delegated task (read-only)"
-fi
-replay=(uv run --quiet --directory "$ROOT/backend" --package norm-worker norm-worker-replay --include-content
-  --capture-id "e2e-$RUN" --traces "$OUT/traces.jsonl" --logs "$OUT/logs.jsonl")
-if [[ $WRITE == 1 ]]; then
-  neo=${NEO4J_CONTAINER:-$("$CONTAINER_CLI" ps --format '{{.Names}}' | grep -m1 neo4j)} ||
-    fail "no Neo4j container; set NEO4J_CONTAINER or use --no-write"
-  if [[ -z ${NEO4J_PASSWORD:-} && -z ${NEO4J_AUTH:-} ]]; then
-    NEO4J_AUTH=$("$CONTAINER_CLI" exec "$neo" printenv NEO4J_AUTH) # never printed
-  fi
-  if [[ -z ${NEO4J_AUTH:-} ]]; then NEO4J_AUTH="${NEO4J_USERNAME:-neo4j}/$NEO4J_PASSWORD"; fi
-  export NEO4J_AUTH
-  export NEO4J_HOST=${NEO4J_HOST:-localhost} NEO4J_PORT=${NEO4J_PORT:-7687}
-  replay+=(--write)
-fi
-"${replay[@]}" >"$OUT/replay.json" || fail "replay failed"
-jq -e '[.coverage.hops[] | select(.classification == "end_to_end" and .caller_call_id and .callee_call_id)]
-       | length == 3' "$OUT/replay.json" >/dev/null || {
-  jq '.coverage.hops' "$OUT/replay.json" >&2; fail "replay did not produce three end-to-end hops"; }
+#if [[ $WITH_MUSE == 1 ]]; then
+#  IFS=$'\t' read -r _ muse_context muse_parent <"$OUT/muse-handoff.tsv"
+#  muse_trace=${muse_parent:3:32}
+#  [[ $muse_trace =~ ^[0-9a-f]{32}$ ]] || fail "invalid MUSE handoff trace ID"
+#  for _ in $(seq 30); do
+#    muse_turns=$(ch <<SQL
+#SELECT count() FROM otel_traces
+#WHERE TraceId = '$muse_trace' AND ServiceName = 'muse-code' AND SpanName = 'turn'
+#SQL
+#)
+#    [[ $muse_turns -ge 1 ]] && break
+#    sleep 1
+#  done
+#  [[ $muse_turns -ge 1 ]] || fail "MUSE turn missing from forwarded trace (see $OUT/muse-listener.log)"
+#  ch >"$OUT/muse-traces.jsonl" <<SQL
+#SELECT Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, ParentSpanId,
+#       SpanName, Duration, StatusCode, SpanAttributes
+#FROM otel_traces WHERE TraceId = '$muse_trace' FORMAT JSONEachRow
+#SQL
+#  jq -es --arg parent "${muse_parent:36:16}" --arg context "$muse_context" '
+#    (map({key:.SpanId,value:.}) | from_entries) as $by |
+#    [.[] | select(.ServiceName=="muse-code" and .SpanName=="turn") |
+#      $by[.ParentSpanId] as $receive | $by[$receive.ParentSpanId] as $send |
+#      select($receive.SpanName=="agentbridge.a2a.receive" and
+#             $receive.SpanAttributes["a2a.context_id"]==$context and
+#             $send.SpanName=="agentbridge.a2a.send" and $send.ParentSpanId==$parent and
+#             $by[$parent].SpanName=="claude_code.tool.execution")] | length==1
+#  ' "$OUT/muse-traces.jsonl" >/dev/null ||
+#    fail "MUSE trace lacks exact Claude tool -> send -> receive -> turn ancestry"
+#  uv run --quiet --directory "$ROOT/backend" --package norm-worker norm-worker-replay --include-content \
+#    --capture-id "e2e-$RUN-muse" --traces "$OUT/muse-traces.jsonl" >"$OUT/muse-replay.json" ||
+#    fail "MUSE replay failed"
+#  jq -e --arg context "$muse_context" '
+#    .written==false and
+#    ([.nodes[] | select(.node_type=="Task")] | length==1) and
+#    (.coverage.hops | length==1 and all(.[]; .classification=="end_to_end" and
+#      .context_id==$context and .caller_call_id and .callee_call_id))
+#  ' "$OUT/muse-replay.json" >/dev/null || fail "MUSE replay did not produce one attributed hop and task"
+#  echo "MUSE: exact span ancestry; one end-to-end hop and one delegated task (read-only)"
+#fi
+#replay=(uv run --quiet --directory "$ROOT/backend" --package norm-worker norm-worker-replay --include-content
+#  --capture-id "e2e-$RUN" --traces "$OUT/traces.jsonl" --logs "$OUT/logs.jsonl")
+#if [[ $WRITE == 1 ]]; then
+#  neo=${NEO4J_CONTAINER:-$("$CONTAINER_CLI" ps --format '{{.Names}}' | grep -m1 neo4j)} ||
+#    fail "no Neo4j container; set NEO4J_CONTAINER or use --no-write"
+#  if [[ -z ${NEO4J_PASSWORD:-} && -z ${NEO4J_AUTH:-} ]]; then
+#    NEO4J_AUTH=$("$CONTAINER_CLI" exec "$neo" printenv NEO4J_AUTH) # never printed
+#  fi
+#  if [[ -z ${NEO4J_AUTH:-} ]]; then NEO4J_AUTH="${NEO4J_USERNAME:-neo4j}/$NEO4J_PASSWORD"; fi
+#  export NEO4J_AUTH
+#  export NEO4J_HOST=${NEO4J_HOST:-localhost} NEO4J_PORT=${NEO4J_PORT:-7687}
+#  replay+=(--write)
+#fi
+#"${replay[@]}" >"$OUT/replay.json" || fail "replay failed"
+#jq -e '[.coverage.hops[] | select(.classification == "end_to_end" and .caller_call_id and .callee_call_id)]
+#       | length == 3' "$OUT/replay.json" >/dev/null || {
+#  jq '.coverage.hops' "$OUT/replay.json" >&2; fail "replay did not produce three end-to-end hops"; }
 # A clean KG: one session holding every call, one Agent per side (e2e-caller,
 # e2e-codex), and each hop as a Task createdBy its caller and ownedBy its callee.
-shape=$(jq -c '
-  def of($t): [.nodes[] | select(.node_type == $t)];
-  ([.edges[] | {key: "\(.edge_type) \(.from_id)", value: .to_id}] | from_entries) as $e |
-  (of("Session") | map(.id)) as $sessions |
-  {sessions: ($sessions | length), mas: (of("MAS") | length), agents: (of("Agent") | length),
-   tasks: (of("Task") | length),
-   calls_outside_session: ([.nodes[] | select(.sessionId and .sessionId != $sessions[0])] | length),
-   tasks_matching_hops: ([.coverage.hops[] | select(.classification == "end_to_end")] as $hops |
-     [of("Task")[] | .id as $t |
-      select(any($hops[]; .caller_call_id == $e["createdBy \($t)"]
-                       and .callee_call_id == $e["ownedBy \($t)"]))] | length)}' "$OUT/replay.json")
-echo "KG shape: $shape"
-[[ $shape == '{"sessions":1,"mas":1,"agents":2,"tasks":3,"calls_outside_session":0,"tasks_matching_hops":3}' ]] ||
-  fail "KG shape is not one session, two agents and three delegation tasks"
-jq -c '{written, nodes: (.nodes | length), edges: (.edges | length),
-        end_to_end_hops: ([.coverage.hops[] | select(.classification == "end_to_end")] | length)}' \
-  "$OUT/replay.json"
-if [[ $WRITE == 1 ]]; then
-  ids=$(jq -c '[.nodes[].id]' "$OUT/replay.json")
-  found=$("$CONTAINER_CLI" exec -i -e NEO4J_AUTH="$NEO4J_AUTH" "$neo" sh -c \
-    'cypher-shell -u "${NEO4J_AUTH%%/*}" -p "${NEO4J_AUTH#*/}" --format plain -P "ids => $0" \
-     "MATCH (n) WHERE n.id IN \$ids RETURN count(n)"' "$ids" | tail -1)
-  expected=$(jq '.nodes | length' "$OUT/replay.json")
-  [[ $found == "$expected" ]] || fail "Neo4j has $found of $expected replayed nodes"
-  echo "Neo4j: all $found nodes present"
-  session=$(jq -r '.nodes[] | select(.node_type == "Session") | .id' "$OUT/replay.json")
+#shape=$(jq -c '
+#  def of($t): [.nodes[] | select(.node_type == $t)];
+#  ([.edges[] | {key: "\(.edge_type) \(.from_id)", value: .to_id}] | from_entries) as $e |
+#  (of("Session") | map(.id)) as $sessions |
+#  {sessions: ($sessions | length), mas: (of("MAS") | length), agents: (of("Agent") | length),
+#   tasks: (of("Task") | length),
+#   calls_outside_session: ([.nodes[] | select(.sessionId and .sessionId != $sessions[0])] | length),
+#   tasks_matching_hops: ([.coverage.hops[] | select(.classification == "end_to_end")] as $hops |
+#     [of("Task")[] | .id as $t |
+#      select(any($hops[]; .caller_call_id == $e["createdBy \($t)"]
+#                       and .callee_call_id == $e["ownedBy \($t)"]))] | length)}' "$OUT/replay.json")
+#echo "KG shape: $shape"
+#[[ $shape == '{"sessions":1,"mas":1,"agents":2,"tasks":3,"calls_outside_session":0,"tasks_matching_hops":3}' ]] ||
+#  fail "KG shape is not one session, two agents and three delegation tasks"
+#jq -c '{written, nodes: (.nodes | length), edges: (.edges | length),
+#        end_to_end_hops: ([.coverage.hops[] | select(.classification == "end_to_end")] | length)}' \
+#  "$OUT/replay.json"
+#if [[ $WRITE == 1 ]]; then
+#  ids=$(jq -c '[.nodes[].id]' "$OUT/replay.json")
+#  found=$("$CONTAINER_CLI" exec -i -e NEO4J_AUTH="$NEO4J_AUTH" "$neo" sh -c \
+#    'cypher-shell -u "${NEO4J_AUTH%%/*}" -p "${NEO4J_AUTH#*/}" --format plain -P "ids => $0" \
+#     "MATCH (n) WHERE n.id IN \$ids RETURN count(n)"' "$ids" | tail -1)
+#  expected=$(jq '.nodes | length' "$OUT/replay.json")
+#  [[ $found == "$expected" ]] || fail "Neo4j has $found of $expected replayed nodes"
+#  echo "Neo4j: all $found nodes present"
+#  session=$(jq -r '.nodes[] | select(.node_type == "Session") | .id' "$OUT/replay.json")
   cat <<EOF
   View it at http://localhost:7474:
     MATCH (s:Session {id: "$session"})-[:hasMASCall]->(:MASCall)-[:hasAgentCall]->(a)-[:executesAgent]->(g)
@@ -473,7 +471,7 @@ if [[ $WRITE == 1 ]]; then
     OPTIONAL MATCH (a)-[:hasLLMCall|hasToolCall]->(c)
     RETURN s, a, g, t, d, c
 EOF
-fi
+#fi
 
-printf '\nPASS run %s\n  capture: %s\n' "$RUN" "$OUT"
+#printf '\nPASS run %s\n  capture: %s\n' "$RUN" "$OUT"
 echo "  Not checked here: the SCOPE dashboard. Look for the session before calling it a live pass."

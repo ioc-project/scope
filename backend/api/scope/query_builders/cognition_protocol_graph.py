@@ -29,6 +29,7 @@ only the properties its writer owns and the others are left as they are.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
@@ -40,10 +41,15 @@ from scope_ontology.models.nodes import (
     CognitionProtocolReport as CognitionProtocolReportModel,
 )
 
+from scope_ontology.models.nodes import (
+    ProtocolBenefitsExplanation as ProtocolBenefitsExplanationModel,
+)
+
 QueryPair = tuple[str, dict[str, Any]]
 
 COGNITION_PROTOCOL_REPORT = "CognitionProtocolReport"
 COGNITION_PROTOCOL_EXECUTION_REPORT = "CognitionProtocolExecutionReport"
+PROTOCOL_BENEFITS_EXPLANATION = "ProtocolBenefitsExplanation"
 
 _PARTICIPATION_FIELDS = {
     "id",
@@ -189,3 +195,69 @@ def clear_protocol_execution_report_metrics_query(report_id: str) -> QueryPair:
     RETURN count(r) AS deleted
     """
     return query, {"report_id": report_id}
+
+
+def protocol_benefits_explanation_properties(
+    application_id: str,
+    explanation: str,
+    session_ids: Iterable[str],
+    *,
+    summary: str = "",
+    by_protocol: dict[str, dict[str, str]] | None = None,
+    model: str = "",
+    turns: int = 0,
+    cost_usd: float | None = None,
+    reported_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Properties of the ontology ``ProtocolBenefitsExplanation`` (validated against the model).
+
+    An application has one explanation: writing it deletes the previous one (see
+    ``write_protocol_benefits_explanation_query``). The id comes from the time it was written.
+    """
+    when = reported_at or datetime.now(UTC)
+    return ProtocolBenefitsExplanationModel(
+        id=f"protocolbenefitsexplanation:{_digest(application_id, when.isoformat())}",
+        name="Protocol benefits explanation",
+        reportedAt=when,
+        explanation=explanation,
+        explanationSummary=summary,
+        explanationByProtocol=json.dumps(
+            by_protocol or {}, ensure_ascii=False, sort_keys=True
+        ),
+        explainedSessions=_names(session_ids),
+        explainedByModel=model,
+        explanationTurns=turns,
+        explanationCostUsd=cost_usd or 0.0,
+    ).model_dump()
+
+
+def write_protocol_benefits_explanation_query(
+    application_id: str, props: dict[str, Any]
+) -> QueryPair:
+    """Replace the explanation of an MAS: delete the ones it has, then write this one and link it to the MAS.
+
+    One query, so one transaction: the old explanation is not lost if the new one cannot be written. Nothing
+    changes if the MAS is missing.
+    """
+    query = f"""
+    MATCH (m:MAS {{id: $application_id}})
+    OPTIONAL MATCH (old:{PROTOCOL_BENEFITS_EXPLANATION})-[:explainsApplication]->(m)
+    DETACH DELETE old
+    WITH DISTINCT m
+    MERGE (e:{PROTOCOL_BENEFITS_EXPLANATION} {{id: $props.id}})
+    SET e += $props
+    MERGE (e)-[:explainsApplication]->(m)
+    RETURN e.id AS id
+    """
+    return query, {"application_id": application_id, "props": props}
+
+
+def latest_protocol_benefits_explanation_query(application_id: str) -> QueryPair:
+    """The latest explanation of an MAS: one row with its properties, none if it has none."""
+    query = f"""
+    MATCH (e:{PROTOCOL_BENEFITS_EXPLANATION})-[:explainsApplication]->(m:MAS {{id: $application_id}})
+    RETURN properties(e) AS explanation
+    ORDER BY e.reportedAt DESC
+    LIMIT 1
+    """
+    return query, {"application_id": application_id}

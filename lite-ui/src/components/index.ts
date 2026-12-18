@@ -19,13 +19,16 @@ export * from './StaticTopology';
 export * from './ApplicationOverview';
 export * from './SegmentedBar';
 export * from './ApplicationProtocolImpact';
+export * from './ProtocolBenefits';
 export * from './ApplicationDetailsCognitiveFailures';
 export * from './SessionsWithCognitiveFailures';
 export * from './CognitiveFailureMap';
 export * from './SessionsTableIoC';
 export * from './DateInterval';
 export * from './DetectionsStats';
+export * from './SessionFailures';
 export * from './SessionMetrics';
+export * from './SessionCognitionProtocols';
 
 export { ApplicationCard, Tags };
 export { PageWithTitle };

@@ -57,6 +57,8 @@ export interface SessionWithMetrics extends Session {
 
 export interface Application {
   applicationName: string;
+  /** Human-readable name; falls back to `applicationName` (the id). */
+  displayName?: string;
   version: number;
   description: string;
   cost: number;
@@ -725,11 +727,23 @@ export interface ProtocolImpactMetric {
   /** 0-100 */
   value: number;
   description?: string;
+  /** Sessions the value is averaged over */
+  sessions?: number;
+}
+
+// Sessions of an application where a protocol was enabled / activated.
+export interface ApplicationProtocolCount {
+  protocol: string;
+  enabled: number;
+  activated: number;
 }
 
 export interface ApplicationProtocolImpact {
   applicationName: string;
   metrics: ProtocolImpactMetric[];
+  /** Sessions of the application in the time range */
+  totalSessions?: number;
+  protocols?: ApplicationProtocolCount[];
 }
 
 export interface ApplicationSummaryQualityMetric {

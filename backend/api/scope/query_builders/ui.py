@@ -1752,6 +1752,33 @@ def token_sum_by_sessions_query(
     return stmt, {"session_ids": session_ids}
 
 
+def session_costs_query(
+    *,
+    session_ids: list[str],
+):
+    """The cost of each session of a set, as its ``Cost`` metric reports it, and its tokens (Neo4j).
+
+    One row per session: ``session_id``, ``cost`` (the ``Cost`` ``MetricResult``, null when the session has none) and
+    ``tokens`` (prompt + completion of its ``LLMCall`` nodes), the estimate to fall back on when ``cost`` is null.
+    """
+    stmt = """
+    MATCH (s:Session)
+    WHERE s.sessionId IN $session_ids
+    OPTIONAL MATCH (r:MetricResult)-[:measures]->(s), (r)-[:ofMetricType]->(m:Metric)
+        WHERE m.name = 'Cost'
+    WITH s, head(collect(DISTINCT r.result)) AS cost
+    OPTIONAL MATCH (lc:LLMCall)
+        WHERE lc.sessionId = s.sessionId
+    RETURN s.sessionId AS session_id,
+           cost,
+           coalesce(
+               sum(coalesce(toFloat(lc.promptTokenCount), 0.0) + coalesce(toFloat(lc.completionTokenCount), 0.0)),
+               0.0
+           ) AS tokens
+    """
+    return stmt, {"session_ids": session_ids}
+
+
 def token_sum_by_sessions_clickhouse_query(
     dialect: Dialect = Dialect.CLICKHOUSE,
     *,
@@ -2480,11 +2507,16 @@ def execution_hierarchy_agent_query(
             -[:representsExecution]->(ac:AgentCall)
         OPTIONAL MATCH (ac)-[:executesAgent]->(agent:Agent)
         OPTIONAL MATCH (t)-[:leadsTo]->(outputState:State)
+        // The turn that delegated to this one: the Task is ownedBy the delegate and
+        // createdBy the delegator. Both edges in one pattern, so a Task with only the
+        // owner (a delegation from outside the session) leaves the parent null.
+        OPTIONAL MATCH (task:Task)-[:ownedBy]->(ac), (task)-[:createdBy]->(parent:AgentCall)
         RETURN t.id as transitionId,
                ac.startTime as timestamp,
                ac.duration as duration,
                agent.name as agentName,
                ac.id as executionId,
+               parent.id as delegatedByExecId,
                inputState.content as inputContent,
                outputState.content as outputContent
         ORDER BY ac.startTime
@@ -2517,6 +2549,38 @@ def execution_hierarchy_tool_call_query(
                inputState.content as inputContent,
                outputState.content as outputContent
         ORDER BY tc.startTime
+    """
+    return query, {"sessionId": session_id}
+
+
+def execution_hierarchy_handoff_call_query(
+    *,
+    session_id: str,
+) -> tuple[str, dict[str, Any]]:
+    """Build the Cypher query for the handoffs between agents.
+
+    A ``handoff`` ProcessingCall carries the request from the delegator's tool
+    call into the delegate's turn, a ``handoff-return`` carries the reply back.
+    Each hangs off the delegator's AgentCall (``parentAgentExecId``).
+    """
+    query = """
+        MATCH (inputState:State)-[:inputTo]->(t:Transition {sessionId: $sessionId})
+            -[:representsExecution]->(pc:ProcessingCall)
+        MATCH (pc)-[:executesProcessing]->(proc:Processing)
+        WHERE proc.name STARTS WITH 'handoff'
+        OPTIONAL MATCH (ac:AgentCall)-[:hasProcessingCall]->(pc)
+        OPTIONAL MATCH (ac)-[:executesAgent]->(agent:Agent)
+        OPTIONAL MATCH (t)-[:leadsTo]->(outputState:State)
+        RETURN t.id as transitionId,
+               pc.startTime as timestamp,
+               pc.duration as duration,
+               proc.name as processingName,
+               pc.id as executionId,
+               agent.name as agentName,
+               ac.id as parentAgentExecId,
+               inputState.content as inputContent,
+               outputState.content as outputContent
+        ORDER BY pc.startTime
     """
     return query, {"sessionId": session_id}
 
@@ -3398,6 +3462,65 @@ def neo4j_sessions_with_cognitive_observability_query(
         "start_epoch": start_epoch,
         "end_epoch": end_epoch,
         "session_id": session_id,
+    }
+
+
+def neo4j_application_protocol_metrics_query(
+    *,
+    application_id: str,
+    metric_names: list[str],
+    start_epoch: Optional[float] = None,
+    end_epoch: Optional[float] = None,
+):
+    """Build a Neo4j query returning the results of some Cognition protocol metrics over an application's sessions.
+
+    One row per metric result of a ``CognitionProtocolExecutionReport``, in a session of the application started
+    in the time range: ``sessionId, protocol, name, result``.
+    """
+    stmt = """
+    MATCH (s:Session)-[:executesSession]->(ma:MAS) WHERE ma.id = $application_id
+    WITH DISTINCT s
+    WHERE ($start_epoch IS NULL OR toFloat(s.startTime) >= $start_epoch)
+      AND ($end_epoch IS NULL OR toFloat(s.startTime) <= $end_epoch)
+    MATCH (p:CognitionProtocolExecutionReport)-[:reportsOn]->(s)
+    MATCH (m:MetricResult)-[:measures]->(p)
+    OPTIONAL MATCH (m)-[:ofMetricType]->(d:Metric)
+    WITH s, p, m, coalesce(d.name, m.name) AS name
+    WHERE name IN $metric_names
+    RETURN s.sessionId AS sessionId, p.protocol AS protocol, name, m.result AS result
+    """
+    return stmt, {
+        "application_id": application_id,
+        "metric_names": metric_names,
+        "start_epoch": start_epoch,
+        "end_epoch": end_epoch,
+    }
+
+
+def neo4j_application_protocol_status_query(
+    *,
+    application_id: str,
+    start_epoch: Optional[float] = None,
+    end_epoch: Optional[float] = None,
+):
+    """Build a Neo4j query returning the Cognition protocol status of an application's sessions.
+
+    One row per session started in the time range: ``sessionId`` and ``cognitionProtocolReports`` (the properties
+    of its ``CognitionProtocolReport`` nodes: protocols enabled and activated).
+    """
+    stmt = """
+    MATCH (s:Session)-[:executesSession]->(ma:MAS) WHERE ma.id = $application_id
+    WITH DISTINCT s
+    WHERE ($start_epoch IS NULL OR toFloat(s.startTime) >= $start_epoch)
+      AND ($end_epoch IS NULL OR toFloat(s.startTime) <= $end_epoch)
+    OPTIONAL MATCH (r:CognitionProtocolReport)-[:reportsOn]->(s)
+    RETURN s.sessionId AS sessionId,
+           [x IN collect(DISTINCT properties(r)) WHERE x IS NOT NULL] AS cognitionProtocolReports
+    """
+    return stmt, {
+        "application_id": application_id,
+        "start_epoch": start_epoch,
+        "end_epoch": end_epoch,
     }
 
 

@@ -518,7 +518,6 @@ def _agent_with_task(node_id, agent):
 
 
 def test_identical_tasks_of_different_agent_calls_are_linked_with_same_as():
-
     texts = {"a": "Find the cheapest train.", "b": "find the cheapest  train", "c": "Book a hotel."}
 
     class PerNodeLLM:

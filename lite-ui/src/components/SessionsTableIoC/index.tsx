@@ -20,6 +20,7 @@ import { formatMetricValue } from '@/utils/metrics';
 import { formatDurationMs } from '@/utils/stringUtils';
 import Tags from '../Tags';
 import { DateInterval } from '../DateInterval';
+import { getDisplayedSessionId } from '@/utils';
 
 // A session with its metric values, by metric name. A metric is undefined when
 // the session has no value for it.
@@ -65,7 +66,8 @@ export const SessionsTableIoC = ({
   const columns = useMemo<MRT_ColumnDefList>(
     () => [
       {
-        accessorKey: 'sessionId',
+        id: 'sessionId',
+        accessorFn: ({ sessionId }) => getDisplayedSessionId(sessionId),
         header: 'Session ID',
         size: 120
       },

@@ -11,10 +11,13 @@ import { Box, CircularProgress, Stack } from '@mui/material';
 const LayoutWithSideNav = () => {
   return (
     <Stack direction={'column'} sx={{ height: '100%', width: '100%' }}>
-      <Stack direction={'row'} sx={{ flex: 1, minHeight: 0 }}>
+      <Stack
+        direction={'row'}
+        sx={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%' }}
+      >
         <Sidebar />
 
-        <Box sx={{ overflow: 'hidden', width: '100%' }}>
+        <Box sx={{ overflow: 'hidden', flex: 1, minWidth: 0, width: 'auto' }}>
           {/* The pages are loaded on demand: keep the sidebar while one loads. */}
           <Suspense
             fallback={

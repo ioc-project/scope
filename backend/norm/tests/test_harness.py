@@ -137,6 +137,337 @@ def test_claude_enrichment_and_async_ancestry():
     assert duplicate.coverage["counts"]["duplicate_rows"] == len(traces) + len(logs)
 
 
+def test_claude_tool_content_from_tool_result_log_and_tool_output_event():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    span = next(r for r in traces if r["SpanName"] == "claude_code.tool")
+    span["Events.Name"] = ["tool.output"]
+    span["Events.Attributes"] = [{"bash_command": "echo hi", "output": "synthetic tool output"}]
+    result = next(r for r in logs if r["LogAttributes"]["event.name"] == "claude_code.tool_result")
+    result["LogAttributes"]["tool_input"] = '{"command":"echo hi"}'
+    # replay content stays off by default
+    assert "synthetic tool output" not in repr(
+        normalize_harness("test", traces=traces, logs=logs).nodes
+    )
+    approved = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    assert approved == normalize_harness(
+        "test", traces=reversed(traces), logs=reversed(logs), include_content=True
+    )
+    (tool,) = nodes(approved, "ToolCall")
+    assert call_io(approved, tool) == {
+        "hasInitialState": '{"command":"echo hi"}',
+        "hasFinalState": "synthetic tool output",
+    }
+    # the summary parameters stand in when the full input is not exported
+    del result["LogAttributes"]["tool_input"]
+    result["LogAttributes"]["tool_parameters"] = '{"bash_command":"echo"}'
+    (tool,) = nodes(
+        normalize_harness("test", traces=traces, logs=logs, include_content=True), "ToolCall"
+    )
+    approved = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    assert call_io(approved, tool)["hasInitialState"] == '{"bash_command":"echo"}'
+    # a long input that Claude Code shortened is read from the full parameters instead
+    full = '{"bash_command":"python3","full_command":"python3 a.py verify --responses v.json"}'
+    result["LogAttributes"]["tool_input"] = (
+        '{"command":"python3 a.py ve…[719 chars]","timeout":60000}'
+    )
+    result["LogAttributes"]["tool_parameters"] = full
+    cut = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(cut, "ToolCall")
+    assert call_io(cut, tool)["hasInitialState"] == full
+    result["LogAttributes"]["tool_parameters"] = "<REDACTED>"
+    cut = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(cut, "ToolCall")
+    assert "719 chars" in call_io(cut, tool)["hasInitialState"]
+    del result["LogAttributes"]["tool_input"]
+    # redacted or absent content is not stored
+    result["LogAttributes"]["tool_parameters"] = "<REDACTED>"
+    span["Events.Attributes"] = [{"output": "<REDACTED>"}]
+    redacted = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(redacted, "ToolCall")
+    assert set(call_io(redacted, tool).values()) == {"(no content recorded)"}
+    del span["Events.Name"], span["Events.Attributes"]
+    bare = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(bare, "ToolCall")
+    assert set(call_io(bare, tool).values()) == {"(no content recorded)"}
+
+
+def test_claude_tool_output_falls_back_to_the_result_the_span_carries():
+    # Skill has no `tool.output` event: its small result is in the span's `new_context`
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    span = next(r for r in traces if r["SpanName"] == "claude_code.tool")
+    span["SpanAttributes"]["new_context"] = (
+        '[TOOL RESULT: Skill]\n{"success":true,"commandName":"accord-initiator"}'
+    )
+    approved = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(approved, "ToolCall")
+    assert (
+        call_io(approved, tool)["hasFinalState"]
+        == '{"success":true,\
+        "commandName":"accord-initiator"}'
+    )
+    # content stays off by default
+    assert "accord-initiator" not in repr(normalize_harness("test", traces=traces, logs=logs).nodes)
+    # the `tool.output` event is still preferred when there is one
+    span["Events.Name"] = ["tool.output"]
+    span["Events.Attributes"] = [{"output": "the real output"}]
+    approved = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    (tool,) = nodes(approved, "ToolCall")
+    assert call_io(approved, tool)["hasFinalState"] == "the real output"
+
+
+def test_claude_llm_call_output_from_detailed_trace_model_output():
+    traces = deepcopy(fixture("claude_traces"))
+    llm = next(r for r in traces if r["SpanName"] == "claude_code.llm_request")
+    llm["SpanAttributes"]["response.model_output"] = "I'll run the first echo command."
+    llm["SpanAttributes"]["new_context"] = "[USER]\nrun echo"
+    logs = fixture("claude_logs")
+    # content stays off by default
+    assert "first echo" not in repr(normalize_harness("test", traces=traces, logs=logs).nodes)
+    replay = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    outputs = [call_io(replay, n)["hasFinalState"] for n in nodes(replay, "LLMCall")]
+    assert "I'll run the first echo command." in outputs
+    assert "[USER]\nrun echo" in [
+        call_io(replay, n)["hasInitialState"] for n in nodes(replay, "LLMCall")
+    ]
+    # a call without text says why it stopped, when the span has a stop reason
+    del llm["SpanAttributes"]["response.model_output"]
+    llm["SpanAttributes"]["stop_reason"] = "tool_use"
+    replay = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    assert "(no text; stop reason: tool_use)" in [
+        call_io(replay, n)["hasFinalState"] for n in nodes(replay, "LLMCall")
+    ]
+    # a span without either (e.g. interactive REPL) keeps the placeholder
+    del llm["SpanAttributes"]["stop_reason"], llm["SpanAttributes"]["new_context"]
+    replay = normalize_harness("test", traces=traces, logs=logs, include_content=True)
+    assert "I'll run the first echo command." not in [
+        call_io(replay, n)["hasFinalState"] for n in nodes(replay, "LLMCall")
+    ]
+
+
+def test_claude_turn_shows_what_its_last_model_call_said():
+    traces = deepcopy(fixture("claude_traces"))
+    llms = [r for r in traces if r["SpanName"] == "claude_code.llm_request"]
+    assert len(llms) >= 1
+    llms[0]["SpanAttributes"]["response.model_output"] = "All done."
+    replay = normalize_harness("test", traces=traces, logs=[], include_content=True)
+    turns = [call_io(replay, n) for n in nodes(replay, "AgentCall")]
+    assert any(t["hasFinalState"] == "All done." for t in turns)
+    # a turn with no text does not borrow the stop-reason placeholder
+    del llms[0]["SpanAttributes"]["response.model_output"]
+    llms[0]["SpanAttributes"]["stop_reason"] = "tool_use"
+    replay = normalize_harness("test", traces=traces, logs=[], include_content=True)
+    assert not any(
+        "stop reason" in call_io(replay, n)["hasFinalState"] for n in nodes(replay, "AgentCall")
+    )
+    assert any(
+        "stop reason" in call_io(replay, n)["hasFinalState"] for n in nodes(replay, "LLMCall")
+    )
+
+
+def test_agent_node_is_named_after_the_ioc_agent_tag():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    agents = nodes(normalize_harness("test", traces=traces, logs=logs), "Agent")
+    assert agents and all(a["name"].startswith("claude-code [harness:agent:") for a in agents)
+    for row in [*traces, *logs]:
+        row["ResourceAttributes"]["ioc.agent"] = "cloclo"
+    tagged = nodes(normalize_harness("test", traces=traces, logs=logs), "Agent")
+    # a named agent is one node, however many anonymous ids the session had for it
+    assert len(tagged) == 1 <= len(agents)
+    assert {a["name"] for a in tagged} == {"cloclo (claude-code)"}
+
+
+def test_service_name_wins_over_an_inherited_ioc_agent_tag():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    for row in [*traces, *logs]:
+        row["ServiceName"] = "my-agent"
+        row["ResourceAttributes"] = {"service.name": "my-agent", "ioc.agent": "cloclo"}
+    replay = normalize_harness("test", traces=traces, logs=logs)
+    assert {a["name"] for a in nodes(replay, "Agent")} == {"my-agent (claude-code)"}
+
+
+def _agent_ids(capture, service=None, **tags):
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    for row in [*traces, *logs]:
+        if service:
+            row["ServiceName"] = service
+            row["ResourceAttributes"]["service.name"] = service
+        row["ResourceAttributes"].update(tags)
+    return {a["id"] for a in nodes(normalize_harness(capture, traces=traces, logs=logs), "Agent")}
+
+
+def test_a_named_agent_is_one_node_across_sessions():
+    assert len(_agent_ids("one", "my-agent")) == 1
+    assert _agent_ids("one", "my-agent") == _agent_ids("two", "my-agent")
+    assert _agent_ids("one", "my-agent") != _agent_ids("one", "my-agent-2")
+    # the same name in another MAS is another agent
+    assert _agent_ids("one", "my-agent", **{"ioc.mas": "a"}) != _agent_ids(
+        "one", "my-agent", **{"ioc.mas": "b"}
+    )
+    # an anonymous agent stays per session
+    assert _agent_ids("one") != _agent_ids("two")
+
+
+def test_a_named_tool_is_one_node_across_sessions():
+    def tool_ids(capture):
+        traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+        replay = normalize_harness(capture, traces=traces, logs=logs)
+        return {n["id"] for n in nodes(replay, "Tool")}
+
+    assert tool_ids("one") and tool_ids("one") == tool_ids("two")
+    replay = normalize_harness(
+        "one", traces=deepcopy(fixture("claude_traces")), logs=deepcopy(fixture("claude_logs"))
+    )
+    names = {n["name"] for n in nodes(replay, "Tool")}
+    assert names and all(n.endswith(" [harness:tool]") for n in names)
+
+
+def test_tool_label_says_whether_the_tool_is_built_in_or_from_an_mcp_server():
+    from norm.harness.replay import _tool_label
+
+    assert _tool_label("Bash", "x") == "Bash [harness:tool]"
+    assert _tool_label("mcp__claude-artifacts__publish_version", "x") == (
+        "publish_version [mcp:claude-artifacts]"
+    )
+    assert _tool_label("mcp__srv__a__b", "x") == "a__b [mcp:srv]"
+    assert _tool_label("mcp__broken", "x") == "mcp__broken [harness:tool]"
+    assert _tool_label("", "x") == "Unknown tool [x]"
+
+
+def test_agent_identity_tag_is_the_agent_id():
+    did = {"ioc.agent.id": "did:key:z6Mk1"}
+    assert _agent_ids("one", "my-agent", **did) == _agent_ids("two", "renamed", **did)
+    assert _agent_ids("one", "my-agent", **did) != _agent_ids("one", "my-agent")
+
+
+def test_listener_agent_spans_with_a_renamed_service_are_still_claude():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    for row in traces:
+        row["ServiceName"] = "my-agent"
+        row["ResourceAttributes"] = {"service.name": "my-agent"}
+    for row in logs:
+        row["ServiceName"] = "my-agent"
+        row["ResourceAttributes"] = {"service.name": "my-agent"}
+    replay = normalize_harness("test", traces=traces, logs=logs)
+    assert nodes(replay, "LLMCall") and nodes(replay, "ToolCall")
+    assert {a["name"] for a in nodes(replay, "Agent")} == {"my-agent (claude-code)"}
+    # the logs keep Claude's names too
+    # so they still join their spans (a tool's input comes from its log)
+    counts = replay.coverage["counts"]
+    assert counts.get("joined_claude_tool_result") and not counts.get(
+        "unmatched_claude_tool_result"
+    )
+
+
+def test_mas_is_named_after_the_ioc_mas_tag():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    (mas,) = nodes(normalize_harness("test", traces=traces, logs=logs), "MAS")
+    assert mas["name"] == mas["id"]
+    for row in traces:
+        row["ResourceAttributes"]["team"] = "not-a-standard-tag"
+    (mas,) = nodes(normalize_harness("test", traces=traces, logs=logs), "MAS")
+    assert mas["name"] == mas["id"]
+    for row in traces:
+        row["ResourceAttributes"]["ioc.mas"] = "demo-team|other"
+    (mas,) = nodes(normalize_harness("test", traces=traces, logs=logs), "MAS")
+    assert mas["name"] == "demo-team" and mas["id"].startswith("harness:mas:")
+
+
+def test_session_started_by_another_claude_session_is_a_sub_agent():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    for row in traces:
+        row["ResourceAttributes"]["ioc.agent"] = "cloclo"
+    child = {"session.id": "child-claude"}
+    kw = dict(trace="trace-claude", service="claude-code")
+    spawned = [
+        _span("claude_code.interaction", "child-turn", "claude-execution", **kw, **child),
+        _span("claude_code.llm_request", "child-llm", "child-turn", **kw, **child),
+    ]
+    for row in spawned:
+        row["ResourceAttributes"]["ioc.agent"] = "cloclo"
+    replay = normalize_harness("test", traces=[*traces, *spawned], logs=logs)
+    names = [a["name"] for a in nodes(replay, "Agent")]
+    assert names.count("cloclo sub-agent (claude-code)") == 1
+    assert set(names) == {"cloclo (claude-code)", "cloclo sub-agent (claude-code)"}
+    assert replay.coverage["counts"]["claude_sub_agent"] == 1
+    # a top-level session (no parent span) keeps its own name
+    spawned[0]["ParentSpanId"] = ""
+    replay = normalize_harness("test", traces=[*traces, *spawned], logs=logs)
+    assert {a["name"] for a in nodes(replay, "Agent")} == {"cloclo (claude-code)"}
+
+
+def test_sessions_tagged_with_the_same_mas_share_one_mas_node():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    other = [
+        _span(
+            "claude_code.interaction",
+            "other-turn",
+            trace="trace-other",
+            service="claude-code",
+            **{"session.id": "other-claude"},
+        ),
+        _span(
+            "claude_code.llm_request",
+            "other-llm",
+            "other-turn",
+            trace="trace-other",
+            service="claude-code",
+            **{"session.id": "other-claude"},
+        ),
+    ]
+    # untagged: one MAS per session
+    assert len(nodes(normalize_harness("test", traces=[*traces, *other], logs=logs), "MAS")) == 2
+    for row in [*traces, *other]:
+        row["ResourceAttributes"]["ioc.mas"] = "demo-team"
+    replay = normalize_harness("test", traces=[*traces, *other], logs=logs)
+    (mas,) = nodes(replay, "MAS")
+    assert mas["name"] == "demo-team"
+    assert len(nodes(replay, "Session")) == 2 and len(nodes(replay, "MASCall")) == 2
+    # ...and across runs: the id does not depend on the capture (the SCOPE Lite session)
+    again = normalize_harness("another-capture", traces=[*traces, *other], logs=logs)
+    assert nodes(again, "MAS") == [mas]
+
+
+def test_resource_ioc_mas_id_is_the_mas_node_and_wins_over_the_name():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    for row in traces:
+        row["ResourceAttributes"]["ioc.mas.id"] = "team-7"
+    (by_id,) = nodes(normalize_harness("test", traces=traces, logs=logs), "MAS")
+    assert by_id["name"] == "team-7" and by_id["id"].startswith("harness:mas:")
+    for row in traces:
+        row["ResourceAttributes"]["ioc.mas"] = "demo-team"
+    (named,) = nodes(normalize_harness("other-capture", traces=traces, logs=logs), "MAS")
+    assert named["id"] == by_id["id"] and named["name"] == "demo-team"
+    for row in traces:
+        row["ResourceAttributes"]["ioc.mas.id"] = "team-8"
+    (other,) = nodes(normalize_harness("test", traces=traces, logs=logs), "MAS")
+    assert other["id"] != by_id["id"]
+
+
+def test_mas_comes_from_the_callers_span_in_the_same_trace():
+    traces, logs = deepcopy(fixture("claude_traces")), deepcopy(fixture("claude_logs"))
+    trace = traces[0]["TraceId"]
+    caller = {
+        "Timestamp": "2026-01-01 00:00:00.000000000",
+        "TraceId": trace,
+        "SpanId": "caller-send",
+        "ParentSpanId": "",
+        "ServiceName": "agentbridge",
+        "SpanName": "agentbridge.a2a.send",
+        "Duration": 1_000_000,
+        "StatusCode": "Unset",
+        "ResourceAttributes": {"ioc.mas": "team-x", "ioc.mas.id": "team-x-id"},
+        "SpanAttributes": {},
+    }
+    (mas,) = nodes(normalize_harness("test", traces=[*traces, caller], logs=logs), "MAS")
+    assert mas["name"] == "team-x"
+    (same,) = nodes(normalize_harness("other", traces=[*traces, caller], logs=logs), "MAS")
+    assert same["id"] == mas["id"]
+    # a span of another trace does not name the MAS
+    caller["TraceId"] = "someone-elses-trace"
+    (plain,) = nodes(normalize_harness("test", traces=[*traces, caller], logs=logs), "MAS")
+    assert plain["name"] == plain["id"]
+
+
 def test_codex_usage_and_payload_boundary():
     logs = fixture("codex_logs")
     traces = [
@@ -448,7 +779,7 @@ def test_codex_exec_native_spans_build_turn_model_and_tool_calls():
     (tool,) = nodes(replay, "ToolCall")
     assert (llm["promptTokenCount"], llm["completionTokenCount"]) == (120, 8)
     assert tool["success"] is True
-    assert {n["name"].split(" [")[0] for n in nodes(replay, "Tool")} == {"exec"}
+    assert {n["name"] for n in nodes(replay, "Tool")} == {"exec [harness:tool]"}
     graph_edges = {(e["edge_type"], e["from_id"], e["to_id"]) for e in replay.edges}
     assert {
         ("hasLLMCall", turn["id"], llm["id"]),
@@ -686,6 +1017,40 @@ def test_agentbridge_caller_is_the_turn_owning_the_tool_without_an_interaction_s
     turns = {n["id"] for n in nodes(replay, "AgentCall")}
     assert {hop["caller_call_id"], hop["callee_call_id"]} <= turns
     assert hop["caller_call_id"] != hop["callee_call_id"]
+
+
+@pytest.mark.parametrize("shared_session", [False, True])
+def test_agentbridge_caller_is_the_turn_admitted_by_the_receive_above_the_send(shared_session):
+    # Claude was itself asked over agentbridge, then forwards the work: its send span
+    # hangs under the receive that admitted its turn, not under one of the turn's tools.
+    # One turn only: a second owner under the same receive would make the caller ambiguous.
+    traces = [r for r in fixture("claude_traces") if r["SpanName"] != "claude_code.llm_request"]
+    send, receive = fixture("agentbridge_traces")
+    inbound_send = {**send, "SpanId": "in-send", "ParentSpanId": ""}
+    inbound_receive = {**receive, "SpanId": "in-receive", "ParentSpanId": "in-send"}
+    for row in traces:
+        if row["SpanName"] == "claude_code.interaction":
+            row["ParentSpanId"] = "in-receive"
+    send["ParentSpanId"] = "in-receive"
+    logs = fixture("codex_logs")
+    for row in logs:
+        if row["TraceId"] == "trace-codex":
+            row.update(TraceId="trace-claude", SpanId="ab-receive")
+    traces = [*traces, inbound_send, inbound_receive, send, receive]
+    if shared_session:  # what SCOPE Lite does: one `ioc.session.id` on every record of the run
+        for row in [*traces, *logs]:
+            row["ResourceAttributes"] = {
+                **row.get("ResourceAttributes", {}),
+                "ioc.session.id": "run",
+            }
+    replay = normalize_harness("test", traces=traces, logs=logs)
+    # The inbound hop has no caller turn (an external client); the forwarded one has.
+    (hop,) = [h for h in replay.coverage["hops"] if "caller_call_id" in h]
+    assert hop["classification"] == "end_to_end"
+    assert hop["caller_call_id"] != hop["callee_call_id"]
+    assert ("createdBy", hop["caller_call_id"]) in {
+        (e["edge_type"], e["to_id"]) for e in replay.edges if e["edge_type"] == "createdBy"
+    }
 
 
 def _claude_receiver(*, with_model_span):

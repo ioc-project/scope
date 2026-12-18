@@ -117,7 +117,7 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                   textOverflow: 'ellipsis'
                 }}
               >
-                {application.applicationName}
+                {application.displayName || application.applicationName}
                 {application.description && (
                   <CustomTooltip
                     title={
@@ -163,14 +163,23 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                     }}
                   />
                   <Typography variant={'caption'} fontWeight={500}>
-                    {timestamp ? format(timestamp, 'MMM d, yyyy') : ''}
+                    {timestamp ? format(timestamp, 'MMM d, yyyy - HH:mm') : ''}
                   </Typography>
                 </Box>
               </Stack>
 
               <Stack direction={'column'} gap={'8px'}>
-                <Stack direction={'row'} gap={'8px'} alignItems={'center'}>
-                  <Typography variant={'captionMedium'} fontWeight={500}>
+                <Stack
+                  direction={'row'}
+                  gap={'8px'}
+                  alignItems={'center'}
+                  sx={{ minWidth: 0 }}
+                >
+                  <Typography
+                    variant={'captionMedium'}
+                    fontWeight={500}
+                    sx={{ flexShrink: 0 }}
+                  >
                     Agents
                   </Typography>
                   <Tags
@@ -182,8 +191,17 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                   />
                 </Stack>
 
-                <Stack direction={'row'} gap={'8px'} alignItems={'center'}>
-                  <Typography variant={'captionMedium'} fontWeight={500}>
+                <Stack
+                  direction={'row'}
+                  gap={'8px'}
+                  alignItems={'center'}
+                  sx={{ minWidth: 0 }}
+                >
+                  <Typography
+                    variant={'captionMedium'}
+                    fontWeight={500}
+                    sx={{ flexShrink: 0 }}
+                  >
                     LLMs
                   </Typography>
                   <Tags
@@ -229,7 +247,7 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                         color: theme.palette.vars.negativeIconDefault
                       }}
                     >
-                      {application.detections ?? 0}
+                      {application.detections ?? '-'}
                     </Typography>
                     <Typography variant="caption" sx={{ textAlign: 'center' }}>
                       Cognitive Detections
@@ -259,7 +277,7 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                         color: theme.palette.vars.warningIconDefault
                       }}
                     >
-                      {application.risks ?? 0}
+                      {application.risks ?? '-'}
                     </Typography>
                     <Typography variant="caption" sx={{ textAlign: 'center' }}>
                       Cognitive Risks

@@ -56,13 +56,31 @@ describe('computeHealthScore', () => {
     expect(computeHealthScore([session('a', []), session('b', [])])).toBe(100);
   });
 
-  it('is 0 when every session has a high confidence failure', () => {
+  it('is 30 when every session has a high confidence detection', () => {
     expect(
       computeHealthScore([
         session('a', [failure('IR-1')]),
         session('b', [failure('CC-3')])
       ])
-    ).toBe(0);
+    ).toBe(30);
+  });
+
+  it('weighs a risk half as much as a detection of the same confidence', () => {
+    const detection = failure('IR-1', 'high', { level: 'detection' });
+    const risk = failure('IR-1', 'high', { level: 'risk' });
+    expect(computeHealthScore([session('a', [detection])])).toBe(30);
+    expect(computeHealthScore([session('a', [risk])])).toBe(65);
+  });
+
+  it('weighs a session by its heaviest failure, so a risk does not hide a detection', () => {
+    const score = computeHealthScore([
+      session('a', [
+        failure('IR-1', 'high', { level: 'risk' }),
+        failure('IC-1', 'medium', { level: 'detection' })
+      ])
+    ]);
+    // risk: 0.7 * 0.5 = 0.35, detection: 0.35
+    expect(score).toBe(65);
   });
 
   it('weighs a session by its most confident failure, not by how many it has', () => {
@@ -74,7 +92,7 @@ describe('computeHealthScore', () => {
       session('a', [failure('IR-1', 'medium'), failure('IC-1', 'low')]),
       session('b', [])
     ]);
-    expect(one).toBe(67);
+    expect(one).toBe(83);
     expect(several).toBe(one);
   });
 
@@ -161,9 +179,22 @@ describe('buildFailurePatterns', () => {
   });
 
   it('only gives the protocol guidance of a failure that has some', () => {
-    expect(
-      patterns.find((p) => p.code === 'IR-1')?.protocolResponse
-    ).toBeDefined();
+    const responses = Object.fromEntries(
+      ['CE-1', 'CR-1', 'DR-1', 'DC-3', 'CC-3', 'CS-1', 'IR-1'].map((code) => [
+        code,
+        buildFailurePatterns([session('a', [failure(code)])])[0]
+          .protocolResponse?.protocol
+      ])
+    );
+    expect(responses).toEqual({
+      'CE-1': 'ACCORD',
+      'CR-1': 'ACCORD',
+      'DR-1': 'ACCORD',
+      'DC-3': 'CONCORD',
+      'CC-3': 'CONCORD',
+      'CS-1': 'CONCORD',
+      'IR-1': undefined
+    });
     const [unknown] = buildFailurePatterns([session('a', [failure('ZZ-9')])]);
     expect(unknown.protocolResponse).toBeUndefined();
     expect(unknown.category).toBe('Other');
@@ -254,8 +285,8 @@ describe('buildCognitiveHealth and buildCognitiveHealthDetails', () => {
     ]);
     expect(details).toMatchObject({
       applicationName: 'app',
-      score: 33,
-      status: 'Critical',
+      score: 53,
+      status: 'Weak',
       detectedFailurePatterns: 1
     });
     expect(details.totalFailurePatterns).toBeGreaterThan(1);

@@ -88,8 +88,13 @@ const FlowDivider = ({
   );
 };
 
-export const ConversationTab = () => {
-  const { sessionId } = useParams();
+export const ConversationTab = ({
+  sessionId: selectedSessionId
+}: {
+  sessionId?: string;
+} = {}) => {
+  const { sessionId: routeSessionId } = useParams();
+  const sessionId = selectedSessionId ?? routeSessionId;
   const theme = useTheme();
   const { data, isLoading, error } = useAgentConversation(sessionId ?? '');
   // null = "not yet touched by the user" -- every agent turn starts collapsed
@@ -169,9 +174,6 @@ export const ConversationTab = () => {
         {messages.map((message) => {
           const agentColor = getHierarchyColor('agent', theme);
           const isCollapsed = effectiveCollapsedIds.has(message.transition_id);
-          const lastLlmCall = [...message.calls]
-            .reverse()
-            .find((call) => call.call_type === 'llm');
 
           const renderCall = (call: AgentSubCallMessage) => {
             const callColor = getSubCallColor(call.call_type, theme);
@@ -304,11 +306,11 @@ export const ConversationTab = () => {
                 />
               )}
 
-              {isCollapsed && lastLlmCall?.output && (
+              {isCollapsed && message.output && (
                 <IoSection
                   label="Response"
                   direction="output"
-                  value={lastLlmCall.output}
+                  value={message.output}
                 />
               )}
 

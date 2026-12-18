@@ -89,3 +89,48 @@ def test_the_script_says_it_is_complete_as_phase_complete():
     ]
     session = parse(initiator_calls(spans, AGENTS))
     assert session.reached_end and session.outcome == "BEST_EFFORT"
+
+
+def seed(who, text):
+    return span("Bash", {"command": f'python3 /h/concord_receiver.py forge seed --candidate "{text}" --rationale r'}, "", 0, parent=who)
+
+
+def score(who, ratings):
+    flags = " ".join(f"--candidate-id {cid} --raw {raw}" for cid, raw in ratings)
+    return span("Bash", {"command": f"python3 /h/concord_receiver.py forge score {flags} --reasoning ok"}, "", 0, parent=who)
+
+
+def at(item, start):
+    item["startTime"], item["endTime"] = str(start), str(start + 0.5)
+    return item
+
+
+def test_a_wrapper_that_drove_the_initiator_is_replayed_from_the_replies_the_agents_forged():
+    # a script (`python3 cc.py state.json`) ran every `handle`: no `record-reply` is in the trace, but the agents' own
+    # `forge` calls are
+    spans = [
+        span("Bash", {"command": INIT}, "State: concord-state-ab12.json\n\nPhase: Anchor\n", 1),
+        span("Bash", {"command": "cd run; python3 cc.py concord-state-ab12.json init.txt | tail -60"}, "Phase: Anchor\n", 2),
+        at(span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"}, anchor(5, 95), 3, parent="pa"), 3),
+        at(span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 8 --raw-ideal 90"}, anchor(8, 90), 3, parent="pb"), 3.1),
+        at(seed("pa", "Soup"), 4),
+        at(seed("pb", "Bread"), 4.1),
+        at(score("pa", [("seed-a", 90), ("seed-b", 70)]), 5),
+        at(score("pb", [("seed-a", 60), ("seed-b", 95)]), 5.1),
+    ]
+    calls = initiator_calls(spans, AGENTS)
+    assert [c.command for c in calls] == ["init"] + ["handle"] * 6
+    session = parse(calls)
+    assert session.anchors == {"a": (5.0, 95.0), "b": (8.0, 90.0)}
+    assert session.pool == ["seed-a", "seed-b"]
+    assert session.phase != "Anchor"
+
+
+def test_a_run_whose_record_replies_are_visible_is_not_rebuilt_from_the_forged_replies():
+    spans = [
+        span("Bash", {"command": INIT}, "State: concord-state-ab12.json\n", 1),
+        at(span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"}, anchor(5, 95), 2, parent="pa"), 2),
+        at(span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 8 --raw-ideal 90"}, anchor(8, 90), 2, parent="pb"), 2.1),
+        span("Bash", {"command": "concord_initiator.py --state s record-reply a"}, "Phase: Anchor\n", 5),
+    ]
+    assert [c.command for c in initiator_calls(spans, AGENTS)] == ["init", "handle"]

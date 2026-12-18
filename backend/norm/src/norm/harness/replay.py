@@ -243,6 +243,13 @@ class Signal:
         )
 
 
+def _tool_result(context: Any) -> str:
+    """The result a tool span carries in ``new_context``: ``[TOOL RESULT: <tool>]`` and then the result."""
+    text = _text(context)
+    head, _, rest = text.partition("\n")
+    return rest.strip() if head.startswith("[TOOL RESULT:") else ""
+
+
 def _tool_label(name: str, tool_id: str) -> str:
     """Where a tool comes from, in its label: ``<tool> [harness:tool]`` for the harness's own
     tools, ``<tool> [mcp:<server>]`` for those of an MCP server (``mcp__<server>__<tool>``)."""
@@ -715,6 +722,8 @@ class _Replay:
                             _text(
                                 span.event_text("tool.output", "output"),
                                 execution.event_text("tool.output", "output") if execution else "",
+                                # a tool with no output event (Skill) still reports its result on the span
+                                _tool_result(a.get("new_context")),
                             ),
                         ),
                     ),

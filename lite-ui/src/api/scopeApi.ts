@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   StaticTopology,
   ApplicationSummaryMetrics,
@@ -93,7 +93,9 @@ const fetchApplicationsIoC = async (
 
 export const useApplicationsIoC = () => {
   const { startDate, endDate } = useTimeRangeStore();
-  const refetchInterval = parseInt(import.meta.env.VITE_APPLICATIONS_REFETCH_INTERVAL || '10000');
+  const refetchInterval = parseInt(
+    import.meta.env.VITE_APPLICATIONS_REFETCH_INTERVAL || '10000'
+  );
   return useQuery<ApplicationsIoCResponse>({
     queryKey: ['applicationsIoC', startDate, endDate],
     queryFn: () => fetchApplicationsIoC(startDate, endDate),
@@ -409,6 +411,93 @@ const fetchApplicationProtocolImpact = async (
   }
 
   return response.json();
+};
+
+// What the application page needs for the explanation of the benefits of the protocols: whether SCOPE may use the
+// Claude of the host (and if not, why), the stored explanation, and the sessions that arrived after it was written.
+export interface ProtocolBenefits {
+  enabled: boolean;
+  reason?: string | null;
+  explanation: {
+    summary: string;
+    text: string;
+    // The explanation split by protocol; empty for one written before the split.
+    protocols?: Record<string, { summary: string; analysis: string }>;
+    generatedAt: string;
+    sessions: number;
+    model?: string | null;
+    turns?: number | null;
+    costUsd?: number | null;
+  } | null;
+  newSessions: number;
+}
+
+const CLAUDE_NOT_ENABLED =
+  'Claude is not enabled in SCOPE. Set SCOPE_LITE_CLAUDE_EXPLAIN=on in the environment of scope-lite (Claude Code must be installed and logged in) and restart it.';
+
+const protocolBenefitsUrl = (
+  applicationId: string,
+  startTime?: number,
+  endTime?: number
+) => {
+  const params = new URLSearchParams();
+  if (startTime !== undefined) params.set('start_time', String(startTime));
+  if (endTime !== undefined) params.set('end_time', String(endTime));
+  return `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/protocol-benefits?${params}`;
+};
+
+export const useProtocolBenefits = (
+  applicationId: string,
+  startTime?: number,
+  endTime?: number
+) => {
+  return useQuery<ProtocolBenefits>({
+    queryKey: ['protocolBenefits', applicationId, startTime, endTime],
+    queryFn: async () => {
+      const response = await fetch(
+        protocolBenefitsUrl(applicationId, startTime, endTime)
+      );
+      // Not SCOPE Lite (no such route): Claude cannot be used from here.
+      if (!response.ok) {
+        return {
+          enabled: false,
+          reason: CLAUDE_NOT_ENABLED,
+          explanation: null,
+          newSessions: 0
+        };
+      }
+      return response.json();
+    },
+    enabled: Boolean(applicationId)
+  });
+};
+
+// Claude writes the explanation (again): it is stored in the knowledge graph and the page shows the new one.
+export const useWriteProtocolBenefits = (
+  applicationId: string,
+  startTime?: number,
+  endTime?: number
+) => {
+  const queryClient = useQueryClient();
+  return useMutation<ProtocolBenefits, Error, void>({
+    mutationKey: ['writeProtocolBenefits', applicationId],
+    mutationFn: async () => {
+      const response = await fetch(
+        protocolBenefitsUrl(applicationId, startTime, endTime),
+        { method: 'POST' }
+      );
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.detail ?? response.statusText);
+      }
+      return response.json();
+    },
+    onSuccess: (data) =>
+      queryClient.setQueryData(
+        ['protocolBenefits', applicationId, startTime, endTime],
+        data
+      )
+  });
 };
 
 const fetchSessionCognitionProtocols = async (

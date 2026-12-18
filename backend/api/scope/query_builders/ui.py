@@ -1752,6 +1752,33 @@ def token_sum_by_sessions_query(
     return stmt, {"session_ids": session_ids}
 
 
+def session_costs_query(
+    *,
+    session_ids: list[str],
+):
+    """The cost of each session of a set, as its ``Cost`` metric reports it, and its tokens (Neo4j).
+
+    One row per session: ``session_id``, ``cost`` (the ``Cost`` ``MetricResult``, null when the session has none) and
+    ``tokens`` (prompt + completion of its ``LLMCall`` nodes), the estimate to fall back on when ``cost`` is null.
+    """
+    stmt = """
+    MATCH (s:Session)
+    WHERE s.sessionId IN $session_ids
+    OPTIONAL MATCH (r:MetricResult)-[:measures]->(s), (r)-[:ofMetricType]->(m:Metric)
+        WHERE m.name = 'Cost'
+    WITH s, head(collect(DISTINCT r.result)) AS cost
+    OPTIONAL MATCH (lc:LLMCall)
+        WHERE lc.sessionId = s.sessionId
+    RETURN s.sessionId AS session_id,
+           cost,
+           coalesce(
+               sum(coalesce(toFloat(lc.promptTokenCount), 0.0) + coalesce(toFloat(lc.completionTokenCount), 0.0)),
+               0.0
+           ) AS tokens
+    """
+    return stmt, {"session_ids": session_ids}
+
+
 def token_sum_by_sessions_clickhouse_query(
     dialect: Dialect = Dialect.CLICKHOUSE,
     *,

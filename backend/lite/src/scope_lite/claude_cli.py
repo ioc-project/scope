@@ -12,7 +12,9 @@ Two adapters share one runner:
 * ``ClaudeChatClient`` has the interface of ``symbolic_extractor.llm.OpenAIChatClient``;
 * ``ClaudeCLILLMService`` replaces MCE's ``LLMService`` (``complete`` / ``get_completion``).
 
-The command runs with no tools, no slash commands, no session saved and at most one turn, in a scratch directory.
+By default the command runs with no tools, no slash commands, no session saved and at most one turn, in a scratch
+directory. A caller can ask for read-only tools and a number of turns (``tools``, ``max_turns``): the command then
+works in the directory it is given, without the MCP servers and settings of the host.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,7 @@ class CLIReply:
     completion_tokens: int
     cost_usd: float | None
     model: str
+    turns: int = 1
 
 
 def available(binary: str = "claude") -> bool:
@@ -70,8 +73,20 @@ class ClaudeCLI:
         return str(directory)
 
     def run(
-        self, prompt: str, system: str | None = None, schema: dict[str, Any] | None = None, model: str | None = None
+        self,
+        prompt: str,
+        system: str | None = None,
+        schema: dict[str, Any] | None = None,
+        model: str | None = None,
+        *,
+        tools: Sequence[str] = (),
+        max_turns: int = 1,
+        workdir: Path | None = None,
+        timeout: float | None = None,
     ) -> CLIReply:
+        """One call. ``tools`` (built-in tool names, for example ``Read``, ``Grep``) are the only ones the model may
+        use, and it may use them without asking; ``max_turns`` bounds its model calls. Without tools, one turn
+        is the whole call."""
         command = [
             self.binary,
             "-p",
@@ -80,12 +95,15 @@ class ClaudeCLI:
             "--no-session-persistence",
             "--disable-slash-commands",
             "--tools",
-            "",
+            ",".join(tools),
             "--max-turns",
-            "1",  # one model call: no tools, so nothing for a second turn (a --json-schema reply still completes)
+            str(max(1, max_turns) if tools else 1),  # no tools: nothing for a second turn
             "--system-prompt",
             system or "You are a precise assistant.",
         ]
+        if tools:
+            # Nothing of the host's own setup (hooks, MCP servers, permission rules) takes part in the call.
+            command += ["--allowedTools", ",".join(tools), "--strict-mcp-config", "--setting-sources", ""]
         chosen = model or self.model
         if chosen:
             command += ["--model", chosen]
@@ -100,14 +118,14 @@ class ClaudeCLI:
                 input=prompt,
                 capture_output=True,
                 text=True,
-                timeout=self.timeout,
-                cwd=self._cwd(),
+                timeout=timeout or self.timeout,
+                cwd=str(workdir) if workdir else self._cwd(),
                 env=env,
             )
         except FileNotFoundError as exc:
             raise ClaudeCLIError(f"`{self.binary}` not found: install Claude Code or set SCOPE_LITE_CLAUDE_BIN") from exc
         except subprocess.TimeoutExpired as exc:
-            raise ClaudeCLIError(f"`{self.binary}` did not answer within {self.timeout:g} s") from exc
+            raise ClaudeCLIError(f"`{self.binary}` did not answer within {timeout or self.timeout:g} s") from exc
         reply = self._parse(done)
         logger.info(
             "claude call: model=%s, %d prompt + %d completion token(s), cost=%s, %.1f s",
@@ -127,6 +145,8 @@ class ClaudeCLI:
             body = None
         if not isinstance(body, dict):
             raise ClaudeCLIError(f"claude exited {done.returncode} without a JSON answer: {done.stderr.strip()[:300]}")
+        if body.get("subtype") == "error_max_turns":
+            raise ClaudeCLIError(f"claude used all its turns ({body.get('num_turns')}) without an answer")
         if done.returncode != 0 or body.get("is_error"):
             raise ClaudeCLIError(f"claude failed: {str(body.get('result') or done.stderr).strip()[:300]}")
         usage = body.get("usage") or {}
@@ -141,6 +161,7 @@ class ClaudeCLI:
             completion_tokens=int(usage.get("output_tokens") or 0),
             cost_usd=body.get("total_cost_usd"),
             model=models[0] if models else "claude",
+            turns=int(body.get("num_turns") or 1),
         )
 
 

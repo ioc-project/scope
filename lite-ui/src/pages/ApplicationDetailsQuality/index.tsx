@@ -31,11 +31,10 @@ import {
 } from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
 import { useTimeRangeStore } from '@/store';
+import { toTimelineData } from '@/utils/timelineData';
 import {
-  ApplicationSummaryMetricsValue,
   CognitiveFailureImpactedSession,
-  TimelineData,
-  Unit
+  TimelineData
 } from '@/types/scope.type';
 import { getInsightMessage, getScoreVariant, useDebouncedValue } from '@/utils';
 import { computeOverallQuality } from '@/utils/metrics';
@@ -54,15 +53,6 @@ const apiMetricNameToDefKey: Record<string, string> = {
 
 // The session metrics shown as columns of the sessions table.
 const SESSION_METRIC_KEYS = Object.keys(apiMetricNameToDefKey);
-
-const toTimelineData = (
-  values: ApplicationSummaryMetricsValue[]
-): TimelineData[] =>
-  values.map(([timestamp, pointValue]) => ({
-    timestamp: new Date(timestamp * 1000).toISOString(),
-    sessionIDs: ['_'],
-    value: { unit: Unit.Percentage, value: Math.round(pointValue) }
-  }));
 
 const ApplicationDetailsQuality = () => {
   const { applicationId = '' } = useParams();

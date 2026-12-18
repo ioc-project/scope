@@ -9,6 +9,12 @@ Versioning starts at `1.0.0` with this open-source release.
 
 ## [Unreleased]
 
+### Added
+
+- `analysis-ontology.ttl`: `ProtocolBenefitsExplanation`, an explanation written by a model of what the Cognition
+  protocols brought to the sessions of an MAS, with `explainsApplication` (to the `MAS`), `explanation`,
+  `explanationSummary`, `explanationByProtocol` (JSON, one summary and analysis per protocol), `explainedSessions`, `explainedByModel`, `explanationTurns` and `explanationCostUsd`. `reportedAt` also applies to it.
+
 ### Fixed
 
 - `neurosymbolic-ontology.ttl`: `successCriteria` (`Goal`) and `acceptanceCriteria` (`Task`) are marked

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Sequence
+from typing import Any
 
 from scope.connectors.base import Connector
 from scope.interfaces.models import MetricResult
@@ -47,6 +48,58 @@ class SCOPECognitionProtocolReportProvider:
                 session_id,
             )
         return bool(rows)
+
+    def save_protocol_benefits_explanation(
+        self,
+        application_id: str,
+        explanation: str,
+        session_ids: Iterable[str],
+        *,
+        summary: str = "",
+        by_protocol: dict[str, dict[str, str]] | None = None,
+        model: str = "",
+        turns: int = 0,
+        cost_usd: float | None = None,
+    ) -> bool:
+        """Store an explanation of what the Cognition protocols brought to the sessions of an application.
+
+        False (nothing written) if the application is not in the graph or the explanation fails validation.
+        """
+        try:
+            props = cognition_protocol_graph.protocol_benefits_explanation_properties(
+                application_id,
+                explanation,
+                session_ids,
+                summary=summary,
+                by_protocol=by_protocol,
+                model=model,
+                turns=turns,
+                cost_usd=cost_usd,
+            )
+            rows = self._db.execute(
+                *cognition_protocol_graph.write_protocol_benefits_explanation_query(
+                    application_id, props
+                )
+            )
+        except Exception as exc:
+            logger.error(
+                "save_protocol_benefits_explanation failed for %s: %s",
+                application_id,
+                exc,
+            )
+            return False
+        return bool(rows)
+
+    def latest_protocol_benefits_explanation(
+        self, application_id: str
+    ) -> dict[str, Any] | None:
+        """The latest stored explanation of an application (its node properties), or None."""
+        rows = self._db.execute(
+            *cognition_protocol_graph.latest_protocol_benefits_explanation_query(
+                application_id
+            )
+        )
+        return dict(rows[0]["explanation"]) if rows else None
 
     def save_cognition_protocol_report(
         self,

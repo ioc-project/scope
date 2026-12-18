@@ -117,6 +117,63 @@ def without_declared_topology(app: Any) -> None:
     app.dependency_overrides[_client] = lite_client
 
 
+def claude_router(config: LiteConfig) -> Any:
+    """The explanation of the benefits of the protocols: what the page shows (is Claude enabled, the stored
+    explanation, the sessions that arrived since) and the request to write it again."""
+    from fastapi import APIRouter, HTTPException, Query
+
+    from scope.api.api_v1.endpoints.helpers import get_client
+    from scope.dependencies import get_neo4j_db
+    from scope.providers import SCOPECognitionProtocolReportProvider, SCOPEKGProvider
+    from scope_lite import explain
+    from scope_lite.claude_cli import ClaudeCLIError
+
+    router = APIRouter(prefix=API_PREFIX)
+
+    @router.get("/applications/{application_id}/protocol-benefits")
+    def protocol_benefits(
+        application_id: str,
+        start_time: str = Query(""),
+        end_time: str = Query(""),
+        db: Any = Depends(get_neo4j_db),  # noqa: B008
+    ) -> dict[str, Any]:
+        return explain.current(
+            config,
+            get_client(api_client=db),
+            SCOPECognitionProtocolReportProvider(db=db),
+            application_id,
+            start_time=start_time,
+            end_time=end_time,
+        )
+
+    @router.post("/applications/{application_id}/protocol-benefits")
+    def write_protocol_benefits(
+        application_id: str,
+        start_time: str = Query(""),
+        end_time: str = Query(""),
+        db: Any = Depends(get_neo4j_db),  # noqa: B008
+    ) -> dict[str, Any]:
+        try:
+            return explain.explain_benefits(
+                config,
+                get_client(api_client=db),
+                SCOPECognitionProtocolReportProvider(db=db),
+                SCOPEKGProvider(db=db),
+                application_id,
+                start_time=start_time,
+                end_time=end_time,
+            )
+        except explain.NotEnabled as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except explain.Busy as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except ClaudeCLIError as exc:
+            logger.warning("The explanation of the protocols failed: %s", exc)
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return router
+
+
 def build_app(config: LiteConfig) -> Any:
     from scope.api import create_app
     from scope.api.api_v1.endpoints.sessions import _graph_client, _session_list_client
@@ -124,6 +181,7 @@ def build_app(config: LiteConfig) -> Any:
     app = create_app()
     app.dependency_overrides[_session_list_client] = _graph_client
     without_declared_topology(app)
+    app.include_router(claude_router(config))
     restrict_cors(app, config.ui_origins)
     directory = resolve_ui_dir(config)
     if directory:

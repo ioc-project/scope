@@ -105,6 +105,8 @@ class LiteConfig:
     claude_bin: str = "claude"
     claude_model: str | None = None  # --model of the claude command; None: its default
     claude_timeout_seconds: float = 300.0
+    claude_explain: str = "off"  # on | off: the button that has Claude explain the benefits of the protocols (needs `claude`)
+    claude_max_turns: int = 20  # turns the model may take when it works with tools (the explanation of the benefits)
     llm_cache: str = "on"  # on | off: reuse the model's answers when a session is extracted again (<home>/llm-cache.sqlite3)
     llm_cache_max_mb: float = 256.0  # the cache drops the least recently used answers beyond this size
 
@@ -219,6 +221,8 @@ class LiteConfig:
             claude_bin=os.getenv("SCOPE_LITE_CLAUDE_BIN") or "claude",
             claude_model=os.getenv("SCOPE_LITE_CLAUDE_MODEL") or None,
             claude_timeout_seconds=max(1.0, _float("SCOPE_LITE_CLAUDE_TIMEOUT_SECONDS", 300.0)),
+            claude_explain="on" if os.getenv("SCOPE_LITE_CLAUDE_EXPLAIN", "").strip().lower() in ("on", "1", "true", "yes") else "off",
+            claude_max_turns=max(1, _int("SCOPE_LITE_CLAUDE_MAX_TURNS", 20)),
             llm_cache=_flag("SCOPE_LITE_LLM_CACHE", "on"),
             llm_cache_max_mb=max(1.0, _float("SCOPE_LITE_LLM_CACHE_MAX_MB", 256.0)),
         )

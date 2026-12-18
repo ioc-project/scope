@@ -2,6 +2,8 @@
 #  SPDX-License-Identifier: Apache-2.0
 """Unit tests for the Cognition protocols client logic."""
 
+import json
+
 import pytest
 
 from scope.client.cognition_protocols import (
@@ -385,3 +387,55 @@ def test_protocol_status_query_filters_the_application_and_the_range():
     )
     assert "ma.id = $application_id" in query and "CognitionProtocolReport" in query
     assert params == {"application_id": "app", "start_epoch": 1.0, "end_epoch": 2.0}
+
+
+# ── Explanation of the benefits of the protocols ──────────────────────────────
+
+
+def test_a_benefits_explanation_is_validated_and_keeps_every_session_it_covers():
+    from scope.query_builders import cognition_protocol_graph as g
+
+    props = g.protocol_benefits_explanation_properties(
+        "app", "Text.", ["s2", "s1", "s1"], summary="Short.",
+        by_protocol={"ACCORD": {"summary": "S.", "analysis": "A."}}, model="claude-x", turns=4, cost_usd=0.05
+    )
+    assert props["explanation"] == "Text." and props["explanationSummary"] == "Short."
+    assert json.loads(props["explanationByProtocol"]) == {"ACCORD": {"summary": "S.", "analysis": "A."}} and props["explainedSessions"] == ["s1", "s2"]
+    assert (props["explainedByModel"], props["explanationTurns"], props["explanationCostUsd"]) == ("claude-x", 4, 0.05)
+    assert props["id"].startswith("protocolbenefitsexplanation:")
+
+    query, params = g.write_protocol_benefits_explanation_query("app", props)
+    assert "MATCH (m:MAS {id: $application_id})" in query and "explainsApplication" in query
+    # the explanation the MAS already has is deleted, in the same query, before the new one is written
+    assert query.index("DETACH DELETE old") < query.index("MERGE (e:ProtocolBenefitsExplanation")
+    assert params["application_id"] == "app"
+    latest, lparams = g.latest_protocol_benefits_explanation_query("app")
+    assert "ORDER BY e.reportedAt DESC" in latest and "LIMIT 1" in latest and lparams == {"application_id": "app"}
+
+
+def test_the_provider_stores_and_reads_back_an_explanation():
+    from scope.providers.cognition_protocols import SCOPECognitionProtocolReportProvider
+
+    class DB:
+        def __init__(self):
+            self.queries = []
+
+        def ensure_connected(self):
+            return None
+
+        def execute(self, query, params=None):
+            self.queries.append((query, params))
+            return [{"explanation": {"explanation": "Text."}}] if "RETURN properties(e)" in query else [{"id": "x"}]
+
+    db = DB()
+    provider = SCOPECognitionProtocolReportProvider(db=db)
+    assert provider.save_protocol_benefits_explanation("app", "Text.", ["s1"], model="m") is True
+    assert provider.latest_protocol_benefits_explanation("app") == {"explanation": "Text."}
+
+    class Missing(DB):
+        def execute(self, query, params=None):
+            return []
+
+    empty = SCOPECognitionProtocolReportProvider(db=Missing())
+    assert empty.save_protocol_benefits_explanation("nope", "Text.", []) is False  # the MAS is not in the graph
+    assert empty.latest_protocol_benefits_explanation("nope") is None

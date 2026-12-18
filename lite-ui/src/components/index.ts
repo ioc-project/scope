@@ -19,6 +19,7 @@ export * from './StaticTopology';
 export * from './ApplicationOverview';
 export * from './SegmentedBar';
 export * from './ApplicationProtocolImpact';
+export * from './ProtocolBenefits';
 export * from './ApplicationDetailsCognitiveFailures';
 export * from './SessionsWithCognitiveFailures';
 export * from './CognitiveFailureMap';

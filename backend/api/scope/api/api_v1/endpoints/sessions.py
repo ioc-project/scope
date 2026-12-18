@@ -41,6 +41,11 @@ def _graph_client(db: Connector = Depends(get_neo4j_db)):  # noqa: B008
     return get_client(api_client=db)
 
 
+def _session_list_client(ui_client=Depends(_client)):  # noqa: B008
+    """Use the span store for the session list unless the deployment overrides it."""
+    return ui_client
+
+
 @router.get("/count")
 def get_sessions_count(
     application_id: str = Query(
@@ -68,7 +73,7 @@ def list_sessions(
     end_time: Optional[str] = Query(None),
     limit: int = Query(50, ge=1),
     offset: int = Query(0, ge=0),
-    ui_client=Depends(_client),  # noqa: B008
+    ui_client=Depends(_session_list_client),  # noqa: B008
     redis_client: redis_lib.Redis = Depends(get_redis),  # noqa: B008
 ) -> Any:
     """Return ``session_id`` + ``timestamp`` for each session."""

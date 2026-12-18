@@ -139,10 +139,12 @@ Without a build the daemon logs how to make one and serves the API alone (`/api/
 without the dashboard and says so; change `SCOPE_LITE_UI_PORT`, or turn the dashboard off with
 `SCOPE_LITE_UI=off`.
 
-- **No ClickHouse, no Redis.** The routes the Lite UI calls read the graph. The routes of the full
-  dashboard that read spans from ClickHouse (`ui/info`, `spans`) answer with an error here, and the
-  responses are not cached. The topology of an application is the structure of the knowledge graph (its
-  agents and how they call each other), not the graph the application declared in its spans.
+- **No ClickHouse, no Redis.** The routes the Lite UI calls read the graph. `GET /api/v1/sessions/`
+  lists normalized sessions from Neo4j, newest first, with optional time bounds on their start time.
+  The routes of the full dashboard that read spans from ClickHouse (`ui/info`, `spans`) answer with an
+  error here, and the responses are not cached. The topology of an application is the structure of the
+  knowledge graph (its agents and how they call each other), not the graph the application declared in
+  its spans.
 - **Local only.** The server listens on `127.0.0.1`, and the API refuses browsers on other origins
   (the page is served from the API's own address). A prompt and a reply are in the graph when you turn
   harness content on, so do not expose the port. To develop the UI against it (`yarn dev`, port 3000), allow

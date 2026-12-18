@@ -102,9 +102,7 @@ describe('computeHealthScore', () => {
 
   it('counts a code seen as a risk and as a detection as a detection', () => {
     expect(
-      computeHealthScore([
-        withTokens(100, [risk('IR-1'), detection('IR-1')])
-      ])
+      computeHealthScore([withTokens(100, [risk('IR-1'), detection('IR-1')])])
     ).toBe(65);
   });
 

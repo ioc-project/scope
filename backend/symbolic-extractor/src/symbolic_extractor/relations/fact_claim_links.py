@@ -26,6 +26,7 @@ from typing import Literal, TypeVar
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import StructuredOutputReply, TextLLMClient
 from symbolic_extractor.models import Claim, Fact, SymbolicStateElement
 from symbolic_extractor.relations.constants import CONFLICTS_WITH, SUPPORTED_BY
@@ -241,6 +242,14 @@ class FactClaimLinker(SemanticRelationExtractor):
     limit of 8 are three requests of 6, 6 and 5. Claims that get no valid answer are asked again, alone,
     up to ``ATTEMPTS`` requests in all. Only the claim subject is batched.
 
+    The requests of one call are bounded by ``bounds.limits.fact_requests_per_node``. Each fact costs one request
+    for every group of claims (``ceil(claims / max_claims_per_request)``, so one per claim without batching):
+    with many facts in context only the most recent ones are judged against the claims (the limit divided by
+    that cost, at least one fact); the rest is dropped and reported by ``bounds``, and their claims get no link
+    from them. The one fact is a floor: every claim is judged against at least one fact, so a call whose claims
+    alone need more requests than the limit makes more of them (a warning says so). Requests that repeat a
+    claim whose reply was missing or unusable are not counted.
+
     As a ``SemanticRelationExtractor``, ``extract(store, elements)`` judges every (fact, claim)
     pair of ``elements`` and records the ``supported_by`` relation (claim -> fact) in the store
     for the ones that are backed.
@@ -252,6 +261,7 @@ class FactClaimLinker(SemanticRelationExtractor):
         subject: Subject = "claim",
         system_prompt: str | None = None,
         max_claims_per_request: int = 1,
+        bounds: Bounds | None = None,
     ) -> None:
         super().__init__()
         if max_claims_per_request < 1:
@@ -274,6 +284,7 @@ class FactClaimLinker(SemanticRelationExtractor):
             _system = system_prompt
         self._system = _system
         self.max_claims_per_request = max_claims_per_request
+        self._bounds = bounds if bounds is not None else Bounds()
 
     def extract(
         self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
@@ -283,20 +294,45 @@ class FactClaimLinker(SemanticRelationExtractor):
 
         The backed pairs are also recorded in ``store`` as ``supported_by`` (claim -> fact).
         ``last_usage`` is the total usage of the call. Raises ``ValueError`` when a pair gets
-        no valid answer (in batches, after recording the pairs that did).
+        no valid answer (in batches, after recording the pairs that did). The facts dropped by
+        ``fact_requests_per_node`` are not asked, so they are not missing.
         """
-        links = self.run_jobs(store, self.jobs(store, elements))
+        facts, claims = self._select(elements)
+        links = self.run_jobs(store, self._jobs(store, facts, claims))
         answered = {(link.fact_id, link.claim_id) for link in links}
-        missing = [
-            (f.id, c.id)
-            for f in elements
-            if isinstance(f, Fact)
-            for c in elements
-            if isinstance(c, Claim) and (f.id, c.id) not in answered
-        ]
+        missing = [(f.id, c.id) for f in facts for c in claims if (f.id, c.id) not in answered]
         if missing:
             raise ValueError(f"No valid answer from the LLM for {len(missing)} of the pairs")
         return links
+
+    def _select(self, elements: Sequence[SymbolicStateElement]) -> tuple[list[Fact], list[Claim]]:
+        """The facts and claims of ``elements``, with the facts cut to what ``fact_requests_per_node`` allows for
+        the requests each fact needs for these claims (the most recent are kept). At least one fact is always
+        kept, so that every claim is judged against a fact: when the claims alone need more requests than
+        ``fact_requests_per_node``, the node makes more of them, and a warning says so (nothing is dropped, so it
+        is not counted in ``bounds``)."""
+        claims = [e for e in elements if isinstance(e, Claim)]
+        facts = [e for e in elements if isinstance(e, Fact)]
+        per_fact = max(-(-len(claims) // self.max_claims_per_request), 1)
+        facts = self._bounds.cap(
+            facts,
+            "fact_requests_per_node",
+            subject=f"facts judged against {len(claims)} claims ({per_fact} request(s) each)",
+            keep="last",
+            per=per_fact,
+        )
+        limit = self._bounds.limits.fact_requests_per_node
+        if limit is not None and len(facts) * per_fact > limit:
+            logger.warning(
+                "%d claims need %d request(s) for each fact, more than the limit fact_requests_per_node=%d: "
+                "each is judged against the %d most recent fact(s) anyway, so %d requests are made",
+                len(claims),
+                per_fact,
+                limit,
+                len(facts),
+                len(facts) * per_fact,
+            )
+        return facts, claims
 
     def jobs(
         self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
@@ -306,11 +342,17 @@ class FactClaimLinker(SemanticRelationExtractor):
         of its claims, whose subjects (``subject_ids``) are those claims. A job records a ``FactClaimLink``
         for every claim it got an answer for, so the claims of a job that are not in what it recorded are the
         ones that got none."""
-        facts = [e for e in elements if isinstance(e, Fact)]
-        claims = [e for e in elements if isinstance(e, Claim)]
+        facts, claims = self._select(elements)
+        return self._jobs(store, facts, claims)
+
+    def _jobs(
+        self, store: SymbolicSessionStore, facts: Sequence[Fact], claims: Sequence[Claim]
+    ) -> list[RelationJob]:
         jobs: list[RelationJob] = []
         for fact in facts:
-            fact_text = describe_fact(fact, store)
+            fact_text = self._bounds.clip(
+                describe_fact(fact, store), "fact_chars", subject=f"fact {fact.id}"
+            )
             if self.max_claims_per_request > 1:
                 for group in split_evenly(claims, self.max_claims_per_request):
                     jobs.append(

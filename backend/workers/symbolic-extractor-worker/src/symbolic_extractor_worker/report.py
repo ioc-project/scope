@@ -25,10 +25,20 @@ class WriteReport:
         default_factory=dict
     )  # not in the ontology: left out on purpose
     deleted: int = 0
+    dropped: dict[str, int] = field(
+        default_factory=dict
+    )  # limit name -> items (characters for *_chars) cut from what the LLM was given or returned
 
     @classmethod
-    def from_write(cls, session_id: str, written: dict[str, Any], graph: Any) -> WriteReport:
-        """The report of ``scope.client.neurosymbolic.write_symbolic_state`` (``written``) for ``graph``."""
+    def from_write(
+        cls,
+        session_id: str,
+        written: dict[str, Any],
+        graph: Any,
+        dropped: dict[str, int] | None = None,
+    ) -> WriteReport:
+        """The report of ``scope.client.neurosymbolic.write_symbolic_state`` (``written``) for ``graph``;
+        ``dropped`` is what the limits of the extraction cut (``Bounds.dropped``)."""
         return cls(
             session_id=session_id,
             nodes=written["nodes"],
@@ -38,6 +48,7 @@ class WriteReport:
             dangling=graph.dangling,
             skipped=graph.skipped,
             deleted=written["deleted"],
+            dropped=dict(dropped or {}),
         )
 
     @property
@@ -53,6 +64,9 @@ class WriteReport:
             parts.append(f"{self.deleted} replaced")
         if self.skipped:
             parts.append(f"{sum(self.skipped.values())} links outside the ontology left out")
+        if self.dropped:
+            cut = ", ".join(f"{name} {count}" for name, count in sorted(self.dropped.items()))
+            parts.append(f"cut by the limits: {cut}")
         if not self.complete:
             missing = sum(self.missing_edges.values()) + len(self.dangling)
             parts.append(

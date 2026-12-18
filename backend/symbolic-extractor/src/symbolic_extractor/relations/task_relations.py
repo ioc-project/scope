@@ -29,6 +29,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Goal, SymbolicStateElement, Task
 from symbolic_extractor.relations.claim_claim_relations import SAME_AS
@@ -157,9 +158,10 @@ class TaskRelationExtractor(SemanticRelationExtractor):
     tasks of the trajectory); without ``preceded_by`` every task looks like a top-level one.
     """
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         super().__init__()
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
 
     def extract(
         self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
@@ -181,6 +183,13 @@ class TaskRelationExtractor(SemanticRelationExtractor):
             candidates = self.candidates(store, element)
             if not candidates:
                 continue
+            if isinstance(candidates[0], Task):
+                candidates = self._bounds.cap(
+                    candidates,
+                    "tasks_per_prompt",
+                    subject=f"tasks the task {element.id} is compared with",
+                    keep="last",
+                )
             jobs.append(
                 RelationJob(
                     label=f"task {element.id}",

@@ -32,6 +32,7 @@ from functools import partial
 
 from pydantic import BaseModel
 
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, SymbolicStateElement, Task
 from symbolic_extractor.relations.constants import FULFILS_TASK
@@ -126,12 +127,14 @@ class TaskClaimRelationExtractor(SemanticRelationExtractor):
     ignored): for each task, the claims of ``elements`` that are ``produced_by`` it in the store are
     judged in one request. A task with no such claim is skipped (nothing to judge). It returns one
     ``TaskEvaluation`` per task judged and records ``fulfils_task`` (claim -> task) for the claims
-    that fulfil it.
+    that fulfil it. At most ``bounds.limits.claims_per_prompt`` claims (the most recent) are listed in the
+    request; the rest is dropped and reported by ``bounds``.
     """
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         super().__init__()
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
 
     def extract(
         self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
@@ -182,6 +185,12 @@ class TaskClaimRelationExtractor(SemanticRelationExtractor):
 
     def _evaluate(self, task: Task, claims: Sequence[Claim], meter: UsageMeter) -> TaskEvaluation:
         """``evaluate``, with the usage of the requests added to ``meter``."""
+        claims = self._bounds.cap(
+            claims,
+            "claims_per_prompt",
+            subject=f"claims judged against task {task.id}",
+            keep="last",
+        )
         prompt = render_prompt(task, claims)
         for attempt in (1, 2):
             try:

@@ -4,6 +4,7 @@ then environment variable, then default, all resolved by the CLI. No KG, no LLM.
 import pytest
 from click.testing import CliRunner
 from symbolic_extractor.comparison import DEFAULT_SAME_CLAIM_THRESHOLD, DEFAULT_SIMILARITY_THRESHOLD
+from symbolic_extractor.limits import ExtractionLimits
 
 from symbolic_extractor_worker import cli
 from symbolic_extractor_worker.worker import SymbolicExtractorWorker
@@ -12,6 +13,7 @@ ENV_VARIABLES = (
     "SYMBOLIC_LLM_CONCURRENCY",
     "SYMBOLIC_FACT_CLAIMS_PER_REQUEST",
     "SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS",
+    *(cli.LIMIT_ENV_PREFIX + name.upper() for name in cli.LIMIT_NAMES),
 )
 
 
@@ -66,7 +68,7 @@ def test_nothing_given_the_worker_gets_the_defaults(built, tmp_path):
     assert outcome.exit_code == 0, outcome.output
     assert settings_of(built) == {
         "llm_concurrency": 4,
-        "fact_claims_per_request": 1,
+        "fact_claims_per_request": 4,
         "match_input_facts": True,
         "same_claim_threshold": DEFAULT_SAME_CLAIM_THRESHOLD,
         "similarity_threshold": DEFAULT_SIMILARITY_THRESHOLD,
@@ -130,7 +132,7 @@ def test_an_empty_variable_counts_as_not_set(built, tmp_path, monkeypatch):
 
     assert outcome.exit_code == 0, outcome.output
     assert built["llm_concurrency"] == 4
-    assert built["fact_claims_per_request"] == 1
+    assert built["fact_claims_per_request"] == 4
     assert built["match_input_facts"] is True
 
 
@@ -187,8 +189,69 @@ def test_the_pipeline_gets_every_setting_of_the_worker(monkeypatch):
             "match_input_facts": False,
             "same_claim_threshold": 0.5,
             "similarity_threshold": 0.8,
+            "limits": ExtractionLimits(),
         }
     ]
+
+
+def test_nothing_given_the_limits_are_those_of_the_library(built, tmp_path):
+    assert run_cli(tmp_path).exit_code == 0
+    assert built["limits"] == ExtractionLimits()
+
+
+def test_a_limit_comes_from_an_option_or_a_variable_and_the_option_wins(
+    built, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("SYMBOLIC_LIMIT_FACT_REQUESTS_PER_NODE", " 20 ")
+    monkeypatch.setenv("SYMBOLIC_LIMIT_ITEMS_PER_CALL", "12")
+
+    outcome = run_cli(
+        tmp_path,
+        "--limit", "items_per_call=5",
+        "--limit", "fact-chars=none",
+        "--limit", "value_chars=9",
+    )  # fmt: skip
+
+    assert outcome.exit_code == 0, outcome.output
+    assert built["limits"] == ExtractionLimits(
+        items_per_call=5, fact_requests_per_node=20, fact_chars=None, value_chars=9
+    )
+
+
+def test_a_variable_set_to_none_removes_the_bound_and_an_empty_one_is_ignored(
+    built, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("SYMBOLIC_LIMIT_FACT_REQUESTS_PER_NODE", "None")
+    monkeypatch.setenv("SYMBOLIC_LIMIT_ITEMS_PER_CALL", "")
+
+    assert run_cli(tmp_path).exit_code == 0
+    assert built["limits"] == ExtractionLimits(fact_requests_per_node=None)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--limit", "fact_requests_per_node"],
+        ["--limit", "fact_requests_per_node=0"],
+        ["--limit", "fact_requests_per_node=lots"],
+        ["--limit", "no_such_limit=3"],
+    ],
+)
+def test_a_bad_limit_option_is_refused(built, tmp_path, args):
+    outcome = run_cli(tmp_path, *args)
+
+    assert outcome.exit_code != 0
+    assert built == {}
+
+
+def test_a_bad_limit_variable_is_refused_naming_it(built, tmp_path, monkeypatch):
+    monkeypatch.setenv("SYMBOLIC_LIMIT_TASKS_PER_CALL", "-1")
+
+    outcome = run_cli(tmp_path)
+
+    assert outcome.exit_code != 0
+    assert "SYMBOLIC_LIMIT_TASKS_PER_CALL" in outcome.output
+    assert built == {}
 
 
 def test_a_worker_without_settings_has_the_defaults(monkeypatch):
@@ -202,7 +265,7 @@ def test_a_worker_without_settings_has_the_defaults(monkeypatch):
 
     worker.new_pipeline()
 
-    assert seen[0]["fact_claims_per_request"] == 1
+    assert seen[0]["fact_claims_per_request"] == 4
     assert seen[0]["match_input_facts"] is True
     assert seen[0]["same_claim_threshold"] == DEFAULT_SAME_CLAIM_THRESHOLD
     assert seen[0]["similarity_threshold"] == DEFAULT_SIMILARITY_THRESHOLD
@@ -225,3 +288,38 @@ def test_the_pool_has_the_size_of_the_setting_and_ignores_the_environment(
     worker._components()
 
     assert worker._executor.max_workers == expected
+
+
+def test_concurrent_extractions_build_the_components_once(monkeypatch):
+    """Extractions run in threads: two of them arriving together must not both build the components (and
+    import openai at the same time)."""
+    import threading
+    import time
+
+    builds = []
+
+    def slow_connector():
+        builds.append(1)
+        time.sleep(0.2)
+        return "db"
+
+    monkeypatch.setattr("scope.dependencies.get_neo4j_connector", slow_connector)
+    monkeypatch.setattr(
+        "symbolic_extractor.llm.OpenAIChatClient.from_env", staticmethod(lambda: "llm")
+    )
+    worker = SymbolicExtractorWorker("amqp://x", "in", same_claims=False)
+    results = []
+    barrier = threading.Barrier(4)
+
+    def extract():
+        barrier.wait()
+        results.append(worker._components())
+
+    threads = [threading.Thread(target=extract) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(builds) == 1
+    assert results == [("db", "llm")] * 4

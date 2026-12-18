@@ -29,6 +29,7 @@ from pydantic import ValidationError
 from symbolic_extractor.extractors.base import ExtractionPrompt
 from symbolic_extractor.extractors.claims import _clip, _first_text
 from symbolic_extractor.extractors.goals import _user_request
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import LLMClient
 from symbolic_extractor.models import (
     CONVERSATION_NODE_TYPE,
@@ -119,7 +120,10 @@ class UserConstraintPrompt(ExtractionPrompt[ConstraintItem, Constraint]):
         query = _first_text(node.node, "query")
         if not query.strip():
             return None
-        return f"=== REQUEST OF THE USER (extract the constraints from this) ===\n{_clip(_user_request(query))}\n"
+        return (
+            "=== REQUEST OF THE USER (extract the constraints from this) ===\n"
+            f"{_clip(_user_request(query), self._bounds, f'request of the user in {node.node_id}')}\n"
+        )
 
     def build_element(self, item: ConstraintItem, node: KGNode) -> Constraint:
         # Deterministic id: re-running on the same session yields the same constraint ids.
@@ -131,13 +135,13 @@ class UserConstraintPrompt(ExtractionPrompt[ConstraintItem, Constraint]):
         )
 
 
-def render_system_constraint_prompt(prompt: AgentSystemPrompt) -> str:
+def render_system_constraint_prompt(prompt: AgentSystemPrompt, bounds: Bounds | None = None) -> str:
     """The user prompt that asks for the constraints in ``prompt``."""
     return (
         f"Agent: {prompt.agent_id}\n"
         + ("System prompt looks cut off: yes\n" if prompt.truncated else "")
         + "\n=== SYSTEM PROMPT OF THE AGENT (extract the constraints from this) ===\n"
-        + f"{_clip(prompt.system_prompt)}\n"
+        + f"{_clip(prompt.system_prompt, bounds, f'system prompt of {prompt.agent_id}')}\n"
     )
 
 
@@ -164,8 +168,9 @@ class SystemConstraintExtractor:
     element_key = "constraints"
     node_types = frozenset({"LLMCall"})
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
         #: Usage of the last ``extract`` call (zero when no request was made).
         self.last_usage = LLMUsage()
         #: Cumulative usage of this extractor.
@@ -192,7 +197,7 @@ class SystemConstraintExtractor:
         # Transport / API errors are not caught: a failed LLM call must not be silently mistaken
         # for "no constraints" (the agent would never be asked again).
         reply = self._llm.complete_json(
-            SYSTEM_SYSTEM_PROMPT, render_system_constraint_prompt(prompt)
+            SYSTEM_SYSTEM_PROMPT, render_system_constraint_prompt(prompt, self._bounds)
         )
         self.last_usage = reply.usage
         self.usage = self.usage + reply.usage
@@ -204,6 +209,9 @@ class SystemConstraintExtractor:
                 prompt.agent_id,
             )
             return []
+        raw_items = self._bounds.cap(
+            raw_items, "items_per_call", subject=f"constraints of {prompt.agent_id}"
+        )
         constraints: list[Constraint] = []
         for raw in raw_items:
             try:

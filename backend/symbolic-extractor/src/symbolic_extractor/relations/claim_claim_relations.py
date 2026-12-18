@@ -28,6 +28,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import LLMClient, usage_of
 from symbolic_extractor.models import Claim, SymbolicStateElement
 from symbolic_extractor.relations.constants import CONFLICTS_WITH, DERIVED_FROM, SAME_AS
@@ -180,12 +181,14 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
     per call, none when the call has no input claims and only one new claim (there is no pair to
     judge), and records the relations in the store (see the constants ``CONFLICTS_WITH``,
     ``SAME_AS``, ``DERIVED_FROM``). The prompt lists every claim, so it grows with the number of
-    claims, and the pairs to judge with its square.
+    claims, and the pairs to judge with its square: at most ``bounds.limits.claims_per_prompt`` earlier
+    claims (the most recent) are listed, the rest is dropped and reported by ``bounds``.
     """
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         super().__init__()
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
 
     def extract(
         self, store: SymbolicSessionStore, elements: Sequence[SymbolicStateElement]
@@ -216,6 +219,12 @@ class ClaimRelationExtractor(SemanticRelationExtractor):
                 and isinstance(s.element, Claim)
                 and s.element.id not in new_ids
             ]
+            earlier_claims = self._bounds.cap(
+                earlier_claims,
+                "claims_per_prompt",
+                subject=f"earlier claims of {node_id}",
+                keep="last",
+            )
             if not earlier_claims and len(new_claims) < 2:
                 continue
             jobs.append(

@@ -37,6 +37,7 @@ from symbolic_extractor.extractors.delegation_claims import (
     source_claims,
 )
 from symbolic_extractor.extractors.tasks import same_task_key
+from symbolic_extractor.limits import Bounds
 from symbolic_extractor.llm import is_fatal_error, usage_of
 from symbolic_extractor.models import (
     AnnotatedNode,
@@ -159,6 +160,7 @@ class SymbolicExtractor:
         relation_extractors: Sequence[SemanticRelationExtractor] = (),
         match_input_facts: bool = True,
         executor: LLMExecutor | None = None,
+        bounds: Bounds | None = None,
     ) -> None:
         """With an ``embedder`` (and a trajectory), each claim is compared to the input claims of
         its LLM call and gets ``same_claims``: those whose probability of being the same
@@ -190,7 +192,11 @@ class SymbolicExtractor:
         what it would have given is missing, and the failures are in ``ExtractionResult.failures`` and in a
         warning at the end of the step. Only an error that every request would hit (the credentials refused,
         see ``is_fatal_error``) is raised.
+
+        ``bounds`` is the one the extractors were built with (see ``build_pipeline``): this class does not cut
+        anything itself, it only keeps it as ``self.bounds`` so the caller can read what was dropped.
         """
+        self.bounds = bounds if bounds is not None else Bounds()
         self._executor = executor if executor is not None else LLMExecutor(1)
         #: The requests that failed in the step being processed (``process``, or one ``live_process`` call).
         self._failures: list[ExtractionFailure] = []
@@ -1351,7 +1357,7 @@ class SymbolicExtractor:
                 continue  # already done for the other claims of this brief
             claim = stored.element
             caller = Caller(claim.generated_by, claim.caller_call, claim.caller_agent)
-            for source in source_claims(store, trajectory, caller):
+            for source in source_claims(store, trajectory, caller, self.bounds):
                 store.link("input_claim", node_id, source.id)
                 links += 1
         if links:

@@ -59,6 +59,7 @@ from symbolic_extractor.extractors.claims import (
     recover_verbatim,
 )
 from symbolic_extractor.extractors.tasks import _MARKER_RE, assignment_text, output_text
+from symbolic_extractor.limits import DEFAULT_CLAIMS_PER_PROMPT, Bounds
 from symbolic_extractor.llm import LLMClient
 from symbolic_extractor.models import Claim, ClaimItem, DelegationClaim, KGNode, SessionTrajectory
 from symbolic_extractor.store import SymbolicSessionStore
@@ -78,7 +79,7 @@ HISTORY_MIN_WORDS = 20
 HISTORY_MIN_COVER = 0.9
 #: At most this many source claims are given to the relation extractor (the most recent ones): the
 #: prompt lists them all, and the pairs to judge grow with their number.
-MAX_SOURCE_CLAIMS = 30
+MAX_SOURCE_CLAIMS = DEFAULT_CLAIMS_PER_PROMPT
 
 SYSTEM_PROMPT = """\
 You extract CLAIMS from the brief that one agent (the caller) wrote to another agent (the receiver) \
@@ -269,9 +270,13 @@ def caller_claims(
 
 
 def source_claims(
-    store: SymbolicSessionStore, trajectory: SessionTrajectory, caller: Caller
+    store: SymbolicSessionStore,
+    trajectory: SessionTrajectory,
+    caller: Caller,
+    bounds: Bounds | None = None,
 ) -> list[Claim]:
-    """The claims a brief of ``caller`` could restate, oldest first, at most ``MAX_SOURCE_CLAIMS``:
+    """The claims a brief of ``caller`` could restate, oldest first, at most ``claims_per_prompt`` of ``bounds``
+    (``MAX_SOURCE_CLAIMS`` without; what is cut is reported by ``bounds``):
 
     * always: the delegation claims of the brief the caller itself received (A->B when looking at
       B->C), then the claims the caller generated up to its delegation;
@@ -290,9 +295,13 @@ def source_claims(
         for c in store.claims_for_node(step["call_id"])
         if c.id not in first
     ]
-    room = max(MAX_SOURCE_CLAIMS - len(first), 0)
-    chosen = [*(others[-room:] if room else []), *brief, *own]
-    return list({c.id: c for c in chosen}.values())[-MAX_SOURCE_CLAIMS:]
+    everything = list({c.id: c for c in [*others, *brief, *own]}.values())
+    return (bounds if bounds is not None else Bounds()).cap(
+        everything,
+        "claims_per_prompt",
+        subject=f"source claims of the brief after {caller.llm_call}",
+        keep="last",
+    )
 
 
 def delegated_reply(trajectory: SessionTrajectory, call_id: str) -> tuple[Caller, str] | None:
@@ -388,7 +397,8 @@ class DelegationClaimPrompt(ExtractionPrompt[ClaimItem, DelegationClaim]):
     system_prompt = SYSTEM_PROMPT
     reply_key = "claims"
 
-    def __init__(self, caller: Caller) -> None:
+    def __init__(self, caller: Caller, bounds: Bounds | None = None) -> None:
+        super().__init__(bounds)
         self._caller = caller
 
     def render(self, node: KGNode) -> str | None:
@@ -398,7 +408,8 @@ class DelegationClaimPrompt(ExtractionPrompt[ClaimItem, DelegationClaim]):
         return (
             f"Caller agent: {self._caller.agent or 'unknown'}\n"
             f"Receiving agent: {_first_text(node.node, 'agentName', 'name') or 'unknown'}\n\n"
-            f"=== BRIEF OF THE CALLER (extract claims from this) ===\n{_clip(brief)}\n"
+            f"=== BRIEF OF THE CALLER (extract claims from this) ===\n"
+            f"{_clip(brief, self._bounds, f'brief received by {node.node_id}')}\n"
         )
 
     def build_element(self, item: ClaimItem, node: KGNode) -> DelegationClaim:
@@ -452,8 +463,9 @@ class DelegationClaimExtractor:
     uses_trajectory = True
     plans_ahead = True
 
-    def __init__(self, llm: LLMClient) -> None:
+    def __init__(self, llm: LLMClient, bounds: Bounds | None = None) -> None:
         self._llm = llm
+        self._bounds = bounds if bounds is not None else Bounds()
         #: Usage of the last ``extract`` call (zero when no request was made).
         self.last_usage = LLMUsage()
         #: Cumulative usage of this extractor.
@@ -483,7 +495,9 @@ class DelegationClaimExtractor:
         if reason is not None:
             logger.info("Delegation brief of %s not read (%s)", node.node_id, reason)
             return None
-        inner = ElementExtractor(self._llm, DelegationClaimPrompt(caller))
+        inner = ElementExtractor(
+            self._llm, DelegationClaimPrompt(caller, self._bounds), self._bounds
+        )
         return partial(self._ask, inner, node)
 
     def _ask(self, inner: ElementExtractor, node: KGNode) -> tuple[list[DelegationClaim], LLMUsage]:

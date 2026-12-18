@@ -27,14 +27,16 @@ import re
 import uuid
 
 from symbolic_extractor.extractors.base import ExtractionPrompt
+from symbolic_extractor.extractors.claims import NO_CONTENT as _NO_CONTENT
 from symbolic_extractor.extractors.claims import _clip, _first_text
+from symbolic_extractor.limits import DEFAULT_TASKS_PER_PROMPT, Bounds
 from symbolic_extractor.models import KGNode, Task, TaskItem
 from symbolic_extractor.store import SymbolicSessionStore
 
 logger = logging.getLogger(__name__)
 
 #: How many earlier tasks of the session are shown to the LLM for reuse (the most recent ones).
-MAX_EARLIER_TASKS = 10
+MAX_EARLIER_TASKS = DEFAULT_TASKS_PER_PROMPT
 
 #: An input at least this long that does not end like a finished text is taken to be cut off (the
 #: trace stores long inputs capped, for example at about 2000 characters). Short inputs are often
@@ -47,8 +49,6 @@ _PREFIX_RE = re.compile(r"^(?:input|output):[^:\s]*:")
 _DEBATE_HEADER_RE = re.compile(r"^\s*(?:[A-Z_]+=[^;\n]*;\s*)+")
 #: Bare resume marker of a router ("sre-u1-exec-resume-2-resume-3"): no sentence, no assignment.
 _MARKER_RE = re.compile(r"^\S*resume(?:-\d+)*$")
-#: Output the instrumentation writes when it recorded nothing.
-_NO_CONTENT = "(no content recorded)"
 #: Keys of a routing command ({"next": ...} or {"type": "Command", "goto": ...}).
 _ROUTING_KEYS = {"next", "goto", "update", "type", "final_answer"}
 
@@ -134,9 +134,12 @@ def same_task_key(task: Task) -> str:
     return " ".join(task.task_text.casefold().split()).rstrip(" .;:!")
 
 
-def earlier_tasks(store: SymbolicSessionStore, node_id: str | None) -> list[Task]:
+def earlier_tasks(
+    store: SymbolicSessionStore, node_id: str | None, bounds: Bounds | None = None
+) -> list[Task]:
     """The tasks already extracted in the session from other agent calls, oldest first, at most
-    ``MAX_EARLIER_TASKS`` (the most recent). A task is listed once however many calls have it
+    ``tasks_per_prompt`` of ``bounds`` (the most recent; ``MAX_EARLIER_TASKS`` without ``bounds``, and the cut is
+    reported by ``bounds``). A task is listed once however many calls have it
     (agent A has T1, agent B has T2 = T1: only T1), with the wording and criteria of the first
     one, which is the one later calls are asked to reuse. The nodes are processed in time order,
     so these are the tasks of the calls that ran before ``node_id``."""
@@ -148,7 +151,12 @@ def earlier_tasks(store: SymbolicSessionStore, node_id: str | None) -> list[Task
         key = same_task_key(task)
         # first wording wins; the position moves to the end so the cap keeps recent work
         seen[key] = seen.pop(key, task)
-    return list(seen.values())[-MAX_EARLIER_TASKS:]
+    return (bounds if bounds is not None else Bounds()).cap(
+        list(seen.values()),
+        "tasks_per_prompt",
+        subject=f"tasks shown for reuse to the call {node_id}",
+        keep="last",
+    )
 
 
 def _earlier_block(earlier: list[Task]) -> str:
@@ -259,11 +267,16 @@ class TaskExtractionPrompt(ExtractionPrompt[TaskItem, Task]):
     item_model = TaskItem
     system_prompt = SYSTEM_PROMPT
 
+    def __init__(self, bounds: Bounds | None = None) -> None:
+        super().__init__(bounds)
+
     def render(self, node: KGNode) -> str | None:
         return self._render(node, [])
 
     def render_in_session(self, node: KGNode, store: SymbolicSessionStore | None) -> str | None:
-        return self._render(node, earlier_tasks(store, node.node_id) if store is not None else [])
+        return self._render(
+            node, earlier_tasks(store, node.node_id, self._bounds) if store is not None else []
+        )
 
     def _render(self, node: KGNode, earlier: list[Task]) -> str | None:
         reason = skip_reason(node)
@@ -283,8 +296,10 @@ class TaskExtractionPrompt(ExtractionPrompt[TaskItem, Task]):
             f"Call contains an error: {_first_text(node.node, 'contains_error') or 'unknown'}\n"
             + ("Input looks cut off: yes\n" if looks_cut_off(input_text) else "")
             + "\n"
-            f"=== INPUT OF THE AGENT CALL (extract tasks from this) ===\n{_clip(input_text)}\n\n"
-            f"=== OUTPUT OF THE AGENT CALL (only to set the status) ===\n{_clip(output) or '(no output recorded)'}\n"
+            f"=== INPUT OF THE AGENT CALL (extract tasks from this) ===\n"
+            f"{_clip(input_text, self._bounds, f'input of agent call {node.node_id}')}\n\n"
+            f"=== OUTPUT OF THE AGENT CALL (only to set the status) ===\n"
+            f"{_clip(output, self._bounds, f'output of agent call {node.node_id}') or '(no output recorded)'}\n"
             + _earlier_block(earlier)
         )
 

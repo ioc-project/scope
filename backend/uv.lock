@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "ioc-scope-api"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "api" }
 dependencies = [
     { name = "clickhouse-connect" },
@@ -2230,7 +2230,7 @@ workspace = [
 
 [[package]]
 name = "ioc-scope-mce"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-meta" }
 dependencies = [
     { name = "ioc-scope-mce-client" },
@@ -2259,7 +2259,7 @@ requires-dist = [
 
 [[package]]
 name = "ioc-scope-mce-client"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-client" }
 dependencies = [
     { name = "click" },
@@ -2297,7 +2297,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "ioc-scope-mce-core"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-core" }
 dependencies = [
     { name = "click" },
@@ -2353,7 +2353,7 @@ provides-extras = ["dev", "neo4j", "deepeval", "llm", "opik", "ragas", "server",
 
 [[package]]
 name = "ioc-scope-mce-helper"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-helper" }
 dependencies = [
     { name = "ioc-scope-mce-core" },
@@ -2364,7 +2364,7 @@ requires-dist = [{ name = "ioc-scope-mce-core", editable = "mce/mce-core" }]
 
 [[package]]
 name = "ioc-scope-mce-legacy"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-legacy" }
 dependencies = [
     { name = "click" },
@@ -2385,7 +2385,7 @@ requires-dist = [
 
 [[package]]
 name = "ioc-scope-mce-provider-deepeval"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-provider-deepeval" }
 dependencies = [
     { name = "deepeval" },
@@ -2404,7 +2404,7 @@ requires-dist = [
 
 [[package]]
 name = "ioc-scope-mce-provider-native"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-provider-native" }
 dependencies = [
     { name = "ioc-scope-mce-core" },
@@ -2419,7 +2419,7 @@ requires-dist = [
 
 [[package]]
 name = "ioc-scope-mce-provider-opik"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-provider-opik" }
 dependencies = [
     { name = "ioc-scope-mce-core" },
@@ -2438,7 +2438,7 @@ requires-dist = [
 
 [[package]]
 name = "ioc-scope-mce-provider-ragas"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-provider-ragas" }
 dependencies = [
     { name = "ioc-scope-mce-core" },
@@ -2461,7 +2461,7 @@ requires-dist = [
 
 [[package]]
 name = "ioc-scope-mce-provider-sdk"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "mce/mce-provider-sdk" }
 dependencies = [
     { name = "ioc-scope-mce-core" },
@@ -2472,7 +2472,7 @@ requires-dist = [{ name = "ioc-scope-mce-core", editable = "mce/mce-core" }]
 
 [[package]]
 name = "ioc-scope-norm"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "norm" }
 dependencies = [
     { name = "ioc-scope-ontology" },
@@ -2521,7 +2521,7 @@ provides-extras = ["graph", "dev", "all"]
 
 [[package]]
 name = "ioc-scope-ontology"
-version = "1.2.0"
+version = "1.2.1"
 source = { editable = "../ontology" }
 dependencies = [
     { name = "rdflib" },
@@ -2597,7 +2597,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "ioc-scope-worker-base"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "worker-base" }
 dependencies = [
     { name = "aio-pika" },

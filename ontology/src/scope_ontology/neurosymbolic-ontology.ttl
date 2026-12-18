@@ -38,7 +38,7 @@
     ] ;
     vann:preferredNamespacePrefix "mas" ;
     vann:preferredNamespaceUri "https://ioc-project.github.io/scope-ontology/mas#" ;
-    owl:versionInfo "1.2.0" ;
+    owl:versionInfo "1.2.1" ;
     owl:imports <https://ioc-project.github.io/scope-ontology/mas> ;
     rdfs:comment "Neurosymbolic ontology: symbolic state elements of a trajectory."@en .
 

@@ -9,6 +9,8 @@ Versioning starts at `1.0.0` with this open-source release.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-18
+
 ### Added
 
 - `analysis-ontology.ttl`: `ProtocolBenefitsExplanation`, an explanation written by a model of what the Cognition

@@ -27,6 +27,7 @@ x-neo4j-env: &neo4j-env
   NEO4J_DB: neo4j
 
 x-clickhouse-env: &clickhouse-env
+  SCOPE_ENABLE_CLICKHOUSE: "true"
   CLICKHOUSE_HOST: clickhouse
   CLICKHOUSE_PORT: "8123"
   CLICKHOUSE_USERNAME: ${CLICKHOUSE_USERNAME:-scope}

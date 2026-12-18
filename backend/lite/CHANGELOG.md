@@ -9,6 +9,8 @@ Earlier versions (up to 0.1.3) were not recorded here; see the git history.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-18
+
 ### Fixed
 
 - **CONCORD metrics for a run an agent drove through a wrapper script.** When the initiator is run by a script

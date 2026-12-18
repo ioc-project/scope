@@ -15,6 +15,7 @@ from starlette.middleware.cors import CORSMiddleware
 from scope.api.api_v1.api import create_router as create_v1_router
 from scope.api.api_v2.api import router as v2_router
 from scope.core.exceptions import SCOPEError
+from scope.dependencies import clickhouse_enabled
 from scope.health import healthz
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,9 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Run one-time setup before the app starts serving requests."""
-    _ensure_tables()
+    if clickhouse_enabled():
+        logger.info("ClickHouse is enabled")
+        _ensure_tables()
     if app.state.cognition_fabric_endpoints:
         from scope.api.cognition_fabric import ensure_cognition_store_tables
 
@@ -34,8 +37,11 @@ async def lifespan(app: FastAPI):
 
 def _check_redis() -> None:
     """Ping Redis and log the result so operators can confirm it is reachable."""
+    from scope.core.config import settings
+
+    if not settings.CACHE_ENABLED:
+        return
     try:
-        from scope.core.config import settings
         from scope.dependencies import get_redis
 
         client = get_redis()

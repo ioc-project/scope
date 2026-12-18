@@ -9,6 +9,8 @@ import os
 from typing import Annotated, Any, Generator
 from urllib.parse import quote_plus, urlparse
 
+from fastapi import HTTPException
+
 try:
     from fastapi import Path as _FastAPIPath
 except ModuleNotFoundError:
@@ -128,8 +130,27 @@ def _get_redis_singleton() -> Any:
     return _redis_client
 
 
+def clickhouse_enabled() -> bool:
+    """ClickHouse is off unless ``SCOPE_ENABLE_CLICKHOUSE`` is ``true``/``on``/``1``/``yes``."""
+    return os.getenv("SCOPE_ENABLE_CLICKHOUSE", "false").strip().lower() in (
+        "1",
+        "true",
+        "on",
+        "yes",
+    )
+
+
 def get_db() -> Generator[Connector, None, None]:
-    """FastAPI dependency that provides the shared SQLAlchemy connector."""
+    """FastAPI dependency that provides the shared ClickHouse connector.
+
+    Every endpoint that reads ClickHouse depends on this, so when ClickHouse is
+    disabled (the default) they all answer 404 without opening a connection.
+    """
+    if not clickhouse_enabled():
+        raise HTTPException(
+            status_code=404,
+            detail="ClickHouse-backed endpoints are disabled; set SCOPE_ENABLE_CLICKHOUSE=true",
+        )
     yield _get_db_singleton()
 
 

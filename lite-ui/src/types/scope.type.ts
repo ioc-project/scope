@@ -673,7 +673,8 @@ export type CognitiveFailurePatternLevel =
  * A session impacted by a failure pattern. Same fields (and units) as the
  * sessions of the sessions table: `timestamp` is epoch seconds as a string,
  * `cost` is in USD and `duration` in milliseconds. `detections` and `risks`
- * are the number of detections and risks found in the session.
+ * are the number of detections and risks found in the session, all failures
+ * together, or of one failure only (see `forFailure`).
  */
 export type CognitiveFailureImpactedSession = Pick<
   CompletedSessions,
@@ -688,6 +689,8 @@ export type CognitiveFailureImpactedSession = Pick<
 > & {
   detections: number;
   risks: number;
+  // The failures of the session, each with its own explanation.
+  failures: CognitiveFailure[];
 };
 
 /** How the L9 protocols address a failure pattern. */
@@ -717,6 +720,9 @@ export interface CognitiveFailurePattern {
   protocolResponse?: CognitiveFailureProtocolResponse;
   /** Number of sessions impacted by the failure */
   impactedSessionCount: number;
+  /** Findings of the failure in all the impacted sessions, detections and risks apart */
+  detections: number;
+  risks: number;
 }
 
 export interface ProtocolImpactMetric {
@@ -1056,6 +1062,11 @@ export interface CognitiveFailure {
   // `detection`: the failure happened; `risk`: it could. Only the rule-based
   // detectors set it: without it, the failure is a detection.
   level?: 'detection' | 'risk' | null;
+  // How many findings of this failure the session has, at all its calls (the
+  // reasoning above is the most confident one). Absent from an API that does
+  // not count them: the failure is then one detection or one risk, by `level`.
+  detections?: number;
+  risks?: number;
 }
 
 // ---------------------------------------------------------------------------

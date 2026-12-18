@@ -344,6 +344,10 @@ class CognitiveFailure(BaseModel):
     reasoning: str = ""
     # ``detection`` (the failure happened) or ``risk`` (it could): only set by the rule-based detectors.
     level: Literal["detection", "risk"] | None = None
+    # How many findings of this failure the session has, at all its calls: the report above is the
+    # most confident of them. A finding without a level is a detection.
+    detections: int = 0
+    risks: int = 0
 
 
 class CognitiveSessionItem(CollectSessionItem):
@@ -838,6 +842,20 @@ class GraphResponse(BaseModel):
 # ── Agent conversation endpoint models ───────────────────────────────────────
 
 
+class CallCognitiveFailure(BaseModel):
+    """A detection or a risk found at one call: one ``CognitiveFailureReport`` of the session, with
+    the reasoning of that finding."""
+
+    id: str
+    # Taxonomy code of the failure, e.g. "CE-1".
+    name: str
+    # ``detection`` (the failure happened) or ``risk`` (it could): only set by the rule-based detectors.
+    level: Optional[Literal["detection", "risk"]] = None
+    reasoning: str = ""
+    # The rule that fired, for the rule-based detectors.
+    rule: Optional[str] = None
+
+
 class AgentSubCallMessage(BaseModel):
     """A single LLM or tool call nested under the agent-level turn that made
     it, in the chronological order it actually happened."""
@@ -852,6 +870,8 @@ class AgentSubCallMessage(BaseModel):
     duration: float = 0.0
     input: Optional[str] = None
     output: Optional[str] = None
+    # What the failure detection found at this call
+    cognitive_failures: List[CallCognitiveFailure] = []
     calls: List["AgentSubCallMessage"] = []
 
 
@@ -869,6 +889,8 @@ class AgentConversationMessage(BaseModel):
     edge_type: str = ""
     input: Optional[str] = None
     output: Optional[str] = None
+    # What the failure detection found at this call
+    cognitive_failures: List[CallCognitiveFailure] = []
     calls: List[AgentSubCallMessage] = []
 
 

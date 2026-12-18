@@ -3,6 +3,7 @@
 """Unit tests for the sessions-with-cognitive-observability client logic."""
 
 from scope.client.applications import (
+    _build_cognitive_failures,
     _get_application_sessions_with_cognitive_observability,
 )
 from scope.query_builders.types import Dialect
@@ -91,3 +92,20 @@ def test_sessions_with_cognitive_observability_empty():
         _StubDB([]), Dialect.NEO4J, application_id="app"
     )
     assert resp.sessions == []
+
+
+def test_cognitive_failures_count_every_finding():
+    # one failure is shown once per session, but all its findings are counted
+    failures = _build_cognitive_failures(_row()["failures"])
+    assert {f.name: (f.detections, f.risks) for f in failures} == {
+        "IR-1": (2, 0),  # one without a level counts as a detection
+        "DC-4": (1, 0),
+        "CC-3": (0, 1),
+    }
+    # findings that are not valid are not counted
+    assert (
+        _build_cognitive_failures(
+            [{"name": "X", "confidence": "sure"}, {"confidence": "low"}]
+        )
+        == []
+    )

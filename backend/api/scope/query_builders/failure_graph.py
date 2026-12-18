@@ -123,3 +123,17 @@ def write_failure_report_query(
         "call_id": call_id,
         "call_labels": CALL_LABELS,
     }
+
+
+def session_failure_reports_query(session_id: str) -> QueryPair:
+    """All the reports of a session, each with the id of the call it happened at.
+
+    One row per report: ``report`` (the node's properties) and ``callId`` (the id of the call it
+    points at with ``atCall``, ``None`` when it happened in the session as a whole).
+    """
+    query = """
+    MATCH (r:CognitiveFailureReport)-[:reportsOn]->(:Session {sessionId: $session_id})
+    OPTIONAL MATCH (r)-[:atCall]->(c)
+    RETURN properties(r) AS report, c.id AS callId
+    """
+    return query, {"session_id": session_id}

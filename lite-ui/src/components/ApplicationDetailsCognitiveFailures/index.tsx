@@ -38,24 +38,24 @@ const FILTERS: { value: LevelFilter; label: string }[] = [
 
 const LEVELS: {
   value: CognitiveFailurePatternLevel;
-  // Heading of the group in the list
-  groupLabel: string;
+  // Name of the level, shown in the list
+  name: string;
   // Label shown in the tag of the selected pattern
   tagLabel: string;
 }[] = [
   {
     value: 'individual',
-    groupLabel: 'Individual · One agent',
+    name: 'Individual',
     tagLabel: 'Individual · one agent'
   },
   {
     value: 'dyadic',
-    groupLabel: 'Dyadic · Between agents',
+    name: 'Dyadic',
     tagLabel: 'Dyadic · between agents'
   },
   {
     value: 'collective',
-    groupLabel: 'Collective · Whole team',
+    name: 'Collective',
     tagLabel: 'Collective · whole team'
   }
 ];
@@ -88,16 +88,24 @@ export const ApplicationDetailsCognitiveFailures = ({
   const [search, setSearch] = useState('');
   const [selectedCode, setSelectedCode] = useState<string>();
 
+  // The patterns with the most detections first, then the most risks.
   const visiblePatterns = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return failurePatterns.filter(
-      (pattern) =>
-        (filter === 'all' || pattern.level === filter) &&
-        (!query ||
-          getPatternTitle(pattern.code).toLowerCase().includes(query) ||
-          pattern.code.toLowerCase().includes(query) ||
-          pattern.category.toLowerCase().includes(query))
-    );
+    return failurePatterns
+      .filter(
+        (pattern) =>
+          (filter === 'all' || pattern.level === filter) &&
+          (!query ||
+            getPatternTitle(pattern.code).toLowerCase().includes(query) ||
+            pattern.code.toLowerCase().includes(query) ||
+            pattern.category.toLowerCase().includes(query))
+      )
+      .sort(
+        (a, b) =>
+          b.detections - a.detections ||
+          b.risks - a.risks ||
+          a.code.localeCompare(b.code)
+      );
   }, [failurePatterns, filter, search]);
 
   // Falls back to the first visible pattern when nothing is selected or the
@@ -159,7 +167,7 @@ export const ApplicationDetailsCognitiveFailures = ({
           </Typography>
         </Stack>
         <Typography variant="caption" sx={{ color: mutedText }}>
-          {pattern.category}
+          {`${LEVELS.find((level) => level.value === pattern.level)?.name ?? ''} · ${pattern.category}`}
         </Typography>
         <Typography
           variant="caption"
@@ -168,6 +176,42 @@ export const ApplicationDetailsCognitiveFailures = ({
         >
           {pluralize(pattern.impactedSessionCount, 'impacted session')}
         </Typography>
+        <Stack direction="row" gap="12px" sx={{ marginTop: '4px' }}>
+          {[
+            {
+              count: pattern.detections,
+              label: 'detection',
+              color: theme.palette.vars.negativeIconDefault
+            },
+            {
+              count: pattern.risks,
+              label: 'risk',
+              color: theme.palette.vars.warningIconDefault
+            }
+          ]
+            .filter((item) => item.count > 0)
+            .map((item) => (
+              <Stack
+                key={item.label}
+                direction="row"
+                alignItems="center"
+                gap="4px"
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: '50%',
+                    backgroundColor: item.color
+                  }}
+                />
+                <Typography variant="caption" sx={{ color: mutedText }}>
+                  {pluralize(item.count, item.label)}
+                </Typography>
+              </Stack>
+            ))}
+        </Stack>
       </Box>
     );
   };
@@ -182,21 +226,8 @@ export const ApplicationDetailsCognitiveFailures = ({
     }
 
     return (
-      <Stack direction="column" gap="16px">
-        {LEVELS.map((level) => {
-          const patterns = visiblePatterns.filter(
-            (pattern) => pattern.level === level.value
-          );
-          if (patterns.length === 0) return null;
-          return (
-            <Stack key={level.value} direction="column" gap="8px">
-              <Typography variant="captionSemibold" sx={{ color: mutedText }}>
-                {level.groupLabel}
-              </Typography>
-              {patterns.map(renderPatternItem)}
-            </Stack>
-          );
-        })}
+      <Stack direction="column" gap="8px">
+        {visiblePatterns.map(renderPatternItem)}
       </Stack>
     );
   };
@@ -205,16 +236,17 @@ export const ApplicationDetailsCognitiveFailures = ({
     const taxonomy = getCognitiveFailureTaxonomy(pattern.code);
     const level = LEVELS.find((item) => item.value === pattern.level);
     const protocolResponse = pattern.protocolResponse;
+    // What the failure is, the same for every session: what the detector found
+    // in one session is in the list of impacted sessions.
+    const explanation =
+      taxonomy?.summary ??
+      taxonomy?.failureMechanism ??
+      taxonomy?.shortDescription;
 
     return (
       <Stack direction="column" gap="16px" sx={{ flex: 1, minWidth: 0 }}>
         <Stack direction="column" gap="8px">
           <Typography variant="h5">{getPatternTitle(pattern.code)}</Typography>
-          {taxonomy && (
-            <Typography variant="body2" sx={{ color: mutedText }}>
-              {taxonomy.summary}
-            </Typography>
-          )}
           <Stack direction="row" gap="8px" sx={{ flexWrap: 'wrap' }}>
             <Tag
               color={TagBackgroundColorVariants.AccentAWeak}
@@ -229,31 +261,30 @@ export const ApplicationDetailsCognitiveFailures = ({
         </Stack>
 
         <DetectionsStats
-          applicationId={applicationId}
-          startTime={startTime}
-          endTime={endTime}
           pattern={pattern}
           borderColor={borderColor}
           mutedText={mutedText}
         />
 
-        <Card
-          sx={{
-            width: '100%',
-            background: 'transparent',
-            border: `1px solid ${borderColor}`
-          }}
-        >
-          <Typography variant="body2Semibold" component="div">
-            Why this happened
-          </Typography>
-          <Typography
-            variant="body2"
-            sx={{ color: mutedText, marginTop: '8px' }}
+        {explanation && (
+          <Card
+            sx={{
+              width: '100%',
+              background: 'transparent',
+              border: `1px solid ${borderColor}`
+            }}
           >
-            {pattern.reasoning}
-          </Typography>
-        </Card>
+            <Typography variant="body2Semibold" component="div">
+              Why this happened
+            </Typography>
+            <Typography
+              variant="body2"
+              sx={{ color: mutedText, marginTop: '8px' }}
+            >
+              {explanation}
+            </Typography>
+          </Card>
+        )}
 
         <SessionsWithCognitiveFailures
           applicationId={applicationId}

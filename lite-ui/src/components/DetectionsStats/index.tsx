@@ -3,51 +3,37 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useMemo } from 'react';
-import { Box, Stack, Typography } from '@open-ui-kit/core';
-import { useSessionsWithCognitiveFailures } from '@/api/scopeApi';
+import { Box, Stack, Typography, useTheme } from '@open-ui-kit/core';
 import { CognitiveFailurePattern } from '@/types/scope.type';
 
 export interface DetectionsStatsProps {
-  applicationId: string;
-  startTime: number;
-  endTime: number;
   pattern: CognitiveFailurePattern;
   borderColor: string;
   mutedText: string;
 }
 
-// Impacted sessions of the pattern, and the detections and risks summed up from
-// all of these sessions. The sessions are the ones of the impacted sessions
-// table (same query, so they are fetched once).
+// Impacted sessions of the pattern, and its detections and risks (all the
+// findings of the failure, in all these sessions), each with the color it has
+// in the list and in the conversation: red for a detection, yellow for a risk.
 export const DetectionsStats = ({
-  applicationId,
-  startTime,
-  endTime,
   pattern,
   borderColor,
   mutedText
 }: DetectionsStatsProps) => {
-  const { data: sessions, isLoading } = useSessionsWithCognitiveFailures(
-    applicationId,
-    startTime,
-    endTime,
-    pattern.code,
-    pattern.impactedSessionCount
-  );
+  const theme = useTheme();
 
-  const totals = useMemo(
-    () => ({
-      detections: (sessions ?? []).reduce((sum, s) => sum + s.detections, 0),
-      risks: (sessions ?? []).reduce((sum, s) => sum + s.risks, 0)
-    }),
-    [sessions]
-  );
-
-  const stats = [
+  const stats: { label: string; value: number; dotColor?: string }[] = [
     { label: 'Impacted sessions', value: pattern.impactedSessionCount },
-    { label: 'Total detections', value: isLoading ? '—' : totals.detections },
-    { label: 'Total risks', value: isLoading ? '—' : totals.risks }
+    {
+      label: 'Total detections',
+      value: pattern.detections,
+      dotColor: theme.palette.vars.negativeIconDefault
+    },
+    {
+      label: 'Total risks',
+      value: pattern.risks,
+      dotColor: theme.palette.vars.warningIconDefault
+    }
   ];
 
   return (
@@ -68,9 +54,22 @@ export const DetectionsStats = ({
           }}
         >
           <Typography variant="h5">{stat.value}</Typography>
-          <Typography variant="captionSemibold" sx={{ color: mutedText }}>
-            {stat.label}
-          </Typography>
+          <Stack direction="row" alignItems="center" gap="6px">
+            {stat.dotColor && (
+              <Box
+                component="span"
+                sx={{
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '50%',
+                  backgroundColor: stat.dotColor
+                }}
+              />
+            )}
+            <Typography variant="captionSemibold" sx={{ color: mutedText }}>
+              {stat.label}
+            </Typography>
+          </Stack>
         </Box>
       ))}
     </Stack>

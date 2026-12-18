@@ -8,6 +8,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import OpenInFullIcon from '@mui/icons-material/OpenInFull';
 import { Link, useLocation } from 'react-router-dom';
 import { ConversationTab } from '@/components/SessionDetails/ConversationTab';
+import { SessionFailureList } from '@/components/SessionFailureList';
 import { CognitiveFailureImpactedSession } from '@/types/scope.type';
 import { PATHS } from '@/routes/routes';
 import { formatDurationMs, getDisplayedResultsCount } from '@/utils';
@@ -117,6 +118,16 @@ export const SessionDetailsDrawer = ({
                 </Box>
               ))}
             </Stack>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'block', mb: 1 }}
+            >
+              {`Detections and risks (${session.failures.length})`}
+            </Typography>
+            <Box sx={{ mb: 3 }}>
+              <SessionFailureList failures={session.failures} />
+            </Box>
             <Typography
               variant="caption"
               color="text.secondary"

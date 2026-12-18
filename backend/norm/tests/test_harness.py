@@ -200,7 +200,8 @@ def test_claude_tool_output_falls_back_to_the_result_the_span_carries():
     )
     approved = normalize_harness("test", traces=traces, logs=logs, include_content=True)
     (tool,) = nodes(approved, "ToolCall")
-    assert call_io(approved, tool)["hasFinalState"] == '{"success":true,"commandName":"accord-initiator"}'
+    assert call_io(approved, tool)["hasFinalState"] == '{"success":true,\
+        "commandName":"accord-initiator"}'
     # content stays off by default
     assert "accord-initiator" not in repr(normalize_harness("test", traces=traces, logs=logs).nodes)
     # the `tool.output` event is still preferred when there is one
@@ -346,7 +347,8 @@ def test_listener_agent_spans_with_a_renamed_service_are_still_claude():
     replay = normalize_harness("test", traces=traces, logs=logs)
     assert nodes(replay, "LLMCall") and nodes(replay, "ToolCall")
     assert {a["name"] for a in nodes(replay, "Agent")} == {"my-agent (claude-code)"}
-    # the logs keep Claude's names too, so they still join their spans (a tool's input comes from its log)
+    # the logs keep Claude's names too
+    # so they still join their spans (a tool's input comes from its log)
     counts = replay.coverage["counts"]
     assert counts.get("joined_claude_tool_result") and not counts.get(
         "unmatched_claude_tool_result"

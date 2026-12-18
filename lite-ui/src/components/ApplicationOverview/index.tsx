@@ -174,7 +174,12 @@ export const ApplicationOverview = ({
           viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
           role="img"
           aria-label="Application health"
-          style={{ display: 'block', width: '100%', maxWidth: '100%', height: 'auto' }}
+          style={{
+            display: 'block',
+            width: '100%',
+            maxWidth: '100%',
+            height: 'auto'
+          }}
         >
           <defs>
             {metrics.map((metric) => (
@@ -347,7 +352,12 @@ export const ApplicationOverview = ({
                   : {})
               }}
             >
-              <Stack direction="row" alignItems="flex-start" gap="8px" sx={{ flex: 1, minWidth: 0 }}>
+              <Stack
+                direction="row"
+                alignItems="flex-start"
+                gap="8px"
+                sx={{ flex: 1, minWidth: 0 }}
+              >
                 <Box
                   sx={{
                     width: 6,

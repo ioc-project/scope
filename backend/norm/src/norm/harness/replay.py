@@ -137,8 +137,11 @@ _CUT_INPUT = re.compile(r"…\[\d+ chars\]")
 
 
 def _claude_tool_input(attrs: dict[str, Any]) -> str:
-    """The input of a Claude tool call: the JSON of ``tool_input`` or, where that was cut short, the full
-    ``tool_parameters`` (``{"bash_command": ..., "full_command": ...}`` for a shell command)."""
+    """
+    The input of a Claude tool call: the JSON of ``tool_input`` or, where that was cut short,
+    the full ``tool_parameters`` (``{"bash_command": ..., "full_command": ...}``
+    for a shell command).
+    """
     shown, parameters = _text(attrs.get("tool_input")), _text(attrs.get("tool_parameters"))
     if shown and not (_CUT_INPUT.search(shown) and parameters and parameters != "<REDACTED>"):
         return shown
@@ -206,7 +209,9 @@ class Signal:
 
     @property
     def mas(self) -> str:
-        """The MAS the agent belongs to, as ``ioc-join`` tags it (``ioc.mas``; first of a "|" list)."""
+        """
+        The MAS the agent belongs to, as ``ioc-join`` tags it (``ioc.mas``; first of a "|" list).
+        """
         names = _text(self.attrs.get("ioc.mas"), self.resource.get("ioc.mas"))
         return names.split("|")[0].strip()
 
@@ -217,7 +222,9 @@ class Signal:
 
     @property
     def agent_identity(self) -> str:
-        """The agent's stable identity (``ioc.agent.id``, e.g. its DID), when the harness is tagged."""
+        """
+        The agent's stable identity (``ioc.agent.id``, e.g. its DID), when the harness is tagged.
+        """
         return _text(self.attrs.get("ioc.agent.id"), self.resource.get("ioc.agent.id"))
 
     @property
@@ -250,7 +257,10 @@ class Signal:
 
 
 def _tool_result(context: Any) -> str:
-    """The result a tool span carries in ``new_context``: ``[TOOL RESULT: <tool>]`` and then the result."""
+    """
+    The result a tool span carries in ``new_context``: ``[TOOL RESULT: <tool>]``
+    and then the result.
+    """
     text = _text(context)
     head, _, rest = text.partition("\n")
     return rest.strip() if head.startswith("[TOOL RESULT:") else ""
@@ -315,7 +325,8 @@ def _signals(rows: Iterable[Row], kind: str, counts: Counter[str]) -> list[Signa
                     )
                 )
             ):
-                # A listener agent renames its service after itself; its spans and logs keep Claude's names.
+                # A listener agent renames its service after itself;
+                # its spans and logs keep Claude's names.
                 source = CLAUDE
         if kind == "log" and source == CLAUDE and f"claude_code.{name}" in CLAUDE_LOG_EVENTS:
             name = f"claude_code.{name}"
@@ -668,7 +679,6 @@ class _Replay:
                 # Detailed beta tracing: ``new_context`` is what this call added to the
                 # conversation (the prompt or the previous tool result); the model's reply
                 # (incl. the text written before a tool call) is ``response.model_output``.
-                output = _text(a.get("response.model_output"))
                 # A turn with no text (it ended in a tool call, or was cut off) says why it stopped.
                 reason = _label(_text(a.get("stop_reason")))
                 call.fill_sides(
@@ -749,7 +759,8 @@ class _Replay:
                             _text(
                                 span.event_text("tool.output", "output"),
                                 execution.event_text("tool.output", "output") if execution else "",
-                                # a tool with no output event (Skill) still reports its result on the span
+                                # a tool with no output event (Skill) still reports
+                                # its result on the span
                                 _tool_result(a.get("new_context")),
                             ),
                         ),
@@ -1702,12 +1713,14 @@ class _Replay:
         owner_agents = {}
         capabilities = {}
         sessions: dict[Key, list[tuple[float, float]]] = defaultdict(list)
-        # A MAS the harness is tagged with (``ioc.mas``) is one node however many sessions ran in it;
+        # A MAS the harness is tagged with (``ioc.mas``) is one node,
+        # however many sessions ran in it.
         # without the tag, each session scope stands alone.
         teams: dict[Key, Counter[str]] = defaultdict(Counter)
         declared: dict[Key, Counter[str]] = defaultdict(Counter)
-        # The MAS also comes from the other spans of the traces of the session: the caller's spans (the
-        # agentbridge send, a wrapper) carry it when the agent itself is not tagged.
+        # The MAS also comes from the other spans of the traces of the session:
+        # the caller's spans (the agentbridge send, a wrapper)
+        # carry it when the agent itself is not tagged.
         scopes_of_trace: dict[str, set[Key]] = defaultdict(set)
         for call in owners + calls:
             if call.signal.scope and call.signal.trace:
@@ -1817,7 +1830,8 @@ class _Replay:
                 label = f"{named} ({row.source})" if named else f"{row.source} [{session_agent_id}]"
                 # A session another Claude session started (``claude -p`` from a tool call) hangs
                 # off that session's spans: it is a sub-agent of it, not an agent of its own.
-                # (Some spans, e.g. tool executions, carry no session: the nearest one that does counts.)
+                # (Some spans, e.g. tool executions, carry no session:
+                # the nearest one that does counts.)
                 parent = (
                     next((a for a in self.lineage(row) if a.scope), None)
                     if row.kind == "trace"

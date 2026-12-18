@@ -242,8 +242,8 @@ def test_it_refuses_when_claude_is_not_enabled(tmp_path):
 def test_the_routes(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-
     from scope.dependencies import get_neo4j_db
+
     from scope_lite import ui
 
     writer = FakeWriter()

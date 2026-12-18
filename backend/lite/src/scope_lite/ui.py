@@ -121,10 +121,10 @@ def claude_router(config: LiteConfig) -> Any:
     """The explanation of the benefits of the protocols: what the page shows (is Claude enabled, the stored
     explanation, the sessions that arrived since) and the request to write it again."""
     from fastapi import APIRouter, HTTPException, Query
-
     from scope.api.api_v1.endpoints.helpers import get_client
     from scope.dependencies import get_neo4j_db
     from scope.providers import SCOPECognitionProtocolReportProvider, SCOPEKGProvider
+
     from scope_lite import explain
     from scope_lite.claude_cli import ClaudeCLIError
 

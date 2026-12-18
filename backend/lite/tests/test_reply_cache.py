@@ -288,6 +288,7 @@ def test_a_failed_extraction_sweeps_nothing(monkeypatch, tmp_path):
 
 def test_retention_drops_the_cached_replies_of_the_sessions_it_removes(tmp_path):
     from scope_retention import PruneReport  # noqa: F401
+
     from scope_lite.retention import Retention
 
     cache = ReplyCache(tmp_path / "llm-cache.sqlite3")

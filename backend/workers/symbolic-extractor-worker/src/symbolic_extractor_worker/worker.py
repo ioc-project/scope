@@ -35,8 +35,8 @@ class SymbolicExtractorWorker(BaseWorker):
 
     The settings of the extraction are arguments, resolved by the CLI (option, then environment variable, then
     default): ``llm_concurrency`` (size of the pool of LLM requests, shared by all the sessions) and the arguments
-    of ``build_pipeline`` ``fact_claims_per_request``, ``match_input_facts``, ``same_claim_threshold``,
-    ``similarity_threshold`` and ``limits`` (the bounds on the LLM work of a session; the defaults when None).
+    of ``build_pipeline`` ``fact_claims_per_request``, ``common_knowledge_claims_per_request`` (0: no check),
+    ``match_input_facts``, ``same_claim_threshold``, ``similarity_threshold`` and ``limits`` (the bounds on the LLM work of a session; the defaults when None).
     The worker reads no environment variable for them. What the limits cut in a session is logged as a warning
     and is in the ``WriteReport``.
     """
@@ -53,6 +53,7 @@ class SymbolicExtractorWorker(BaseWorker):
         debug: bool = False,
         llm_concurrency: int = 4,
         fact_claims_per_request: int = 4,
+        common_knowledge_claims_per_request: int = 10,
         match_input_facts: bool = True,
         same_claim_threshold: float = DEFAULT_SAME_CLAIM_THRESHOLD,
         similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
@@ -81,6 +82,7 @@ class SymbolicExtractorWorker(BaseWorker):
         self.same_claims = same_claims
         self.llm_concurrency = llm_concurrency
         self.fact_claims_per_request = fact_claims_per_request
+        self.common_knowledge_claims_per_request = common_knowledge_claims_per_request
         self.match_input_facts = match_input_facts
         self.same_claim_threshold = same_claim_threshold
         self.similarity_threshold = similarity_threshold
@@ -141,6 +143,7 @@ class SymbolicExtractorWorker(BaseWorker):
             embedder=self._embedder,
             executor=self._executor,
             fact_claims_per_request=self.fact_claims_per_request,
+            common_knowledge_claims_per_request=self.common_knowledge_claims_per_request or None,
             match_input_facts=self.match_input_facts,
             same_claim_threshold=self.same_claim_threshold,
             similarity_threshold=self.similarity_threshold,

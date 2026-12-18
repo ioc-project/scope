@@ -59,6 +59,7 @@ from symbolic_extractor.relations.claim_claim_relations import (
     ClaimRelation,
     ClaimRelationExtractor,
 )
+from symbolic_extractor.relations.common_knowledge import CommonKnowledgeChecker
 from symbolic_extractor.relations.fact_claim_links import SUPPORTED_BY, FactClaimLinker
 from symbolic_extractor.relations.goal_claim_relations import (
     FULFILS,
@@ -363,6 +364,9 @@ class SymbolicExtractor:
         # its agent that support each task (once the task and the capabilities are there), and the embeddings
         # (same_claims): all the requests of the step are sent together.
         self._relate_live(result, store, embedding)
+        # The claims no fact backs, checked as general knowledge: it needs the supported_by of the step, so it is a
+        # wave of its own.
+        self._check_common_knowledge(result, store)
         # The claims of the final answer and the goal, when the final call is known and processed.
         # The node returned is the one being processed: if it is the final LLM call, its claims get
         # their ``answers`` now, the caller does not need to know it is the last node.
@@ -469,6 +473,8 @@ class SymbolicExtractor:
         linked = time.perf_counter()
         # Semantic relations (supported_by, ...) on the claims and facts of every node.
         self._extract_relations(result, store)
+        # The claims no fact backs, checked as general knowledge (after the supported_by of every node is known).
+        self._check_common_knowledge(result, store)
         # Which capabilities of its agent support each task and each system task.
         self._evaluate_capabilities(result, store)
         relations_done = time.perf_counter()
@@ -1634,6 +1640,82 @@ class SymbolicExtractor:
         self._add_relation_usage(result, self._run_steps(steps, store, result.llm_usage_by_stage))
         self.annotate_task_capabilities(result.nodes)
 
+    def _check_common_knowledge(
+        self, result: ExtractionResult, store: SymbolicSessionStore
+    ) -> None:
+        """Run the ``CommonKnowledgeChecker`` (if any) on the claims of the nodes of ``result`` that need a fact
+        and have none: is the claim general knowledge, and true? The answer is recorded on the claim
+        (``common_knowledge_check``, in the store and in the claim of the node), see ``relations.common_knowledge``.
+
+        It is a wave of its own, after the semantic relations: which claims no fact backs is only known once the
+        ``FactClaimLinker`` has recorded its answers. The claims of a node are checked together, in groups, and the
+        requests of all the nodes are sent at the same time (see ``_run_steps``). A claim whose comparison with
+        the facts failed is left out (it may be backed), and so is one whose check fails (a failure is reported
+        and the claim has no ``common_knowledge_check``): neither loses the extraction of the node."""
+        steps: list[_Step] = []
+        for node in result.nodes:
+            steps += self._plan_common_knowledge(node, store)
+        if steps:
+            self._add_relation_usage(
+                result, self._run_steps(steps, store, result.llm_usage_by_stage)
+            )
+
+    def _plan_common_knowledge(
+        self, node: AnnotatedNode, store: SymbolicSessionStore
+    ) -> list[_Step]:
+        """The steps of ``_check_common_knowledge`` for ``node``: one request for each group of its claims that
+        need a fact and have none, and a ``local`` step that puts the answers on the claims of the node."""
+        checkers = [e for e in self._relation_extractors if isinstance(e, CommonKnowledgeChecker)]
+        if not checkers or not node.node_id:
+            return []
+        # claims whose request to the FactClaimLinker failed: unknown whether a fact backs them
+        unsure = {
+            claim_id
+            for failure in self._failures
+            if failure.stage == FactClaimLinker.__name__ and failure.target
+            for claim_id in failure.target.split(", ")
+        }
+        claims = [c.element for c in store.claims_for_node(node.node_id) if c.id not in unsure]
+        steps: list[_Step] = []
+        for checker in checkers:
+            stage = type(checker).__name__
+            for job in checker.jobs(store, claims):
+                steps.append(
+                    _Step(
+                        stage,
+                        node.node_id,
+                        job,
+                        done=partial(self._claims_checked, node, stage, job),
+                    )
+                )
+        if steps:
+            steps.append(_Step(local=partial(self._annotate_common_knowledge, node, store)))
+        return steps
+
+    def _claims_checked(
+        self, node: AnnotatedNode, stage: str, job: RelationJob, results: list
+    ) -> None:
+        """What ``_plan_common_knowledge`` does with what a job recorded: hold against each claim of the job that
+        got no answer (twice) that it was not checked, one failure each."""
+        answered = {result.claim_id for result in results}
+        for claim_id in job.subjects:
+            if claim_id not in answered:
+                self._record_failure(
+                    stage,
+                    node.node_id,
+                    claim_id,
+                    ValueError("no valid common knowledge check for this claim in the reply"),
+                )
+
+    @staticmethod
+    def _annotate_common_knowledge(node: AnnotatedNode, store: SymbolicSessionStore) -> None:
+        """Put ``common_knowledge_check`` of the store on the claims of ``node`` that were checked."""
+        for claim in node.symbolic_state_elements.get("claims", []):
+            stored = store.get(claim["id"])
+            check = getattr(stored.element, "common_knowledge_check", None) if stored else None
+            if check is not None:
+                claim["common_knowledge_check"] = check
+
     @staticmethod
     def _add_relation_usage(result: ExtractionResult, usage: LLMUsage) -> None:
         if usage.calls:
@@ -1796,6 +1878,8 @@ class SymbolicExtractor:
                 continue  # judged once per tool call, against the claims of its agent call: see ``_plan_tool_arguments``
             if isinstance(extractor, ArgumentFactLinker):
                 continue  # run once per tool call, on its fact: see ``_link_tool_arguments``
+            if isinstance(extractor, CommonKnowledgeChecker):
+                continue  # needs the supported_by of this wave: see ``_check_common_knowledge``
             stage = type(extractor).__name__
             if isinstance(extractor, TaskClaimRelationExtractor):
                 task_ids = list(

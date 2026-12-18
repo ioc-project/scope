@@ -35,10 +35,14 @@ from symbolic_extractor.relations import (
     ArgumentOriginExtractor,
     CapabilityTaskRelationExtractor,
     ClaimRelationExtractor,
+    CommonKnowledgeChecker,
     FactClaimLinker,
     GoalClaimRelationExtractor,
     TaskClaimRelationExtractor,
     TaskRelationExtractor,
+)
+from symbolic_extractor.relations.common_knowledge import (
+    DEFAULT_CLAIMS_PER_REQUEST as DEFAULT_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST,
 )
 
 
@@ -51,13 +55,17 @@ def build_pipeline(
     match_input_facts: bool = True,
     executor: LLMExecutor | None = None,
     fact_claims_per_request: int = 4,
+    common_knowledge_claims_per_request: int | None = DEFAULT_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST,
     limits: ExtractionLimits | None = None,
 ) -> SymbolicExtractor:
     """A ``SymbolicExtractor`` with every extractor and relation extractor. Without an ``embedder``,
     ``same_claims`` is not computed. ``executor`` (see ``concurrency``) lets the independent LLM requests
     run at the same time; without one they are sent one after the other. ``fact_claims_per_request`` is how
     many claims of one fact the ``FactClaimLinker`` judges in one request (1: one request per pair; more:
-    the fact is sent once for the group, cheaper, but a harder question for a small model; 4 by default). ``limits`` bounds
+    the fact is sent once for the group, cheaper, but a harder question for a small model; 4 by default).
+    ``common_knowledge_claims_per_request`` is how many claims the ``CommonKnowledgeChecker`` judges in one request:
+    the claims that need a fact and have none are checked, with no source, as general knowledge (None: not
+    checked, no request is made). ``limits`` bounds
     the work of the LLM (see ``limits``; the defaults when None); what it cut is in ``pipeline.bounds``."""
     bounds = Bounds(limits)
     extractors = [
@@ -116,5 +124,10 @@ def build_pipeline(
             # supported_by (fact -> fact): which earlier tool results of its agent call each tool result was
             # obtained with (a string argument found in them); text matching and timestamps, no LLM.
             ArgumentFactLinker(),
+            *(
+                [CommonKnowledgeChecker(llm, common_knowledge_claims_per_request)]
+                if common_knowledge_claims_per_request is not None
+                else []
+            ),
         ],
     )

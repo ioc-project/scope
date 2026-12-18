@@ -169,8 +169,17 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
               </Stack>
 
               <Stack direction={'column'} gap={'8px'}>
-                <Stack direction={'row'} gap={'8px'} alignItems={'center'}>
-                  <Typography variant={'captionMedium'} fontWeight={500}>
+                <Stack
+                  direction={'row'}
+                  gap={'8px'}
+                  alignItems={'center'}
+                  sx={{ minWidth: 0 }}
+                >
+                  <Typography
+                    variant={'captionMedium'}
+                    fontWeight={500}
+                    sx={{ flexShrink: 0 }}
+                  >
                     Agents
                   </Typography>
                   <Tags
@@ -182,8 +191,17 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                   />
                 </Stack>
 
-                <Stack direction={'row'} gap={'8px'} alignItems={'center'}>
-                  <Typography variant={'captionMedium'} fontWeight={500}>
+                <Stack
+                  direction={'row'}
+                  gap={'8px'}
+                  alignItems={'center'}
+                  sx={{ minWidth: 0 }}
+                >
+                  <Typography
+                    variant={'captionMedium'}
+                    fontWeight={500}
+                    sx={{ flexShrink: 0 }}
+                  >
                     LLMs
                   </Typography>
                   <Tags

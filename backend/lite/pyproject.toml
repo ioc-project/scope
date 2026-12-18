@@ -135,5 +135,6 @@ ignore = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests"]
+# vendor first: the cognition-protocols packages install the same modules, an older copy than the one Lite ships.
+pythonpath = ["vendor", "tests"]
 python_files = "test_*.py"

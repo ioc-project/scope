@@ -71,7 +71,7 @@ def test_nothing_given_the_worker_gets_the_defaults(built, tmp_path):
     assert settings_of(built) == {
         "llm_concurrency": 4,
         "fact_claims_per_request": 4,
-        "common_knowledge_claims_per_request": 10,
+        "common_knowledge_claims_per_request": 2,
         "match_input_facts": True,
         "same_claim_threshold": DEFAULT_SAME_CLAIM_THRESHOLD,
         "similarity_threshold": DEFAULT_SIMILARITY_THRESHOLD,
@@ -140,7 +140,7 @@ def test_an_empty_variable_counts_as_not_set(built, tmp_path, monkeypatch):
     assert outcome.exit_code == 0, outcome.output
     assert built["llm_concurrency"] == 4
     assert built["fact_claims_per_request"] == 4
-    assert built["common_knowledge_claims_per_request"] == 10
+    assert built["common_knowledge_claims_per_request"] == 2
     assert built["match_input_facts"] is True
 
 
@@ -278,7 +278,7 @@ def test_a_worker_without_settings_has_the_defaults(monkeypatch):
     worker.new_pipeline()
 
     assert seen[0]["fact_claims_per_request"] == 4
-    assert seen[0]["common_knowledge_claims_per_request"] == 10
+    assert seen[0]["common_knowledge_claims_per_request"] == 2
     assert seen[0]["match_input_facts"] is True
     assert seen[0]["same_claim_threshold"] == DEFAULT_SAME_CLAIM_THRESHOLD
     assert seen[0]["similarity_threshold"] == DEFAULT_SIMILARITY_THRESHOLD

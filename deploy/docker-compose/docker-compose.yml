@@ -354,7 +354,7 @@ services:
       SYMBOLIC_FACT_CLAIMS_PER_REQUEST: ${SYMBOLIC_FACT_CLAIMS_PER_REQUEST:-4}
       # Maximum claims judged in one LLM request by the common-knowledge check, on the claims that need a fact and have
       # none (empty: 10; 0: no check).
-      SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST: ${SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST:-10}
+      SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST: ${SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST:-2}
       # Set to false to count every fact of the earlier tool calls of an agent call as its input, without checking that
       # its text occurs in the input of the LLM call (empty: true).
       SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS: ${SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS:-}

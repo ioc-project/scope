@@ -2121,7 +2121,7 @@ dev = [
 
 [[package]]
 name = "ioc-scope-lite"
-version = "0.1.5"
+version = "0.1.6"
 source = { editable = "lite" }
 default-groups = ["workspace"]
 dependencies = [

@@ -34,8 +34,18 @@ def test_the_replies_are_those_each_agent_forged_or_returned_to_the_orchestrator
     spans = [
         span("Bash", {"command": INIT}, "State: concord-state-ab12.json\n\nPhase: Anchor\n", 1),
         # a's own forge, shown in full; b's reply as `agentbridge delegate` printed it
-        span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"}, anchor(5, 95), 2),
-        span("Bash", {"command": "agentbridge delegate --to b msg"}, "Delegated task\nResponse from 'b' (30ms):\n" + anchor(8, 90), 3),
+        span(
+            "Bash",
+            {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"},
+            anchor(5, 95),
+            2,
+        ),
+        span(
+            "Bash",
+            {"command": "agentbridge delegate --to b msg"},
+            "Delegated task\nResponse from 'b' (30ms):\n" + anchor(8, 90),
+            3,
+        ),
         span("Bash", {"command": RECORD}, "Phase: Seed\n", 4),
     ]
     calls = initiator_calls(spans, AGENTS)
@@ -47,7 +57,7 @@ def test_the_replies_are_those_each_agent_forged_or_returned_to_the_orchestrator
 
 
 def test_a_reply_the_agent_sent_to_a_file_is_rebuilt_from_the_forge_command():
-    command = 'python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95 > r.txt; head -c 20 r.txt'
+    command = "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95 > r.txt; head -c 20 r.txt"
     assert forged_from_command(command) == [anchor("5.0", "95.0")]
     (candidate,) = forged_from_command('forge seed --candidate "Soup & bread" --rationale "cheap" > f')
     assert "<candidate>Soup &amp; bread</candidate>" in candidate and "<rationale>cheap</rationale>" in candidate
@@ -70,7 +80,9 @@ def test_a_command_records_before_it_asks_the_next_agents():
     first, newer = anchor(5, 95), anchor(1, 2)
     spans = [
         span("Bash", {"command": INIT}, "State: concord-state-ab12.json\n", 1),
-        span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"}, first, 2),
+        span(
+            "Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"}, first, 2
+        ),
         span(
             "Bash",
             {"command": RECORD + "\nagentbridge delegate --to a m"},
@@ -85,19 +97,29 @@ def test_a_command_records_before_it_asks_the_next_agents():
 def test_the_script_says_it_is_complete_as_phase_complete():
     spans = [
         span("Bash", {"command": INIT}, "State: concord-state-ab12.json\n", 1),
-        span("Bash", {"command": "concord_initiator.py --state s record-reply a"}, "Phase: Complete — BEST_EFFORT\n", 5),
+        span(
+            "Bash", {"command": "concord_initiator.py --state s record-reply a"}, "Phase: Complete — BEST_EFFORT\n", 5
+        ),
     ]
     session = parse(initiator_calls(spans, AGENTS))
     assert session.reached_end and session.outcome == "BEST_EFFORT"
 
 
 def seed(who, text):
-    return span("Bash", {"command": f'python3 /h/concord_receiver.py forge seed --candidate "{text}" --rationale r'}, "", 0, parent=who)
+    return span(
+        "Bash",
+        {"command": f'python3 /h/concord_receiver.py forge seed --candidate "{text}" --rationale r'},
+        "",
+        0,
+        parent=who,
+    )
 
 
 def score(who, ratings):
     flags = " ".join(f"--candidate-id {cid} --raw {raw}" for cid, raw in ratings)
-    return span("Bash", {"command": f"python3 /h/concord_receiver.py forge score {flags} --reasoning ok"}, "", 0, parent=who)
+    return span(
+        "Bash", {"command": f"python3 /h/concord_receiver.py forge score {flags} --reasoning ok"}, "", 0, parent=who
+    )
 
 
 def at(item, start):
@@ -110,9 +132,32 @@ def test_a_wrapper_that_drove_the_initiator_is_replayed_from_the_replies_the_age
     # `forge` calls are
     spans = [
         span("Bash", {"command": INIT}, "State: concord-state-ab12.json\n\nPhase: Anchor\n", 1),
-        span("Bash", {"command": "cd run; python3 cc.py concord-state-ab12.json init.txt | tail -60"}, "Phase: Anchor\n", 2),
-        at(span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"}, anchor(5, 95), 3, parent="pa"), 3),
-        at(span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 8 --raw-ideal 90"}, anchor(8, 90), 3, parent="pb"), 3.1),
+        span(
+            "Bash",
+            {"command": "cd run; python3 cc.py concord-state-ab12.json init.txt | tail -60"},
+            "Phase: Anchor\n",
+            2,
+        ),
+        at(
+            span(
+                "Bash",
+                {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"},
+                anchor(5, 95),
+                3,
+                parent="pa",
+            ),
+            3,
+        ),
+        at(
+            span(
+                "Bash",
+                {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 8 --raw-ideal 90"},
+                anchor(8, 90),
+                3,
+                parent="pb",
+            ),
+            3.1,
+        ),
         at(seed("pa", "Soup"), 4),
         at(seed("pb", "Bread"), 4.1),
         at(score("pa", [("seed-a", 90), ("seed-b", 70)]), 5),
@@ -129,8 +174,26 @@ def test_a_wrapper_that_drove_the_initiator_is_replayed_from_the_replies_the_age
 def test_a_run_whose_record_replies_are_visible_is_not_rebuilt_from_the_forged_replies():
     spans = [
         span("Bash", {"command": INIT}, "State: concord-state-ab12.json\n", 1),
-        at(span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"}, anchor(5, 95), 2, parent="pa"), 2),
-        at(span("Bash", {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 8 --raw-ideal 90"}, anchor(8, 90), 2, parent="pb"), 2.1),
+        at(
+            span(
+                "Bash",
+                {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 5 --raw-ideal 95"},
+                anchor(5, 95),
+                2,
+                parent="pa",
+            ),
+            2,
+        ),
+        at(
+            span(
+                "Bash",
+                {"command": "python3 /h/concord_receiver.py forge anchor --raw-reject 8 --raw-ideal 90"},
+                anchor(8, 90),
+                2,
+                parent="pb",
+            ),
+            2.1,
+        ),
         span("Bash", {"command": "concord_initiator.py --state s record-reply a"}, "Phase: Anchor\n", 5),
     ]
     assert [c.command for c in initiator_calls(spans, AGENTS)] == ["init", "handle"]

@@ -569,7 +569,9 @@ def _add_display_names(db: Connector, items: list[ApplicationItem]) -> None:
         return
     names = {}
     for row in rows:
-        key, name = (row["id"], row["name"]) if isinstance(row, dict) else (row[0], row[1])
+        key, name = (
+            (row["id"], row["name"]) if isinstance(row, dict) else (row[0], row[1])
+        )
         if name and name != key:
             names[str(key)] = str(name)
     for item in items:

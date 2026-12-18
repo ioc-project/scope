@@ -57,7 +57,9 @@ class ReplyCache:
                 db.execute("DROP TABLE replies")
                 columns = set()
             if not columns:
-                db.execute("PRAGMA auto_vacuum = INCREMENTAL")  # takes effect on a new file: freed pages can be given back
+                db.execute(
+                    "PRAGMA auto_vacuum = INCREMENTAL"
+                )  # takes effect on a new file: freed pages can be given back
                 db.execute(
                     "CREATE TABLE replies (key TEXT PRIMARY KEY, value TEXT NOT NULL, size INTEGER NOT NULL, "
                     "used REAL NOT NULL, session TEXT)"
@@ -129,7 +131,9 @@ class ReplyCache:
     def prune(self) -> int:
         """Drop what was not used for ``max_age_days``, then the least recently used until the file fits ``max_bytes``."""
         with self._connect() as db:
-            dropped = db.execute("DELETE FROM replies WHERE used < ?", (time.time() - self.max_age_days * 86400,)).rowcount
+            dropped = db.execute(
+                "DELETE FROM replies WHERE used < ?", (time.time() - self.max_age_days * 86400,)
+            ).rowcount
             total = db.execute("SELECT COALESCE(SUM(size), 0) FROM replies").fetchone()[0]
             while total > self.max_bytes:
                 rows = db.execute("SELECT key, size FROM replies ORDER BY used LIMIT ?", (_CHUNK,)).fetchall()
@@ -206,7 +210,12 @@ class CachedChatClient:
             logger.warning("The model reply cache could not be cleaned", exc_info=True)
             return
         if dropped:
-            logger.info("Session %s: %d cached model repl%s no longer used", self._session, dropped, "y" if dropped == 1 else "ies")
+            logger.info(
+                "Session %s: %d cached model repl%s no longer used",
+                self._session,
+                dropped,
+                "y" if dropped == 1 else "ies",
+            )
 
     def _lookup(self, key: str) -> Any | None:
         try:

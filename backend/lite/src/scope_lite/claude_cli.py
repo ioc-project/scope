@@ -123,7 +123,9 @@ class ClaudeCLI:
                 env=env,
             )
         except FileNotFoundError as exc:
-            raise ClaudeCLIError(f"`{self.binary}` not found: install Claude Code or set SCOPE_LITE_CLAUDE_BIN") from exc
+            raise ClaudeCLIError(
+                f"`{self.binary}` not found: install Claude Code or set SCOPE_LITE_CLAUDE_BIN"
+            ) from exc
         except subprocess.TimeoutExpired as exc:
             raise ClaudeCLIError(f"`{self.binary}` did not answer within {timeout or self.timeout:g} s") from exc
         reply = self._parse(done)

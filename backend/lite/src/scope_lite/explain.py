@@ -131,7 +131,11 @@ def split_reply(text: str) -> tuple[str, str]:
 def _first_sentences(markdown: str, limit: int = 400) -> str:
     """The first paragraph of some markdown that is text (not a heading or a rule), without the emphasis marks."""
     for paragraph in re.split(r"\n\s*\n", markdown):
-        kept = [ln.strip() for ln in paragraph.splitlines() if ln.strip() and not ln.lstrip().startswith(("#", "---", "|", ">"))]
+        kept = [
+            ln.strip()
+            for ln in paragraph.splitlines()
+            if ln.strip() and not ln.lstrip().startswith(("#", "---", "|", ">"))
+        ]
         text = re.sub(r"[*_`]+", "", " ".join(kept)).strip()
         if text:
             return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
@@ -306,7 +310,10 @@ def _view(stored: dict[str, Any] | None, sessions: list[Any]) -> dict[str, Any]:
             "summary": stored.get("explanationSummary") or split_reply(text)[0],
             "text": text,
             "protocols": {
-                name: {"summary": p.get("summary") or p.get("analysis") or "", "analysis": p.get("analysis") or p.get("summary") or ""}
+                name: {
+                    "summary": p.get("summary") or p.get("analysis") or "",
+                    "analysis": p.get("analysis") or p.get("summary") or "",
+                }
                 for name, p in parts.items()
                 if isinstance(p, dict)
             },

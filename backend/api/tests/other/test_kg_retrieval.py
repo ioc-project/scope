@@ -374,7 +374,10 @@ def test_fetch_tags_llm_and_tool_spans_with_the_agent_call_that_has_them() -> No
                         "s": {"sessionId": "sess"},
                         "agent_calls": [{"id": "a-1"}],
                         "llm_calls": [{"id": "l-1"}],
-                        "tool_calls": [{"id": "t-1", "parentSpanId": "lost"}, {"id": "t-2"}],
+                        "tool_calls": [
+                            {"id": "t-1", "parentSpanId": "lost"},
+                            {"id": "t-2"},
+                        ],
                         "processing_calls": [],
                     }
                 ]

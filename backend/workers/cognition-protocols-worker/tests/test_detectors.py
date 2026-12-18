@@ -139,7 +139,11 @@ def factory():
 
 
 def _tool(tool, arguments, parent="a1"):
-    return {"parentSpanId": parent, "toolName": f"{tool} [harness:tool]", "toolArguments": arguments}
+    return {
+        "parentSpanId": parent,
+        "toolName": f"{tool} [harness:tool]",
+        "toolArguments": arguments,
+    }
 
 
 def test_skills_installed_without_the_l9_prefix_are_seen_through_each_harnesses_tools():
@@ -159,12 +163,17 @@ def test_skills_installed_without_the_l9_prefix_are_seen_through_each_harnesses_
                 '{"command":"python3 /home/x/.claude/skills/accord-initiator/scripts/accord_initiator.py init"}',
             ),
             # not a use of the skill: only listing its folder, or an unrelated skill
-            _tool("Bash", '{"command":"ls /home/x/.claude/skills/accord-initiator/scripts/"}'),
+            _tool(
+                "Bash",
+                '{"command":"ls /home/x/.claude/skills/accord-initiator/scripts/"}',
+            ),
             _tool("Skill", '{"skill":"triage-protocol"}'),
         ],
     }
     accord = detect(context, builtin_detectors())["accord"]
-    assert accord.enabled and accord.activated and accord.enabled_evidence == "activation"
+    assert (
+        accord.enabled and accord.activated and accord.enabled_evidence == "activation"
+    )
     assert accord.activated_by_agent == {
         "sre": ["accord-initiator"],
         "db": ["accord-receiver"],
@@ -181,7 +190,6 @@ def test_the_tool_label_the_normalizer_adds_does_not_hide_activate_skill():
     assert detect(context, builtin_detectors())["accord"].activated_by_agent == {
         "sre": ["l9-accord-initiator"]
     }
-
 
 
 def test_a_span_belongs_to_the_agent_call_the_graph_links_it_to():

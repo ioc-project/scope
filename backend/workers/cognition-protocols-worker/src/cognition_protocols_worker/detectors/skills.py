@@ -71,7 +71,11 @@ class SkillProtocolDetector(ProtocolDetector):
         self.name = name
         self.prefixes = prefixes
         names = {p for prefix in prefixes for p in (prefix, prefix.removeprefix("l9-"))}
-        skill = "(?:" + "|".join(re.escape(p) for p in sorted(names, key=len, reverse=True)) + r")[\w.-]+"
+        skill = (
+            "(?:"
+            + "|".join(re.escape(p) for p in sorted(names, key=len, reverse=True))
+            + r")[\w.-]+"
+        )
         self._listed = re.compile(
             rf"^\s*[-*]\s*\*\*({skill})\*\*", re.MULTILINE
         )  # in a system prompt's skill list

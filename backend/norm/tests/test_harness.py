@@ -200,8 +200,11 @@ def test_claude_tool_output_falls_back_to_the_result_the_span_carries():
     )
     approved = normalize_harness("test", traces=traces, logs=logs, include_content=True)
     (tool,) = nodes(approved, "ToolCall")
-    assert call_io(approved, tool)["hasFinalState"] == '{"success":true,\
+    assert (
+        call_io(approved, tool)["hasFinalState"]
+        == '{"success":true,\
         "commandName":"accord-initiator"}'
+    )
     # content stays off by default
     assert "accord-initiator" not in repr(normalize_harness("test", traces=traces, logs=logs).nodes)
     # the `tool.output` event is still preferred when there is one

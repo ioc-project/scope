@@ -221,7 +221,9 @@ def protocol_benefits_explanation_properties(
         reportedAt=when,
         explanation=explanation,
         explanationSummary=summary,
-        explanationByProtocol=json.dumps(by_protocol or {}, ensure_ascii=False, sort_keys=True),
+        explanationByProtocol=json.dumps(
+            by_protocol or {}, ensure_ascii=False, sort_keys=True
+        ),
         explainedSessions=_names(session_ids),
         explainedByModel=model,
         explanationTurns=turns,

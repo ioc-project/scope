@@ -113,7 +113,9 @@ def test_structured_output_is_validated_against_the_pydantic_schema(fake, monkey
     from langchain_core.messages import HumanMessage, SystemMessage
 
     monkeypatch.setenv("FAKE_CLAUDE_STRUCTURED", '{"relationship": "SUPPORTS"}')
-    reply = ClaudeChatClient(fake).complete_structured_output([SystemMessage("be exact"), HumanMessage("fact?")], Verdict)
+    reply = ClaudeChatClient(fake).complete_structured_output(
+        [SystemMessage("be exact"), HumanMessage("fact?")], Verdict
+    )
     assert reply.parsed_output == Verdict(relationship="SUPPORTS") and reply.parsing_error is None
     seen = fake.log()
     assert seen["prompt"] == "fact?"

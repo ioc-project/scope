@@ -29,12 +29,18 @@ class FakeWriter:
 
     def save_protocol_benefits_explanation(self, application_id, text, session_ids, **kwargs):
         if self.ok:
-            self.saved = [{
-                "explanation": text, "explanationSummary": kwargs.get("summary"), "explainedSessions": sorted(session_ids),
-                "explanationByProtocol": json.dumps(kwargs.get("by_protocol") or {}),
-                "reportedAt": "2026-12-17T10:00:00Z", "explainedByModel": kwargs.get("model"),
-                "explanationTurns": kwargs.get("turns"), "explanationCostUsd": kwargs.get("cost_usd"),
-            }]
+            self.saved = [
+                {
+                    "explanation": text,
+                    "explanationSummary": kwargs.get("summary"),
+                    "explainedSessions": sorted(session_ids),
+                    "explanationByProtocol": json.dumps(kwargs.get("by_protocol") or {}),
+                    "reportedAt": "2026-12-17T10:00:00Z",
+                    "explainedByModel": kwargs.get("model"),
+                    "explanationTurns": kwargs.get("turns"),
+                    "explanationCostUsd": kwargs.get("cost_usd"),
+                }
+            ]
         return self.ok
 
     def latest_protocol_benefits_explanation(self, application_id):
@@ -46,14 +52,22 @@ class FakeClient:
 
     def get_application_sessions_with_cognition_protocols(self, **kwargs):
         sessions = [SimpleNamespace(sessionId=SID_A, timestamp="1"), SimpleNamespace(sessionId=SID_B, timestamp="2")]
-        return SimpleNamespace(sessions=sessions + [SimpleNamespace(sessionId=sid, timestamp=ts) for sid, ts in self.extra])
+        return SimpleNamespace(
+            sessions=sessions + [SimpleNamespace(sessionId=sid, timestamp=ts) for sid, ts in self.extra]
+        )
 
     def get_session_cognition_protocols(self, session_id):
         return SimpleNamespace(
             model_dump=lambda mode="json": {
                 "sessionId": session_id,
-                "protocols": [{"protocol": "ACCORD", "enabled": True, "activated": True,
-                               "metrics": [{"name": "AccordConverged", "value": 0.83}]}],
+                "protocols": [
+                    {
+                        "protocol": "ACCORD",
+                        "enabled": True,
+                        "activated": True,
+                        "metrics": [{"name": "AccordConverged", "value": 0.83}],
+                    }
+                ],
             }
         )
 
@@ -66,16 +80,38 @@ class FakeReader:
             "input_text": f"Plan the diner menu ({session_id[-2:]}).",
             "output_text": "Here is the menu.",
             "agent_spans": [
-                {"id": "ac-1", "agentName": "jack-claude (claude-code)", "startTime": "1797460000.0",
-                 "inputContent": "Plan the menu.", "outputContent": "Asking jack-codex."},
-                {"id": "ac-2", "agentName": "jack-codex (codex)", "startTime": "1797460010.0",
-                 "inputContent": "What is a cheap menu?", "outputContent": "x" * 5000},
+                {
+                    "id": "ac-1",
+                    "agentName": "jack-claude (claude-code)",
+                    "startTime": "1797460000.0",
+                    "inputContent": "Plan the menu.",
+                    "outputContent": "Asking jack-codex.",
+                },
+                {
+                    "id": "ac-2",
+                    "agentName": "jack-codex (codex)",
+                    "startTime": "1797460010.0",
+                    "inputContent": "What is a cheap menu?",
+                    "outputContent": "x" * 5000,
+                },
             ],
             "tool_spans": [
-                {"id": "t-1", "toolName": "Bash [harness:tool]", "agentCallId": "ac-1", "startTime": "1797460005.0",
-                 "toolArguments": {"command": "python3 accord_initiator.py frame"}, "toolOutput": "frame: budget"},
-                {"id": "t-2", "toolName": "Bash [harness:tool]", "agentCallId": "ac-2", "startTime": "1797460006.0",
-                 "toolArguments": {"command": "ls"}, "toolOutput": "files"},
+                {
+                    "id": "t-1",
+                    "toolName": "Bash [harness:tool]",
+                    "agentCallId": "ac-1",
+                    "startTime": "1797460005.0",
+                    "toolArguments": {"command": "python3 accord_initiator.py frame"},
+                    "toolOutput": "frame: budget",
+                },
+                {
+                    "id": "t-2",
+                    "toolName": "Bash [harness:tool]",
+                    "agentCallId": "ac-2",
+                    "startTime": "1797460006.0",
+                    "toolArguments": {"command": "ls"},
+                    "toolOutput": "files",
+                },
             ],
         }
 
@@ -103,9 +139,13 @@ def enabled(tmp_path, **kwargs):
 def run(tmp_path, writer=None, cli=None, client=None, **kwargs):
     writer = writer or FakeWriter()
     cli = cli or FakeCLI()
-    return explain.explain_benefits(
-        enabled(tmp_path, **kwargs), client or FakeClient(), writer, FakeReader(), "app", cli=cli
-    ), writer, cli
+    return (
+        explain.explain_benefits(
+            enabled(tmp_path, **kwargs), client or FakeClient(), writer, FakeReader(), "app", cli=cli
+        ),
+        writer,
+        cli,
+    )
 
 
 def test_claude_is_not_enabled_unless_the_user_asked_for_the_explanation(tmp_path):
@@ -135,7 +175,10 @@ def test_the_switch_reads_the_environment(tmp_path, monkeypatch):
 def test_the_reply_is_split_into_one_text_per_protocol():
     parts = explain.by_protocol(REPLY)
     assert list(parts) == ["ACCORD", "CONCORD"]
-    assert parts["ACCORD"] == {"summary": "The agents agreed on 'budget' first.", "analysis": "It pinned the term down."}
+    assert parts["ACCORD"] == {
+        "summary": "The agents agreed on 'budget' first.",
+        "analysis": "It pinned the term down.",
+    }
     assert parts["CONCORD"]["analysis"].startswith("## Round 2")
     # bold labels work, and a protocol the reply leaves out is left out
     assert list(explain.by_protocol("**CONCORD SUMMARY:**\nOnly this.\n")) == ["CONCORD"]
@@ -159,7 +202,9 @@ def test_the_model_reads_what_happened_in_the_sessions_not_the_metrics(tmp_path)
     call = cli.calls[0]
     assert call["tools"] == ("Read", "Grep", "Glob") and call["max_turns"] == 5
     assert "metric" in call["prompt"].lower() and "Do not quote scores or metrics" in call["prompt"]
-    assert {"README.md", "sessions.json", "sessions/bbbbbbbb/transcript.md", "sessions/bbbbbbbb/protocols.md"} <= set(cli.files)
+    assert {"README.md", "sessions.json", "sessions/bbbbbbbb/transcript.md", "sessions/bbbbbbbb/protocols.md"} <= set(
+        cli.files
+    )
     everything = "\n".join(cli.texts.values())
     assert "AccordConverged" not in everything and "0.83" not in everything  # no metric reaches the model
     transcript = cli.texts["sessions/bbbbbbbb/transcript.md"]
@@ -182,7 +227,8 @@ def test_the_summary_and_the_analysis_are_stored_and_returned(tmp_path):
     assert result["explanation"]["summary"] == saved["explanationSummary"]
     assert result["explanation"]["text"] == saved["explanation"]
     assert result["explanation"]["protocols"]["CONCORD"] == {
-        "summary": "They settled on one menu.", "analysis": "## Round 2\nThe menu everyone scored best won.",
+        "summary": "They settled on one menu.",
+        "analysis": "## Round 2\nThe menu everyone scored best won.",
     }
     assert (result["explanation"]["model"], result["explanation"]["turns"]) == ("claude-test", 3)
 
@@ -236,7 +282,9 @@ def test_the_evidence_is_removed_afterwards(tmp_path):
 
 def test_it_refuses_when_claude_is_not_enabled(tmp_path):
     with pytest.raises(explain.NotEnabled, match="not enabled"):
-        explain.explain_benefits(LiteConfig(home=tmp_path), FakeClient(), FakeWriter(), FakeReader(), "app", cli=FakeCLI())
+        explain.explain_benefits(
+            LiteConfig(home=tmp_path), FakeClient(), FakeWriter(), FakeReader(), "app", cli=FakeCLI()
+        )
 
 
 def test_the_routes(tmp_path, monkeypatch):
@@ -267,5 +315,7 @@ def test_the_routes(tmp_path, monkeypatch):
     assert on.get("/api/v1/applications/app/protocol-benefits").json()["explanation"] is None
     monkeypatch.setattr("scope_lite.explain.ClaudeCLI", lambda *a, **k: FakeCLI())
     done = on.post("/api/v1/applications/app/protocol-benefits?start_time=1&end_time=2")
-    assert done.status_code == 200 and done.json()["explanation"]["protocols"]["ACCORD"]["summary"].startswith("The agents")
+    assert done.status_code == 200 and done.json()["explanation"]["protocols"]["ACCORD"]["summary"].startswith(
+        "The agents"
+    )
     assert on.get("/api/v1/applications/app/protocol-benefits").json()["explanation"]["text"].startswith("## ACCORD")

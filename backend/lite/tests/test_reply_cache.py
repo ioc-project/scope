@@ -28,7 +28,9 @@ class Model:
 
     def complete_json(self, system, user):
         self.requests.append(("json", system, user))
-        return LLMReply(data={"claims": [user]}, usage=LLMUsage(calls=1, prompt_tokens=10, completion_tokens=5, cost_usd=0.01))
+        return LLMReply(
+            data={"claims": [user]}, usage=LLMUsage(calls=1, prompt_tokens=10, completion_tokens=5, cost_usd=0.01)
+        )
 
     def complete_text(self, system, user):
         self.requests.append(("text", system, user))
@@ -37,9 +39,14 @@ class Model:
     def complete_structured_output(self, llm_input, schema):
         self.requests.append(("structured", [m.content for m in llm_input]))
         if not self.ok:
-            return StructuredOutputReply(raw_output="nope", parsed_output=None, parsing_error=ValueError("bad"), usage=LLMUsage(calls=1))
+            return StructuredOutputReply(
+                raw_output="nope", parsed_output=None, parsing_error=ValueError("bad"), usage=LLMUsage(calls=1)
+            )
         return StructuredOutputReply(
-            raw_output='{"claims": ["a"]}', parsed_output=schema.model_construct(claims=["a"]), parsing_error=None, usage=LLMUsage(calls=1)
+            raw_output='{"claims": ["a"]}',
+            parsed_output=schema.model_construct(claims=["a"]),
+            parsing_error=None,
+            usage=LLMUsage(calls=1),
         )
 
     some_setting = 7
@@ -62,7 +69,9 @@ def test_a_request_asked_twice_reaches_the_model_once(cache):
     assert first.data == again.data == {"claims": ["q"]}
     assert len(model.requests) == 1
     assert (again_client.hits, again_client.calls) == (1, 0)
-    assert again.usage.calls == 0 and again.usage.total_tokens == 0 and again.usage.cost_usd is None  # a hit costs nothing
+    assert (
+        again.usage.calls == 0 and again.usage.total_tokens == 0 and again.usage.cost_usd is None
+    )  # a hit costs nothing
     assert first.usage.calls == 1  # the call that was made keeps its usage
 
 
@@ -296,7 +305,9 @@ def test_retention_drops_the_cached_replies_of_the_sessions_it_removes(tmp_path)
     cache.put("b", "2", "harness:session:new")
     retention = Retention.__new__(Retention)
     retention.config = LiteConfig(home=tmp_path)
-    retention.spool = SimpleNamespace(owners_of=lambda sid: [], delete=lambda sid: None, prune_older_than=lambda *a, **k: [])
+    retention.spool = SimpleNamespace(
+        owners_of=lambda sid: [], delete=lambda sid: None, prune_older_than=lambda *a, **k: []
+    )
     retention.cleanup(SimpleNamespace(dry_run=False, deleted=["harness:session:old"]))
     assert cache.get("a") is None and cache.get("b") == "2"
     retention.cleanup(SimpleNamespace(dry_run=True, deleted=["harness:session:new"]))  # a dry run removes nothing
@@ -311,7 +322,10 @@ def pipeline_with(monkeypatch, tmp_path, model, **config):
     def build(client):
         asked.append(client)
         return SimpleNamespace(
-            process=lambda data, trajectory: (client.complete_json("sys", "node 1"), client.complete_json("sys", "node 2"))
+            process=lambda data, trajectory: (
+                client.complete_json("sys", "node 1"),
+                client.complete_json("sys", "node 2"),
+            )
         )
 
     monkeypatch.setattr(
@@ -361,7 +375,6 @@ def test_the_cache_follows_the_model(monkeypatch, tmp_path):
     assert len(model.requests) == 4
     # the answers of the model the session left are gone: only the current one's are kept for it
     assert ReplyCache(tmp_path / "llm-cache.sqlite3").stats()["entries"] == 2
-
 
 
 def test_the_cache_setting_is_read_from_the_environment(monkeypatch, tmp_path):

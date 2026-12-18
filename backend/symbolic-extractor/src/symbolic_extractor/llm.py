@@ -150,7 +150,6 @@ class OpenAIChatClient:
     def complete_structured_output(
         self, llm_input, structured_output_schema
     ) -> StructuredOutputReply:
-
         llm = self._langchain_client.with_structured_output(
             schema=structured_output_schema, include_raw=True
         )

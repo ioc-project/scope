@@ -64,7 +64,7 @@ The template only has the ClickHouse and Neo4j variables, and empty. The complet
 
 | Variable | Default | Description |
 |---|---|---|
-| `CACHE_ENABLED` | `true` | Set it to `false` to skip Redis completely |
+| `CACHE_ENABLED` | `false` | Set it to `true` (or `on`) to cache answers in Redis. Off by default: Redis is not contacted at all |
 | `CACHE_REDIS_URL` | `redis://localhost:6379/0` | Redis to use |
 | `CACHE_TTL_SECONDS` | `55` | How long a cached answer is served |
 
@@ -101,7 +101,7 @@ NEO4J_AUTH=neo4j/change-me
 SCOPE_API_PORT=8000
 SCOPE_API_RELOAD=false
 
-# No Redis available: skip the cache
+# No Redis available: the cache is off by default
 CACHE_ENABLED=false
 ```
 
@@ -167,7 +167,7 @@ port of your machine, and leave `SCOPE_API_PORT` alone.
 |---|---|
 | `could not ensure trace_labels table` in the log at startup | ClickHouse cannot be reached with `CLICKHOUSE_*`. Check the host, the **HTTP** port (8123, not 9000) and the credentials |
 | Requests fail with a database error, but `/docs` works | The API is running, and a database is unreachable or empty: check the variables above |
-| `Redis is NOT reachable ... caching will be disabled` | A warning only. Set `CACHE_ENABLED=false` to silence it, or point `CACHE_REDIS_URL` to a Redis |
+| `Redis is NOT reachable ... caching will be disabled` | A warning only, shown when `CACHE_ENABLED=true`. Set `CACHE_ENABLED=false` to silence it, or point `CACHE_REDIS_URL` to a Redis |
 | Neo4j authentication errors | `NEO4J_AUTH` (or the username and password) does not match the database |
 | The server restarts by itself | `SCOPE_API_RELOAD` is `true`. Set it to `false` |
 | In Docker, the databases are unreachable | A host of `localhost` points at the container: use `host.docker.internal` |

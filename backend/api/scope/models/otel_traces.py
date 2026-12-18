@@ -92,6 +92,8 @@ class ApplicationItem(BaseModel):
     """A single application with its computed metrics."""
 
     applicationName: str
+    # Human-readable name (the MAS node's ``name``) when it differs from the id ``applicationName``.
+    displayName: str = ""
     version: int = 1
     description: str = ""
     cost: float = 0.0
@@ -391,6 +393,37 @@ class SessionsWithCognitionProtocolsResponse(BaseModel):
     """Response body for ``sessions-with-cognition-protocols``."""
 
     sessions: list[SessionWithCognitionProtocolsItem] = []
+
+
+class ApplicationProtocolImpactMetric(BaseModel):
+    """One Cognition protocol metric, averaged over the sessions of an application."""
+
+    id: str
+    protocol: str
+    name: str
+    # The mean over the sessions, as a percentage (0-100).
+    value: float
+    description: str = ""
+    # Sessions the mean is over.
+    sessions: int
+
+
+class ApplicationProtocolCount(BaseModel):
+    """How many sessions of an application had a Cognition protocol enabled / activated."""
+
+    protocol: str
+    enabled: int
+    activated: int
+
+
+class ApplicationProtocolImpactResponse(BaseModel):
+    """Response body for ``protocol-impact``."""
+
+    applicationName: str
+    metrics: list[ApplicationProtocolImpactMetric] = []
+    # The sessions of the application in the time range, and per protocol those where it was enabled / activated.
+    totalSessions: int = 0
+    protocols: list[ApplicationProtocolCount] = []
 
 
 # ── Application General Charts models ─────────────────────────────────────────
@@ -811,12 +844,18 @@ class AgentSubCallMessage(BaseModel):
 
     transition_id: str
     execution_id: Optional[str] = None
-    call_type: str  # "llm" | "tool"
-    name: Optional[str] = None  # model name (llm) or tool name (tool)
+    # "llm" | "tool" | "processing" (a handoff to or back from another agent) | "agent"
+    # (an agent this turn delegated to, with that agent's own calls nested in ``calls``)
+    call_type: str
+    name: Optional[str] = None  # model, tool, processing or agent name, by call_type
     timestamp: float
     duration: float = 0.0
     input: Optional[str] = None
     output: Optional[str] = None
+    calls: List["AgentSubCallMessage"] = []
+
+
+AgentSubCallMessage.model_rebuild()
 
 
 class AgentConversationMessage(BaseModel):

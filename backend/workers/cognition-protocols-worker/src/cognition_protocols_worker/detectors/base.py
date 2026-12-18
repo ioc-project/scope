@@ -58,6 +58,8 @@ class SessionSpans:
     tools: list[dict[str, Any]]
     #: span id of an agent call -> agent name; an LLM or tool span's ``parentSpanId`` is one of these
     owner: dict[str, str]
+    #: id of an agent call (graph node) -> agent name; an LLM or tool span's ``agentCallId`` is one of these
+    owner_by_call: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def of(cls, context: dict[str, Any]) -> SessionSpans:
@@ -71,10 +73,20 @@ class SessionSpans:
                 for s in agents
                 if s.get("spanId") and s.get("agentName")
             },
+            owner_by_call={
+                str(s.get("id")): str(s.get("agentName"))
+                for s in agents
+                if s.get("id") and s.get("agentName")
+            },
         )
 
     def agent_of(self, span: dict[str, Any]) -> str:
-        return self.owner.get(str(span.get("parentSpanId")), "unknown")
+        # The graph's own link first: the OTel parent of a span is not always an agent span (Codex's tools).
+        return (
+            self.owner_by_call.get(str(span.get("agentCallId")))
+            or self.owner.get(str(span.get("parentSpanId")))
+            or "unknown"
+        )
 
 
 class ProtocolDetector(ABC):

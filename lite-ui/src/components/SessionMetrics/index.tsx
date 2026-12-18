@@ -5,7 +5,8 @@
 
 import { useMemo } from 'react';
 import { useParams } from 'react-router-dom';
-import { Grid, Stack, Typography } from '@mui/material';
+import { Stack, Typography, useTheme } from '@mui/material';
+import InfoOutlineIcon from '@mui/icons-material/InfoOutline';
 import { Spinner } from '@open-ui-kit/core';
 import { useApplicationSummaryMetrics, useSessionsIoC } from '@/api/scopeApi';
 import { metricCatalog } from '@/common';
@@ -13,7 +14,7 @@ import { useTimeRangeStore } from '@/store';
 import { ApplicationSummaryQualityMetric } from '@/types/scope.type';
 import { useDebouncedValue } from '@/utils';
 import { formatMetricValue } from '@/utils/metrics';
-import { WidgetCard } from '../WidgetCard/WidgetCard';
+import { CustomTooltip } from '../CustomTooltip';
 
 // Keys of the metric catalog shown in each section.
 const QUALITY_METRIC_KEYS = [
@@ -53,6 +54,42 @@ const getSessionAverages = (
   return averages;
 };
 
+interface MetricRowProps {
+  metricKey: string;
+  average: number | undefined;
+}
+
+const MetricRow = ({ metricKey, average }: MetricRowProps) => {
+  const theme = useTheme();
+  const catalogEntry = metricCatalog[metricKey as keyof typeof metricCatalog];
+  if (!catalogEntry) return null;
+  return (
+    <Stack
+      direction={'row'}
+      alignItems={'center'}
+      gap={'8px'}
+      sx={{
+        padding: '6px 0',
+        '&:not(:last-of-type)': {
+          borderBottom: `1px solid ${theme.palette.divider}`
+        }
+      }}
+    >
+      <Stack direction={'row'} alignItems={'center'} gap={'4px'} flex={1}>
+        <Typography variant={'body2'}>{catalogEntry.name}</Typography>
+        <CustomTooltip title={catalogEntry.description}>
+          <InfoOutlineIcon sx={{ fontSize: 14, opacity: 0.6 }} />
+        </CustomTooltip>
+      </Stack>
+      <Typography variant={'subtitle2'}>
+        {average === undefined
+          ? '—'
+          : formatMetricValue(average, catalogEntry.unit)}
+      </Typography>
+    </Stack>
+  );
+};
+
 interface MetricsSectionProps {
   title: string;
   metricKeys: string[];
@@ -64,31 +101,11 @@ const MetricsSection = ({
   metricKeys,
   averages
 }: MetricsSectionProps) => (
-  <Stack gap={'8px'}>
+  <Stack gap={'4px'} flex={1} minWidth={0}>
     <Typography variant={'h6'}>{title}</Typography>
-    <Grid container spacing={'8px'} columns={10}>
-      {metricKeys.map((key) => {
-        const catalogEntry = metricCatalog[key as keyof typeof metricCatalog];
-        if (!catalogEntry) return null;
-        const average = averages[key];
-        return (
-          <Grid key={key} size={{ md: 5, lg: 2 }}>
-            <WidgetCard
-              title={catalogEntry.name}
-              content={
-                <Typography variant={'h6'}>
-                  {average === undefined
-                    ? '—'
-                    : formatMetricValue(average, catalogEntry.unit)}
-                </Typography>
-              }
-              description={catalogEntry.description}
-              cardSx={{ width: '100%' }}
-            />
-          </Grid>
-        );
-      })}
-    </Grid>
+    {metricKeys.map((key) => (
+      <MetricRow key={key} metricKey={key} average={averages[key]} />
+    ))}
   </Stack>
 );
 
@@ -96,6 +113,7 @@ const MetricsSection = ({
 // application summary metrics (the application and the session come from the
 // route).
 export const SessionMetrics = () => {
+  const theme = useTheme();
   const { applicationId = '', sessionId = '' } = useParams();
   const { startDate, endDate } = useTimeRangeStore();
   const debouncedStartDate = useDebouncedValue(startDate, 500);
@@ -156,7 +174,16 @@ export const SessionMetrics = () => {
   }
 
   return (
-    <Stack gap={'24px'}>
+    <Stack
+      direction={{ xs: 'column', md: 'row' }}
+      gap={'32px'}
+      sx={{
+        padding: '16px 20px',
+        borderRadius: 1.5,
+        border: `1px solid ${theme.palette.divider}`,
+        backgroundColor: theme.palette.background.paper
+      }}
+    >
       <MetricsSection
         title={'Quality'}
         metricKeys={QUALITY_METRIC_KEYS}

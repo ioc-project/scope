@@ -7,7 +7,7 @@ import { parseTimestamp } from '@/utils/dateUtils';
 import {
   MenuItem,
   Select,
-  Grid,
+  Box,
   Stack,
   Typography,
   FormControl,
@@ -31,8 +31,6 @@ import {
   computeOverallQuality,
   computeOverallReliability
 } from '@/utils/metrics';
-
-const size = { xxl: 2, xl: 3, lg: 4, md: 3 };
 
 export const ApplicationsGrid = () => {
   const [sortBy, setSortBy] = useState<RepositorySortOption>(
@@ -201,18 +199,24 @@ export const ApplicationsGrid = () => {
           </Select>
         </FormControl>
       </Stack>
-      <Grid container spacing={'16px'}>
+      <Box
+        sx={{
+          display: 'grid',
+          gap: '16px',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(370px, 1fr))'
+        }}
+      >
         {applications.map((application) => (
-          <Grid size={size} key={application.applicationName}>
+          <Box key={application.applicationName} sx={{ minWidth: 0 }}>
             <ApplicationCard
               application={application}
               healthScore={
                 healthScoreByApplication[application.applicationName]
               }
             />
-          </Grid>
+          </Box>
         ))}
-      </Grid>
+      </Box>
     </Stack>
   );
 };

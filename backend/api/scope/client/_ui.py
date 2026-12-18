@@ -45,6 +45,7 @@ from scope.client.sessions import (
     _get_sessions,
 )
 from scope.client.cognition_protocols import (
+    _get_application_protocol_impact,
     _get_application_sessions_with_cognition_protocols,
     _get_session_cognition_protocols,
 )
@@ -69,6 +70,7 @@ from scope.models.otel_traces import (
     MonitorApplicationLevelData,
     MonitorByApplicationResponse,
     SemanticgroupsResponse,
+    ApplicationProtocolImpactResponse,
     SessionCognitionProtocolsResponse,
     SessionsWithCognitionProtocolsResponse,
     SessionsWithCognitiveObservabilityResponse,
@@ -531,6 +533,22 @@ class UIClient:
     ) -> SessionsWithCognitionProtocolsResponse:
         """Return sessions with their Cognition protocol status."""
         return _get_application_sessions_with_cognition_protocols(
+            self.db,
+            self._dialect,
+            application_id=application_id,
+            start_time=start_time,
+            end_time=end_time,
+        )
+
+    def get_application_protocol_impact(
+        self,
+        *,
+        application_id: str,
+        start_time: str = "",
+        end_time: str = "",
+    ) -> ApplicationProtocolImpactResponse:
+        """Return the Cognition protocol metrics averaged over an application's sessions."""
+        return _get_application_protocol_impact(
             self.db,
             self._dialect,
             application_id=application_id,

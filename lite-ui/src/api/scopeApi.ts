@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   StaticTopology,
   ApplicationSummaryMetrics,
   CognitiveHealth,
   CognitiveHealthDetails,
   CognitiveFailureImpactedSession,
+  SessionCognitionProtocols,
   SessionWithCognitionProtocols,
   ApplicationSessions,
   ApplicationProtocolImpact,
@@ -19,6 +20,11 @@ import {
   ApplicationsResponse,
   ApplicationsIoCResponse
 } from '@/types/scopeApi.type';
+import { useTimeRangeStore } from '@/store';
+import {
+  ApplicationOverview,
+  buildApplicationOverview
+} from '@/utils/applicationOverview';
 import {
   buildCognitiveHealth,
   buildCognitiveHealthDetails,
@@ -44,36 +50,67 @@ const fetchApplications = async (): Promise<ApplicationsResponse> => {
   return data;
 };
 
-// Mocked applications endpoint: the applications with their `detections` and
-// `risks` counts and `healthScore`. Fetches the real applications and adds the
-// three fields.
-// TODO: replace with a real endpoint (proposed: GET /ui/applications-overview).
-const fetchApplicationsIoC = async (): Promise<ApplicationsIoCResponse> => {
+// The applications with their cognitive detections and risks and their health
+// score, computed for the time range of the other pages from what they show:
+// the failure detection results of the sessions, and the quality, performance
+// and cognitive health scores. A figure that cannot be computed is `null`.
+// TODO: a single endpoint (proposed: GET /ui/applications-overview) would save one
+// request pair per application.
+const fetchApplicationOverview = async (
+  applicationId: string,
+  startTime: number,
+  endTime: number
+): Promise<ApplicationOverview> => {
+  const [summary, sessions] = await Promise.allSettled([
+    fetchApplicationSummaryMetrics(applicationId, startTime, endTime),
+    fetchSessionsWithCognition(applicationId, startTime, endTime)
+  ]);
+  return buildApplicationOverview(
+    summary.status === 'fulfilled' ? summary.value : null,
+    sessions.status === 'fulfilled' ? sessions.value : null
+  );
+};
+
+const fetchApplicationsIoC = async (
+  startTime: number,
+  endTime: number
+): Promise<ApplicationsIoCResponse> => {
   const { applications } = await fetchApplications();
 
   return {
-    applications: applications.map((application) => {
-      const hash = hashString(application.applicationName);
-      // The health score is the average of the quality, performance and
-      // cognitive health scores (mocked here).
-      const quality = hash % 101;
-      const performance = (hash >>> 4) % 101;
-      const cognitiveHealth = (hash >>> 8) % 101;
-      return {
+    applications: await Promise.all(
+      applications.map(async (application) => ({
         ...application,
-        detections: hash % 40,
-        risks: (hash >>> 3) % 120,
-        healthScore: Math.round((quality + performance + cognitiveHealth) / 3)
-      };
-    })
+        ...(await fetchApplicationOverview(
+          application.applicationName,
+          startTime,
+          endTime
+        ))
+      }))
+    )
   };
 };
 
 export const useApplicationsIoC = () => {
+  const { startDate, endDate } = useTimeRangeStore();
+  const refetchInterval = parseInt(
+    import.meta.env.VITE_APPLICATIONS_REFETCH_INTERVAL || '10000'
+  );
   return useQuery<ApplicationsIoCResponse>({
-    queryKey: ['applicationsIoC'],
-    queryFn: () => fetchApplicationsIoC()
+    queryKey: ['applicationsIoC', startDate, endDate],
+    queryFn: () => fetchApplicationsIoC(startDate, endDate),
+    refetchInterval
   });
+};
+
+// The name to show for an application: its display name, or the id (what the URL carries).
+export const useApplicationDisplayName = (applicationId: string): string => {
+  const { data } = useApplicationsIoC();
+  return (
+    data?.applications.find(
+      (application) => application.applicationName === applicationId
+    )?.displayName || applicationId
+  );
 };
 
 const fetchSessionStatefulEval = async (
@@ -291,15 +328,6 @@ export const useCognitiveHealth = (
   });
 };
 
-// Small stable string hash, to derive mocked values from real session ids.
-const hashString = (value: string): number => {
-  let hash = 0;
-  for (let i = 0; i < value.length; i++) {
-    hash = (hash * 31 + value.charCodeAt(i)) >>> 0;
-  }
-  return hash;
-};
-
 export const useCognitiveHealthDetails = (
   applicationId: string,
   startTime: number,
@@ -362,51 +390,139 @@ export const useSessionsWithCognitiveFailures = (
   });
 };
 
-// TODO: replace with a real endpoint once the backend exposes protocol impact.
+// What the Cognition protocols bring to the application: their metrics, averaged over its sessions.
 const fetchApplicationProtocolImpact = async (
   applicationId: string,
-  _startTime?: number,
-  _endTime?: number
+  startTime?: number,
+  endTime?: number
 ): Promise<ApplicationProtocolImpact> => {
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  const params = new URLSearchParams();
+  if (startTime !== undefined) params.set('start_time', String(startTime));
+  if (endTime !== undefined) params.set('end_time', String(endTime));
 
-  return {
-    applicationName: applicationId,
-    metrics: [
-      {
-        id: 'concord-mean-satisfaction',
-        protocol: 'CONCORD',
-        name: 'Mean Satisfaction',
-        value: 26,
-        description:
-          'Average satisfaction score across sessions where the Concord protocol was active.'
-      },
-      {
-        id: 'concord-score-fairness',
-        protocol: 'CONCORD',
-        name: 'Score Fairness',
-        value: 42,
-        description:
-          'How evenly satisfaction is distributed between the agents taking part in Concord negotiations.'
-      },
-      {
-        id: 'accord-glossary-uptake',
-        protocol: 'ACCORD',
-        name: 'Glossary Uptake',
-        value: 68,
-        description:
-          'Share of agents that adopted the shared glossary terms defined by the Accord protocol.'
-      },
-      {
-        id: 'accord-glossary-influence',
-        protocol: 'ACCORD',
-        name: 'Glossary Influence',
-        value: 81,
-        description:
-          'How much the shared glossary influenced the final outputs of the agents.'
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/protocol-impact?${params}`
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch the protocol impact: ${response.statusText}`
+    );
+  }
+
+  return response.json();
+};
+
+// What the application page needs for the explanation of the benefits of the protocols: whether SCOPE may use the
+// Claude of the host (and if not, why), the stored explanation, and the sessions that arrived after it was written.
+export interface ProtocolBenefits {
+  enabled: boolean;
+  reason?: string | null;
+  explanation: {
+    summary: string;
+    text: string;
+    // The explanation split by protocol; empty for one written before the split.
+    protocols?: Record<string, { summary: string; analysis: string }>;
+    generatedAt: string;
+    sessions: number;
+    model?: string | null;
+    turns?: number | null;
+    costUsd?: number | null;
+  } | null;
+  newSessions: number;
+}
+
+const CLAUDE_NOT_ENABLED =
+  'Claude is not enabled in SCOPE. Set SCOPE_LITE_CLAUDE_EXPLAIN=on in the environment of scope-lite (Claude Code must be installed and logged in) and restart it.';
+
+const protocolBenefitsUrl = (
+  applicationId: string,
+  startTime?: number,
+  endTime?: number
+) => {
+  const params = new URLSearchParams();
+  if (startTime !== undefined) params.set('start_time', String(startTime));
+  if (endTime !== undefined) params.set('end_time', String(endTime));
+  return `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/protocol-benefits?${params}`;
+};
+
+export const useProtocolBenefits = (
+  applicationId: string,
+  startTime?: number,
+  endTime?: number
+) => {
+  return useQuery<ProtocolBenefits>({
+    queryKey: ['protocolBenefits', applicationId, startTime, endTime],
+    queryFn: async () => {
+      const response = await fetch(
+        protocolBenefitsUrl(applicationId, startTime, endTime)
+      );
+      // Not SCOPE Lite (no such route): Claude cannot be used from here.
+      if (!response.ok) {
+        return {
+          enabled: false,
+          reason: CLAUDE_NOT_ENABLED,
+          explanation: null,
+          newSessions: 0
+        };
       }
-    ]
-  };
+      return response.json();
+    },
+    enabled: Boolean(applicationId)
+  });
+};
+
+// Claude writes the explanation (again): it is stored in the knowledge graph and the page shows the new one.
+export const useWriteProtocolBenefits = (
+  applicationId: string,
+  startTime?: number,
+  endTime?: number
+) => {
+  const queryClient = useQueryClient();
+  return useMutation<ProtocolBenefits, Error, void>({
+    mutationKey: ['writeProtocolBenefits', applicationId],
+    mutationFn: async () => {
+      const response = await fetch(
+        protocolBenefitsUrl(applicationId, startTime, endTime),
+        { method: 'POST' }
+      );
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.detail ?? response.statusText);
+      }
+      return response.json();
+    },
+    onSuccess: (data) =>
+      queryClient.setQueryData(
+        ['protocolBenefits', applicationId, startTime, endTime],
+        data
+      )
+  });
+};
+
+const fetchSessionCognitionProtocols = async (
+  sessionId: string
+): Promise<SessionCognitionProtocols> => {
+  const response = await fetch(
+    `${OCE_API_BASE_URL}/sessions/${encodeURIComponent(sessionId)}/cognition-protocols`
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch the Cognition protocols of the session: ${response.statusText}`
+    );
+  }
+
+  return response.json();
+};
+
+// The Cognition protocols of a session: whether each was enabled / activated, and the metrics of those that ran.
+export const useSessionCognitionProtocols = (sessionId: string) => {
+  return useQuery<SessionCognitionProtocols>({
+    queryKey: ['sessionCognitionProtocols', sessionId],
+    queryFn: () => fetchSessionCognitionProtocols(sessionId),
+    enabled: Boolean(sessionId)
+  });
 };
 
 export const useApplicationProtocolImpact = (

@@ -12,9 +12,9 @@ license = "Apache-2.0"
 description = "High-level client for the Metrics Computation Engine"
 requires-python = ">=3.13,<3.15"
 dependencies = [
-    "ioc-scope-mce-core>=2.0.0",
-    "ioc-scope-mce-helper>=2.0.0",
-    "ioc-scope-api>=0.1.0",
+    "ioc-scope-mce-core @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/mce/mce-core",
+    "ioc-scope-mce-helper @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/mce/mce-helper",
+    "ioc-scope-api @ git+https://github.com/ioc-project/scope@feat/scope-lite-package#subdirectory=backend/api",
     "python-dotenv>=1.0.0",
     "pyyaml>=6.0.0",
     "pydantic>=2.0.0",

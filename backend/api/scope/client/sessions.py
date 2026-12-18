@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 
@@ -1360,8 +1361,15 @@ def fetch_agent_conversation(
         query_builder=ui_queries.execution_hierarchy_tool_call_query,
         scope="tool_call",
     )
+    handoff_records = _fetch_execution_hierarchy_records(
+        db,
+        session_id=session_id,
+        query_builder=ui_queries.execution_hierarchy_handoff_call_query,
+        scope="handoff_call",
+    )
 
     messages: list[AgentConversationMessage] = []
+    delegated_by: dict[str, str] = {}  # delegate AgentCall id -> delegator AgentCall id
     messages_by_agent_exec_id: dict[str, AgentConversationMessage] = {}
     seen_transition_ids: set[str] = set()
 
@@ -1387,6 +1395,8 @@ def fetch_agent_conversation(
         messages.append(message)
         if message.execution_id:
             messages_by_agent_exec_id[message.execution_id] = message
+            if record.get("delegatedByExecId"):
+                delegated_by[message.execution_id] = str(record["delegatedByExecId"])
 
     def _add_sub_calls(
         records: list[dict[str, Any]], call_type: str, name_field: str
@@ -1439,9 +1449,57 @@ def fetch_agent_conversation(
 
     _add_sub_calls(llm_records, "llm", "modelName")
     _add_sub_calls(tool_records, "tool", "toolName")
+    _add_sub_calls(handoff_records, "processing", "processingName")
 
+    # An agent that was delegated to nests inside the turn that delegated: as an "agent"
+    # sub-call carrying its own calls, at the time its turn started (after the handoff
+    # that carried the request, before the handoff-return that carried the reply). A
+    # delegator that is not in this session leaves the turn at the top level.
+    children: dict[str, list[AgentConversationMessage]] = defaultdict(list)
     for message in messages:
+        parent_id = delegated_by.get(message.execution_id or "")
+        if not parent_id or parent_id not in messages_by_agent_exec_id:
+            continue
+        ancestor, seen = parent_id, set()
+        while ancestor and ancestor != message.execution_id and ancestor not in seen:
+            seen.add(ancestor)
+            ancestor = delegated_by.get(ancestor, "")
+        if ancestor != message.execution_id:  # not a delegation cycle back to itself
+            children[parent_id].append(message)
+
+    def _as_sub_call(
+        message: AgentConversationMessage, path: frozenset[str]
+    ) -> AgentSubCallMessage:
+        calls = [*message.calls]
+        for child in children.get(message.execution_id or "", []):
+            # a delegation cycle would nest a turn inside itself
+            if child.execution_id not in path:
+                calls.append(_as_sub_call(child, path | {message.execution_id or ""}))
+        calls.sort(key=lambda sub_call: sub_call.timestamp)
+        return AgentSubCallMessage(
+            transition_id=message.transition_id,
+            execution_id=message.execution_id,
+            call_type="agent",
+            name=message.agent_name,
+            timestamp=message.timestamp,
+            duration=message.duration,
+            input=message.input,
+            output=message.output,
+            calls=calls,
+        )
+
+    nested = {id(c) for kids in children.values() for c in kids}
+    top_level: list[AgentConversationMessage] = []
+    for message in messages:
+        if id(message) in nested:
+            continue
+        for child in children.get(message.execution_id or "", []):
+            message.calls.append(
+                _as_sub_call(child, frozenset({message.execution_id or ""}))
+            )
         message.calls.sort(key=lambda sub_call: sub_call.timestamp)
+        top_level.append(message)
+    messages = top_level
     messages.sort(key=lambda message: message.timestamp)
 
     return AgentConversationResponse(

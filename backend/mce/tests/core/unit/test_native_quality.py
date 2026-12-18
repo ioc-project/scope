@@ -37,3 +37,50 @@ class TestResponseCompletenessV2:
         result = m.compute("entity1", ctx)
         assert result is not None
         assert result.resource_id == "entity1"
+
+
+class TestGroundednessEvidence:
+    CONTEXT = {
+        "conversation": "User: run it\nAssistant: OK",
+        "tool_spans": [
+            {
+                "toolName": "Bash",
+                "startTime": "2",
+                "inputContent": "b",
+                "outputContent": "second",
+            },
+            {
+                "toolName": "Bash",
+                "startTime": "1",
+                "inputContent": "a",
+                "outputContent": "first",
+            },
+            {"toolName": "Empty", "startTime": "3"},
+        ],
+    }
+
+    def test_prompt_carries_tool_calls_in_order(self):
+        from mce.providers.native.metrics.quality.groundedness import Groundedness
+
+        text = Groundedness().conversation_text(self.CONTEXT)
+        assert text.startswith("User: run it\nAssistant: OK")
+        assert text.index("Output: first") < text.index("Output: second")
+        assert "Empty" not in text
+
+    def test_without_tool_calls_the_conversation_is_unchanged(self):
+        from mce.providers.native.metrics.quality.groundedness import Groundedness
+
+        ctx = {"conversation": "User: q\nAssistant: a"}
+        assert Groundedness().conversation_text(ctx) == "User: q\nAssistant: a"
+
+    def test_long_output_is_clipped(self):
+        from mce.providers.native.metrics.quality.groundedness import (
+            MAX_TOOL_TEXT,
+            tool_evidence,
+        )
+
+        text = tool_evidence(
+            {"tool_spans": [{"outputContent": "x" * (MAX_TOOL_TEXT + 50)}]}
+        )
+        assert "[truncated]" in text
+        assert len(text) < MAX_TOOL_TEXT + 100

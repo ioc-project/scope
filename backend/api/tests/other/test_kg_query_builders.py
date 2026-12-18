@@ -112,3 +112,11 @@ def test_fetch_call_content_and_names_query_batches_by_id() -> None:
     assert "executesAgent|executesTool|executesLLM|executesProcessing" in query
     assert "hasInitialState" in query
     assert "hasFinalState" in query
+
+
+def test_fetch_call_owners_query_follows_the_agent_call_edges() -> None:
+    from scope.query_builders.kg import fetch_call_owners_query
+
+    query, params = fetch_call_owners_query("sess-1")
+    assert "hasLLMCall|hasToolCall" in query and "hasAgentCall" in query
+    assert params == {"session_id": "sess-1"}

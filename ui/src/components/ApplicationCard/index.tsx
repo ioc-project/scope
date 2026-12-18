@@ -167,14 +167,23 @@ export const ApplicationCard = ({
                     }}
                   />
                   <Typography variant={'caption'} fontWeight={500}>
-                    {timestamp ? format(timestamp, 'MMM d, yyyy') : ''}
+                    {timestamp ? format(timestamp, 'MMM d, yyyy - HH:mm') : ''}
                   </Typography>
                 </Box>
               </Stack>
 
               <Stack direction={'column'} gap={'8px'}>
-                <Stack direction={'row'} gap={'8px'} alignItems={'center'}>
-                  <Typography variant={'captionMedium'} fontWeight={500}>
+                <Stack
+                  direction={'row'}
+                  gap={'8px'}
+                  alignItems={'center'}
+                  sx={{ minWidth: 0 }}
+                >
+                  <Typography
+                    variant={'captionMedium'}
+                    fontWeight={500}
+                    sx={{ flexShrink: 0 }}
+                  >
                     Agents
                   </Typography>
                   <Tags
@@ -186,8 +195,17 @@ export const ApplicationCard = ({
                   />
                 </Stack>
 
-                <Stack direction={'row'} gap={'8px'} alignItems={'center'}>
-                  <Typography variant={'captionMedium'} fontWeight={500}>
+                <Stack
+                  direction={'row'}
+                  gap={'8px'}
+                  alignItems={'center'}
+                  sx={{ minWidth: 0 }}
+                >
+                  <Typography
+                    variant={'captionMedium'}
+                    fontWeight={500}
+                    sx={{ flexShrink: 0 }}
+                  >
                     LLMs
                   </Typography>
                   <Tags

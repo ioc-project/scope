@@ -9,6 +9,17 @@ Earlier versions (up to 0.1.3) were not recorded here; see the git history.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-18
+
+### Fixed
+
+- **Protocol metrics missing from the wheel.** The wheel bundled the ACCORD and CONCORD packages without the
+  `metrics_computation_engine.plugins` entry points MCE uses to find their metrics, so a wheel install evaluated no
+  metric (0 stored, 0 skipped) unless the upstream packages happened to be installed too. Lite now declares the 46
+  entry points itself.
+- The tests put `vendor/` first on the path: the upstream `concord_mce_metrics` is an older copy that lacks
+  `forged_from_command`, and whichever package was installed last won, so the suite failed on CI.
+
 ## [0.1.5] - 2026-12-18
 
 ### Fixed

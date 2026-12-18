@@ -10,12 +10,20 @@ import path from 'path';
 
 /** @type {import('vite').UserConfig} */
 export default defineConfig(({ mode }) => {
-  process.env = { ...process.env, ...loadEnv(mode, process.cwd()) };
+  const env = loadEnv(mode, process.cwd());
+  process.env = { ...process.env, ...env };
+
   return {
     server: {
-      port: parseInt(process.env.VITE_APP_CLIENT_PORT || ''),
+      port: parseInt(env.VITE_APP_CLIENT_PORT || ''),
       strictPort: true,
-      open: true
+      open: true,
+      proxy: {
+        '/api/v1': {
+          target: 'http://127.0.0.1:8088',
+          changeOrigin: true
+        }
+      }
     },
     preview: {
       port: parseInt(process.env.VITE_APP_CLIENT_PORT || ''),

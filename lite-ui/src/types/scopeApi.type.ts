@@ -9,12 +9,14 @@ export interface ApplicationsResponse {
   applications: Application[];
 }
 
-// The applications with their detections and risks counts and health score.
+// The applications with their detections and risks counts and health score. A
+// figure that could not be computed (the metrics or the failure detection did
+// not run) is `null`.
 export interface ApplicationIoC extends Application {
-  detections: number;
-  risks: number;
+  detections: number | null;
+  risks: number | null;
   // 0-100, the average of the quality, performance and cognitive health scores.
-  healthScore: number;
+  healthScore: number | null;
 }
 
 export interface ApplicationsIoCResponse {

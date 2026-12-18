@@ -10,9 +10,16 @@ import logging
 from collections.abc import Iterator
 from typing import Any, Optional
 
-from scope.client.utils import parse_span_attributes, parse_time_filters
+from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
+
+from scope.client.utils import (
+    epoch_to_dt_str,
+    parse_span_attributes,
+    parse_time_filters,
+    timestamp_to_epoch,
+)
 from scope.connectors.base import Connector
-from scope.core.exceptions import DatabaseError
+from scope.core.exceptions import ConnectorError, DatabaseError
 from scope.models.otel_traces import (
     Filters,
     SessionSpansResponse,
@@ -65,6 +72,31 @@ class SessionsClient:
             offset=offset,
         )
         start_dt, end_dt = parse_time_filters(filters)
+
+        if self._dialect is Dialect.NEO4J:
+            query, params = session_queries.neo4j_list_sessions_query(
+                start_time=timestamp_to_epoch(start_dt) if start_dt else None,
+                end_time=timestamp_to_epoch(end_dt) if end_dt else None,
+                limit=filters.limit,
+                offset=filters.offset,
+            )
+            try:
+                rows = self.db.execute(query, params)
+            except (ServiceUnavailable, SessionExpired) as exc:
+                raise ConnectorError(
+                    "Could not reach Neo4j to list sessions. Check that Neo4j is running."
+                ) from exc
+            except Neo4jError as exc:
+                raise DatabaseError("Failed to list sessions from Neo4j.") from exc
+            return SessionSummaryResponse(
+                sessions=[
+                    SessionSummaryItem(
+                        session_id=row["session_id"],
+                        timestamp=epoch_to_dt_str(row["timestamp"]),
+                    )
+                    for row in rows
+                ]
+            )
 
         stmt = session_queries.list_sessions_query(
             self._dialect,

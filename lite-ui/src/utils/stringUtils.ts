@@ -61,3 +61,7 @@ export const formatDurationMs = (
 
 export const formatTwoDecimals = (v?: number): string =>
   typeof v === 'number' && Number.isFinite(v) ? v.toFixed(2) : '';
+
+// Sessions of a coding harness are stored as `harness:session:<id>`: only the id is worth showing.
+export const getDisplayedSessionId = (sessionId: string) =>
+  sessionId.replace(/^harness:session:/, '');

@@ -23,6 +23,7 @@ import { StatusTag } from '../CognitionProtocols/primitives';
 import { shortProtocolName } from '../CognitionProtocolsSummary/utils';
 import Tags from '../Tags';
 import { DateInterval } from '../DateInterval';
+import { getDisplayedSessionId } from '@/utils';
 
 type MRT_ColumnDefList = TableProps<CognitiveFailureImpactedSession>['columns'];
 
@@ -69,7 +70,8 @@ export const SessionsWithCognitiveFailures = ({
   const columns = useMemo<MRT_ColumnDefList>(
     () => [
       {
-        accessorKey: 'sessionId',
+        id: 'sessionId',
+        accessorFn: ({ sessionId }) => getDisplayedSessionId(sessionId),
         header: 'Session ID',
         size: 120
       },

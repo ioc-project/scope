@@ -47,6 +47,18 @@ const gradientBeforeBase = {
   pointerEvents: 'none' as const
 };
 
+// Charts flow side by side as soon as the width allows at least
+// METRIC_CHART_MIN_WIDTH per chart, and stretch to share the remaining space.
+export const METRIC_CHART_MIN_WIDTH = 460;
+export const METRIC_CHART_MIN_HEIGHT = 240;
+
+export const metricChartGridSx = {
+  display: 'grid',
+  gap: '16px',
+  width: '100%',
+  gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${METRIC_CHART_MIN_WIDTH}px), 1fr))`
+} as const;
+
 export const pageGradientContentSx = {
   position: 'relative',
   zIndex: 1

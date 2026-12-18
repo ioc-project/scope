@@ -376,12 +376,97 @@ mas:metricCount rdf:type owl:DatatypeProperty, sh:PropertyShape ;
 
 mas:reportedAt rdf:type owl:DatatypeProperty, sh:PropertyShape ;
     sh:path mas:reportedAt ;
-    sh:targetClass mas:CognitionProtocolReport, mas:CognitionProtocolExecutionReport ;
+    sh:targetClass mas:CognitionProtocolReport, mas:CognitionProtocolExecutionReport, mas:ProtocolBenefitsExplanation ;
     sh:minCount 1 ;
     sh:severity sh:Violation ;
-    rdfs:domain [ owl:unionOf ( mas:CognitionProtocolReport mas:CognitionProtocolExecutionReport ) ] ;
+    rdfs:domain [ owl:unionOf ( mas:CognitionProtocolReport mas:CognitionProtocolExecutionReport mas:ProtocolBenefitsExplanation ) ] ;
     rdfs:range xsd:dateTime ;
     rdfs:comment "When this report was last written." .
+
+#################################################################
+#    PROTOCOL BENEFITS EXPLANATION
+#
+#    What the Cognition protocols brought to the sessions of an application, as written by a model.
+#################################################################
+
+mas:ProtocolBenefitsExplanation rdf:type owl:Class ;
+    rdfs:subClassOf mas:Element ;
+    mas:layer "analysis" ;
+    rdfs:comment "An explanation, written by a model, of what the Cognition protocols brought to the sessions of an MAS (application): which sessions it covers, the text, and which model wrote it. An MAS has at most one: writing a new explanation replaces the previous one." ;
+    skos:example "The explanation of the benefits of ACCORD and CONCORD on the 12 sessions of the MAS 'diner-team' as of 2026-12-17." .
+
+mas:explainsApplication rdf:type owl:ObjectProperty, sh:PropertyShape ;
+    sh:path mas:explainsApplication ;
+    sh:targetClass mas:ProtocolBenefitsExplanation ;
+    sh:minCount 1 ;
+    sh:severity sh:Violation ;
+    rdfs:domain mas:ProtocolBenefitsExplanation ;
+    rdfs:range mas:MAS ;
+    rdfs:comment "The MAS (application) whose sessions this explanation covers." .
+
+mas:explanation rdf:type owl:DatatypeProperty, sh:PropertyShape ;
+    sh:path mas:explanation ;
+    sh:targetClass mas:ProtocolBenefitsExplanation ;
+    sh:minCount 1 ;
+    sh:severity sh:Violation ;
+    rdfs:domain mas:ProtocolBenefitsExplanation ;
+    rdfs:range xsd:string ;
+    rdfs:comment "The full analysis (markdown): what each protocol brought, told through what happened in the sessions." .
+
+mas:explanationSummary rdf:type owl:DatatypeProperty, sh:PropertyShape ;
+    sh:path mas:explanationSummary ;
+    sh:targetClass mas:ProtocolBenefitsExplanation ;
+    sh:minCount 0 ;
+    sh:severity sh:Info ;
+    rdfs:domain mas:ProtocolBenefitsExplanation ;
+    rdfs:range xsd:string ;
+    rdfs:comment "The explanation in a few short sentences, to show beside the metrics; the full analysis is in explanation." .
+
+mas:explanationByProtocol rdf:type owl:DatatypeProperty, sh:PropertyShape ;
+    sh:path mas:explanationByProtocol ;
+    sh:targetClass mas:ProtocolBenefitsExplanation ;
+    sh:minCount 0 ;
+    sh:severity sh:Info ;
+    rdfs:domain mas:ProtocolBenefitsExplanation ;
+    rdfs:range xsd:string ;
+    rdfs:comment "The explanation split by Cognition protocol: a JSON object from the protocol name to {summary, analysis}, for example {\"ACCORD\": {\"summary\": \"...\", \"analysis\": \"...\"}}. A new protocol adds an entry, not a property. explanation and explanationSummary hold all of them together." .
+
+mas:explainedSessions rdf:type owl:DatatypeProperty, sh:PropertyShape ;
+    sh:path mas:explainedSessions ;
+    sh:targetClass mas:ProtocolBenefitsExplanation ;
+    sh:minCount 0 ;
+    sh:severity sh:Info ;
+    mas:multiValued true ;
+    rdfs:domain mas:ProtocolBenefitsExplanation ;
+    rdfs:range xsd:string ;
+    rdfs:comment "Ids of the sessions the explanation was written from. A session of the MAS that is not listed arrived after it, which says the explanation can be written again." .
+
+mas:explainedByModel rdf:type owl:DatatypeProperty, sh:PropertyShape ;
+    sh:path mas:explainedByModel ;
+    sh:targetClass mas:ProtocolBenefitsExplanation ;
+    sh:minCount 0 ;
+    sh:severity sh:Info ;
+    rdfs:domain mas:ProtocolBenefitsExplanation ;
+    rdfs:range xsd:string ;
+    rdfs:comment "The model that wrote the explanation." .
+
+mas:explanationTurns rdf:type owl:DatatypeProperty, sh:PropertyShape ;
+    sh:path mas:explanationTurns ;
+    sh:targetClass mas:ProtocolBenefitsExplanation ;
+    sh:minCount 0 ;
+    sh:severity sh:Info ;
+    rdfs:domain mas:ProtocolBenefitsExplanation ;
+    rdfs:range xsd:integer ;
+    rdfs:comment "Number of model turns (with tools) the explanation took." .
+
+mas:explanationCostUsd rdf:type owl:DatatypeProperty, sh:PropertyShape ;
+    sh:path mas:explanationCostUsd ;
+    sh:targetClass mas:ProtocolBenefitsExplanation ;
+    sh:minCount 0 ;
+    sh:severity sh:Info ;
+    rdfs:domain mas:ProtocolBenefitsExplanation ;
+    rdfs:range xsd:double ;
+    rdfs:comment "Cost of writing the explanation, in US dollars, when the model reports it." .
 
 #################################################################
 #    COGNITIVE FAILURE REPORT

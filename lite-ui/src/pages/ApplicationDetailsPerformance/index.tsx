@@ -3,13 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useMemo } from 'react';
-import { Box, Grid, Typography, useTheme } from '@mui/material';
+import { useMemo, useState } from 'react';
+import { Box, IconButton, Typography, useTheme } from '@mui/material';
 import { GaugeChart, Spinner, Stack } from '@open-ui-kit/core';
-import InfoOutlineIcon from '@mui/icons-material/InfoOutline';
+import FilterListIcon from '@mui/icons-material/FilterList';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import {
-  CustomTooltip,
   DateInterval,
   IntervalPicker,
   MetricChart,
@@ -18,22 +17,27 @@ import {
   SessionWithMetrics
 } from '@/components';
 import {
-  ApplicationLevelMetricCategoryDescription,
   ApplicationLevelMetricCategoryLabels,
   applicationLevelMetrics
 } from '@/api/applicationLevelMetrics';
 import { useApplicationSummaryMetrics, useSessionsIoC } from '@/api/scopeApi';
-import { pageGradientBottomSx, pageGradientContentSx } from '@/common/styles';
+import { ApplicationHeader } from '@/components/ApplicationHeader';
+import { SessionDetailsDrawer } from '@/components/SessionDetailsDrawer';
+import {
+  METRIC_CHART_MIN_HEIGHT,
+  metricChartGridSx,
+  pageGradientBottomSx,
+  pageGradientContentSx
+} from '@/common/styles';
 import { PATHS } from '@/routes/routes.tsx';
-import { useOpenSessionDetails } from '@/hooks/useOpenSessionDetails';
 import { useTimeRangeStore } from '@/store';
 import {
-  ApplicationSummaryMetricsValue,
-  TimelineData,
-  Unit
+  CognitiveFailureImpactedSession,
+  TimelineData
 } from '@/types/scope.type';
 import { getScoreVariant, useDebouncedValue } from '@/utils';
 import { computeOverallPerformance } from '@/utils/metrics';
+import { toTimelineData } from '@/utils/timelineData';
 
 const METRIC_CATEGORY = 'performance';
 // Gauge diameter in px (the open-ui-kit default is 132)
@@ -52,28 +56,11 @@ const SESSION_METRIC_KEYS = Object.keys(apiMetricNameToDefKey);
 // Metrics that are plain counts rather than percentages
 const scalarMetrics = new Set(['CyclesCount']);
 
-const toTimelineData = (
-  values: ApplicationSummaryMetricsValue[],
-  apiMetricName: string
-): TimelineData[] => {
-  const isScalar = scalarMetrics.has(apiMetricName);
-  return values.map(([timestamp, pointValue]) => ({
-    timestamp: new Date(timestamp * 1000).toISOString(),
-    sessionIDs: ['_'],
-    value: isScalar
-      ? { unit: Unit.Scalar, value: pointValue }
-      : { unit: Unit.Percentage, value: Math.round(pointValue) }
-  }));
-};
-
-const chartGridSize = { xxl: 6, xl: 12, lg: 12, md: 12, sm: 12, xs: 12 };
-
 const ApplicationDetailsPerformance = () => {
   const { applicationId = '' } = useParams();
-  const openSessionDetails = useOpenSessionDetails(
-    applicationId,
-    'Performance'
-  );
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [selectedSession, setSelectedSession] =
+    useState<CognitiveFailureImpactedSession | null>(null);
   const theme = useTheme();
   const { startDate, endDate, setStartDate, setEndDate } = useTimeRangeStore();
   const debouncedStartDate = useDebouncedValue(startDate, 500);
@@ -103,7 +90,10 @@ const ApplicationDetailsPerformance = () => {
     for (const metric of applicationSummaryMetrics?.performance ?? []) {
       const defKey =
         apiMetricNameToDefKey[metric.metric_name] ?? metric.metric_name;
-      map[defKey] = toTimelineData(metric.values, metric.metric_name);
+      map[defKey] = toTimelineData(
+        metric.values,
+        scalarMetrics.has(metric.metric_name)
+      );
     }
     return map;
   }, [applicationSummaryMetrics?.performance]);
@@ -151,24 +141,6 @@ const ApplicationDetailsPerformance = () => {
     [applicationId]
   );
 
-  const breadcrumbItems = useMemo(
-    () => [
-      { text: 'Applications', link: PATHS.applications },
-      {
-        text: applicationId,
-        link: applicationDetailsPath
-      },
-      {
-        text: 'Performance',
-        link: PATHS.applicationPerformance.replace(
-          ':applicationId',
-          encodeURIComponent(applicationId)
-        )
-      }
-    ],
-    [applicationId, applicationDetailsPath]
-  );
-
   const renderContent = () => {
     if (isLoading) {
       return (
@@ -210,9 +182,9 @@ const ApplicationDetailsPerformance = () => {
           />
         </Stack>
 
-        <Grid container spacing="16px">
+        <Box sx={metricChartGridSx}>
           {Object.entries(metricDefs).map(([key, def]) => (
-            <Grid size={chartGridSize} key={key}>
+            <Box key={key} sx={{ minWidth: 0 }}>
               <MetricChart
                 data={chartDataMap[key] ?? []}
                 metricKey={key}
@@ -220,10 +192,11 @@ const ApplicationDetailsPerformance = () => {
                 chartSuffix=""
                 operation={def.operation ?? 'average'}
                 chartType="scatter"
+                containerSx={{ minHeight: METRIC_CHART_MIN_HEIGHT }}
               />
-            </Grid>
+            </Box>
           ))}
-        </Grid>
+        </Box>
       </Stack>
     );
   };
@@ -232,33 +205,49 @@ const ApplicationDetailsPerformance = () => {
     <Box sx={pageGradientBottomSx}>
       <PageWithTitle
         title={
+          <ApplicationHeader
+            applicationId={applicationId}
+            action={
+              <IconButton
+                size="small"
+                aria-label={filtersOpen ? 'Hide filters' : 'Show filters'}
+                aria-expanded={filtersOpen}
+                aria-controls="performance-filters"
+                title={filtersOpen ? 'Hide filters' : 'Show filters'}
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                <FilterListIcon fontSize="small" />
+              </IconButton>
+            }
+          >
+            <Box id="performance-filters" hidden={!filtersOpen} sx={{ pt: 2 }}>
+              <Stack direction="column" gap="4px">
+                <IntervalPicker
+                  startDate={startDate}
+                  endDate={endDate}
+                  setStartDate={setStartDate}
+                  setEndDate={setEndDate}
+                />
+                <DateInterval
+                  startTime={debouncedStartDate}
+                  endTime={debouncedEndDate}
+                />
+              </Stack>
+            </Box>
+          </ApplicationHeader>
+        }
+        showBreadcrumbs={false}
+        sx={pageGradientContentSx}
+      >
+        <Stack direction="column" gap="32px" sx={{ width: '100%' }}>
           <Stack
             direction="row"
-            gap="4px"
-            sx={{ marginTop: '16px' }}
+            alignItems="center"
             justifyContent="space-between"
           >
-            <Stack direction="row" gap="4px">
-              <Typography
-                variant="h5"
-                sx={{ color: theme.palette.vars.controlIconStrong }}
-              >
-                {ApplicationLevelMetricCategoryLabels[METRIC_CATEGORY]}
-              </Typography>
-              <CustomTooltip
-                title={
-                  <Typography variant="caption" sx={{ whiteSpace: 'pre-line' }}>
-                    {ApplicationLevelMetricCategoryDescription[METRIC_CATEGORY]}
-                  </Typography>
-                }
-                placement="top"
-                sx={{ maxWidth: '550px' }}
-              >
-                <InfoOutlineIcon
-                  sx={{ width: '14px', height: '14px', cursor: 'pointer' }}
-                />
-              </CustomTooltip>
-            </Stack>
+            <Typography variant="h5" sx={{ fontWeight: 400 }}>
+              {ApplicationLevelMetricCategoryLabels[METRIC_CATEGORY]}
+            </Typography>
             <Typography
               component={RouterLink}
               to={applicationDetailsPath}
@@ -269,32 +258,15 @@ const ApplicationDetailsPerformance = () => {
                 '&:hover': { textDecoration: 'underline' }
               }}
             >
-              {`< Back to ${applicationId}`}
+              {'‹ Back'}
             </Typography>
-          </Stack>
-        }
-        breadcrumbItems={breadcrumbItems}
-        sx={pageGradientContentSx}
-      >
-        <Stack direction="column" gap="32px" sx={{ width: '100%' }}>
-          <Stack direction="column" gap="4px">
-            <IntervalPicker
-              startDate={startDate}
-              endDate={endDate}
-              setStartDate={setStartDate}
-              setEndDate={setEndDate}
-            />
-            <DateInterval
-              startTime={debouncedStartDate}
-              endTime={debouncedEndDate}
-            />
           </Stack>
           {renderContent()}
           <Box sx={{ width: '100%', overflow: 'auto' }}>
             <SessionsTableIoC
               sessions={sessionsWithMetrics}
               isLoading={sessionsLoading || isLoading}
-              onSessionClick={openSessionDetails}
+              onSessionClick={setSelectedSession}
               metricKeys={SESSION_METRIC_KEYS}
               startTime={debouncedStartDate}
               endTime={debouncedEndDate}
@@ -302,6 +274,12 @@ const ApplicationDetailsPerformance = () => {
           </Box>
         </Stack>
       </PageWithTitle>
+      <SessionDetailsDrawer
+        applicationId={applicationId}
+        session={selectedSession}
+        onClose={() => setSelectedSession(null)}
+        backLabel="Performance"
+      />
     </Box>
   );
 };

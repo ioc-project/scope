@@ -253,7 +253,11 @@ export const GenericGraph = ({
         }
       },
       behaviors: [
-        'zoom-canvas',
+        {
+          type: 'zoom-canvas',
+          trigger: ['Control'],
+          preventDefault: false
+        },
         'drag-canvas',
         'drag-element',
         'click-select',
@@ -368,6 +372,20 @@ export const GenericGraph = ({
 
     graphRef.current = graph;
 
+    // Add custom wheel handler to prevent page scroll when Control is held
+    // This works in conjunction with zoom-canvas behavior
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        // Control/Cmd + wheel: prevent page scroll during zoom
+        event.preventDefault();
+      }
+      // If Control is not held, allow normal scroll (don't prevent default)
+    };
+
+    if (container) {
+      container.addEventListener('wheel', handleWheel, { passive: false });
+    }
+
     // Listen for layout completion if waitForLayout is enabled
     if (waitForLayout) {
       graph.once('afterlayout', () => {
@@ -382,6 +400,13 @@ export const GenericGraph = ({
         onGraphReady?.(graph);
       });
     });
+
+    // Cleanup function for the wheel event listener
+    return () => {
+      if (container) {
+        container.removeEventListener('wheel', handleWheel);
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitForLayout, isEmpty, showNodeLabelTooltip]);
 

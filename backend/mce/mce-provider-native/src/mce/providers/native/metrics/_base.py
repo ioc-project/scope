@@ -26,8 +26,12 @@ class _BaseLLMJudgeConversationMetric(Metric):
             text_fields=["conversation_data", "conversation_text", "transcript"]
         )
 
+    def conversation_text(self, context: dict[str, Any]) -> str:
+        """The transcript put in the prompt; subclasses may enrich it."""
+        return extract_conversation_text(context)
+
     def compute(self, resource_id: str, context: dict[str, Any]) -> MetricResult:
-        conversation = extract_conversation_text(context)
+        conversation = self.conversation_text(context)
         if not conversation:
             return MetricResult(
                 metric_id=self.metric_id,

@@ -364,6 +364,17 @@ def fetch_session_query(session_id: str) -> QueryPair:
     return query, {"session_id": session_id}
 
 
+def fetch_call_owners_query(session_id: str) -> QueryPair:
+    """The agent call each LLM and tool call of a session belongs to: one row per ``hasLLMCall`` /
+    ``hasToolCall`` edge, ``agentCallId`` (the AgentCall's id) and ``callId`` (the child's id)."""
+    query = """
+    MATCH (s:Session {sessionId: $session_id})-[:hasMASCall]->(:MASCall)-[:hasAgentCall]->(ac:AgentCall)
+    MATCH (ac)-[:hasLLMCall|hasToolCall]->(c)
+    RETURN DISTINCT ac.id AS agentCallId, c.id AS callId
+    """
+    return query, {"session_id": session_id}
+
+
 def fetch_session_timing_query(session_id: str) -> QueryPair:
     """Fetch Session timing directly (``startTime``/``duration`` are always
     present on every ExecutionElement)."""

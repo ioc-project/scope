@@ -9,6 +9,13 @@ Versioning starts at `1.0.0` with this open-source release.
 
 ## [Unreleased]
 
+### Added
+
+- `neurosymbolic-ontology.ttl`: `mas:commonKnowledgeCheck` on `Claim` (`correct`, `incorrect`, `unknown`): the result of
+  checking, without a source, an assertive claim that no `Fact` backs. `correct` means it is general knowledge and
+  true, so it needs no `Fact`. Absent when the claim was not checked. `mas:CommonKnowledgeCheckShape` allows it only
+  on assertive claims that are not `evaluative`.
+
 ## [1.2.1] - 2026-12-18
 
 ### Added

@@ -156,7 +156,7 @@ def test_a_verdict_goes_to_the_claim_it_answers():
     store = store_with(*claims)
     llm = CheckLLM([(1, "correct"), (2, "incorrect"), (3, "unknown")])
 
-    results = CommonKnowledgeChecker(llm).extract(store, claims)
+    results = CommonKnowledgeChecker(llm, max_claims_per_request=3).extract(store, claims)
 
     assert verdicts(store) == {"a": "correct", "b": "incorrect", "c": "unknown"}
     assert [(r.claim_id, r.verdict) for r in results] == [
@@ -171,7 +171,7 @@ def test_a_claim_left_out_of_the_reply_is_asked_again_alone():
     store = store_with(*claims)
     llm = CheckLLM([(1, "correct"), (3, "incorrect")], [(1, "unknown")])
 
-    CommonKnowledgeChecker(llm).extract(store, claims)
+    CommonKnowledgeChecker(llm, max_claims_per_request=3).extract(store, claims)
 
     assert verdicts(store) == {"a": "correct", "b": "unknown", "c": "incorrect"}
     assert len(llm.calls) == 2
@@ -296,10 +296,11 @@ def checker_of(pipeline):
 def test_the_pipeline_has_the_check_unless_it_is_turned_off():
     llm = CheckLLM()
     assert len(checker_of(build_pipeline(llm))) == 1
+    assert checker_of(build_pipeline(llm))[0].max_claims_per_request == 2
     assert checker_of(build_pipeline(llm, common_knowledge_claims_per_request=None)) == []
     assert (
-        checker_of(build_pipeline(llm, common_knowledge_claims_per_request=2))[
+        checker_of(build_pipeline(llm, common_knowledge_claims_per_request=5))[
             0
         ].max_claims_per_request
-        == 2
+        == 5
     )

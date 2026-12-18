@@ -163,7 +163,7 @@ export const ApplicationCard = ({ application }: ApplicationCardProps) => {
                     }}
                   />
                   <Typography variant={'caption'} fontWeight={500}>
-                    {timestamp ? format(timestamp, 'MMM d, yyyy') : ''}
+                    {timestamp ? format(timestamp, 'MMM d, yyyy - HH:mm') : ''}
                   </Typography>
                 </Box>
               </Stack>

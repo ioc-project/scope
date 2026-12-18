@@ -161,6 +161,9 @@ origin to `SCOPE_LITE_UI_ORIGINS`: the data is the user's, and a page of another
 
 The topology route first looks for the graph an application declared in its spans (a ClickHouse query) and
 falls back to the graph's structure. Lite answers the first lookup with nothing, so the fallback is what is shown.
+The fallback draws recorded task delegations between agents in the same application, even across sessions.
+In sessions without recorded delegations it labels edges based on consecutive agent calls as **Inferred**.
+
 
 If the UI is not built, only the API is served. If the port is taken, the daemon logs it and goes on.
 

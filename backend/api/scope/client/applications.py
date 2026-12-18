@@ -1468,10 +1468,10 @@ def _get_application_structural_topology(
     Used when the application did not declare a graph (no ``gen_ai.ioa.graph``
     attribute on its graph span, as with a plain ``@graph`` function). The nodes
     are the application's agents, in the shape of a declared graph so the UI
-    renders both the same way. The structural layer has no edges between agents,
-    so the handoffs are read from the execution layer (one agent's call directly
-    following another's within a session); the agents' tools come from the
-    agent-tools endpoint. Returns ``{}`` when the application has no agent.
+    renders both the same way. The handoffs come from recorded delegations, or
+    consecutive agent calls in sessions without recorded delegations. The
+    agents' tools come from the agent-tools endpoint. Returns ``{}`` when the
+    application has no agent.
     """
     query, params = ui_queries.structural_agents_by_application_query(
         application_id=application_id,
@@ -1522,7 +1522,7 @@ def _get_application_structural_topology(
                 {
                     "source": source,
                     "target": target,
-                    "data": None,
+                    "data": "Inferred" if row.get("inferred") else None,
                     "conditional": False,
                 }
             )

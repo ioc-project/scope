@@ -13,14 +13,15 @@ from scope.query_builders import ui as ui_queries
 
 
 class FakeDb:
-    def __init__(self, rows=(), error=None):
+    def __init__(self, rows=(), error=None, handoffs=()):
         self.rows, self.error, self.calls = list(rows), error, []
+        self.handoffs = list(handoffs)
 
     def execute(self, query, params=None):
         self.calls.append((query, params))
         if self.error:
             raise self.error
-        return self.rows
+        return self.rows if len(self.calls) == 1 else self.handoffs
 
 
 AGENTS = [
@@ -64,6 +65,34 @@ def test_an_application_without_agents_has_no_topology() -> None:
         )
         == {}
     )
+
+
+def test_topology_distinguishes_recorded_delegations_from_inferred_handoffs() -> None:
+    db = FakeDb(
+        AGENTS,
+        handoffs=[
+            {
+                "source": "currency_assistant",
+                "target": "rate_provider",
+                "inferred": False,
+            },
+            {
+                "source": "rate_provider",
+                "target": "currency_assistant",
+                "inferred": True,
+            },
+            {"source": "outside", "target": "rate_provider", "inferred": False},
+        ],
+    )
+
+    topology = _get_application_structural_topology(db, application_id="currency-demo")
+
+    assert [
+        (edge["source"], edge["target"], edge["data"]) for edge in topology["edges"]
+    ] == [
+        ("currency_assistant", "rate_provider", None),
+        ("rate_provider", "currency_assistant", "Inferred"),
+    ]
 
 
 def test_a_database_error_is_reported() -> None:

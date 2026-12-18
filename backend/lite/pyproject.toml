@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ioc-scope-lite"
-version = "0.1.4"
+version = "0.1.5"
 authors = [
     { name = "Outshift Open", email = "oss-github@cisco.com" }
 ]

@@ -48,6 +48,12 @@ const session = (
 });
 
 describe('computeHealthScore', () => {
+  const detection = (code: string) =>
+    failure(code, 'high', { level: 'detection' });
+  const risk = (code: string) => failure(code, 'low', { level: 'risk' });
+  const withTokens = (tokens: number, failures: CognitiveFailure[]) =>
+    session('a', failures, { tokens });
+
   it('is null without sessions', () => {
     expect(computeHealthScore([])).toBeNull();
   });
@@ -56,55 +62,78 @@ describe('computeHealthScore', () => {
     expect(computeHealthScore([session('a', []), session('b', [])])).toBe(100);
   });
 
-  it('is 30 when every session has a high confidence detection', () => {
+  it('is 65 when every short session has one detection', () => {
+    expect(computeHealthScore([withTokens(5000, [detection('IR-1')])])).toBe(
+      65
+    );
+    expect(computeHealthScore([withTokens(100, [detection('IR-1')])])).toBe(65);
+  });
+
+  it('treats a failure without a level as a detection', () => {
+    expect(computeHealthScore([withTokens(100, [failure('IR-1')])])).toBe(65);
+  });
+
+  it('falls with each distinct failure, but never reaches 0', () => {
     expect(
       computeHealthScore([
-        session('a', [failure('IR-1')]),
-        session('b', [failure('CC-3')])
+        withTokens(100, [detection('IR-1'), detection('IC-1')])
       ])
-    ).toBe(30);
+    ).toBe(42);
+    const many = Array.from({ length: 10 }, (_, i) => detection(`F-${i}`));
+    expect(computeHealthScore([withTokens(100, many)])).toBeGreaterThan(0);
   });
 
-  it('weighs a risk half as much as a detection of the same confidence', () => {
-    const detection = failure('IR-1', 'high', { level: 'detection' });
-    const risk = failure('IR-1', 'high', { level: 'risk' });
-    expect(computeHealthScore([session('a', [detection])])).toBe(30);
-    expect(computeHealthScore([session('a', [risk])])).toBe(65);
-  });
-
-  it('weighs a session by its heaviest failure, so a risk does not hide a detection', () => {
-    const score = computeHealthScore([
-      session('a', [
-        failure('IR-1', 'high', { level: 'risk' }),
-        failure('IC-1', 'medium', { level: 'detection' })
+  it('counts a failure seen at several calls once', () => {
+    expect(
+      computeHealthScore([
+        withTokens(100, [detection('IR-1'), detection('IR-1')])
       ])
-    ]);
-    // risk: 0.7 * 0.5 = 0.35, detection: 0.35
-    expect(score).toBe(65);
+    ).toBe(65);
   });
 
-  it('weighs a session by its most confident failure, not by how many it has', () => {
-    const one = computeHealthScore([
-      session('a', [failure('IR-1', 'medium')]),
-      session('b', [])
+  it('weighs a risk far less than a detection', () => {
+    expect(computeHealthScore([withTokens(100, [risk('IR-1')])])).toBe(96);
+    const asRisk = computeHealthScore([withTokens(100, [risk('IR-1')])]);
+    const asDetection = computeHealthScore([
+      withTokens(100, [detection('IR-1')])
     ]);
-    const several = computeHealthScore([
-      session('a', [failure('IR-1', 'medium'), failure('IC-1', 'low')]),
-      session('b', [])
-    ]);
-    expect(one).toBe(83);
-    expect(several).toBe(one);
+    expect(asRisk).toBeGreaterThan(asDetection as number);
   });
 
-  it('weighs low confidence failures less than high ones', () => {
-    const low = computeHealthScore([session('a', [failure('IR-1', 'low')])]);
-    const high = computeHealthScore([session('a', [failure('IR-1', 'high')])]);
-    expect(low).toBeGreaterThan(high as number);
+  it('counts a code seen as a risk and as a detection as a detection', () => {
+    expect(
+      computeHealthScore([withTokens(100, [risk('IR-1'), detection('IR-1')])])
+    ).toBe(65);
   });
 
-  it('treats a session without the failures field as having none', () => {
+  it('weighs a failure less in a longer session', () => {
+    const at = (tokens: number) =>
+      computeHealthScore([withTokens(tokens, [detection('IR-1')])]) as number;
+    expect(at(50_000)).toBe(87);
+    expect(at(500_000)).toBe(96);
+    expect(at(50_000)).toBeGreaterThan(at(5000));
+    expect(at(500_000)).toBeGreaterThan(at(50_000));
+  });
+
+  it('averages the health of the sessions', () => {
+    expect(
+      computeHealthScore([
+        withTokens(100, [detection('IR-1')]),
+        withTokens(100, [])
+      ])
+    ).toBe(83);
+  });
+
+  it('treats a session without failures or tokens as short and clean', () => {
     const noField = { ...session('a', []), cognitiveFailures: undefined };
     expect(computeHealthScore([noField])).toBe(100);
+    const noTokens = {
+      ...session('a', [detection('IR-1')]),
+      tokens: undefined
+    };
+    expect(
+      computeHealthScore([noTokens as unknown as SessionWithCognitionProtocols])
+    ).toBe(65);
   });
 });
 
@@ -285,8 +314,8 @@ describe('buildCognitiveHealth and buildCognitiveHealthDetails', () => {
     ]);
     expect(details).toMatchObject({
       applicationName: 'app',
-      score: 53,
-      status: 'Weak',
+      score: 77,
+      status: 'Fair',
       detectedFailurePatterns: 1
     });
     expect(details.totalFailurePatterns).toBeGreaterThan(1);

@@ -88,7 +88,7 @@ describe('scores', () => {
   it('are computed from the metrics and the failures', () => {
     expect(qualityScore(summary([0.8], false))).toBe(80);
     expect(performanceScore(summary(null, true))).toBe(100);
-    expect(cognitiveScore([session([failure('detection')])])).toBe(30);
+    expect(cognitiveScore([session([failure('detection')])])).toBe(65);
     expect(cognitiveScore([session([])])).toBe(100); // none found
   });
 });
@@ -104,7 +104,7 @@ describe('health score', () => {
   it('builds the overview of an application', () => {
     expect(
       buildApplicationOverview(summary([1], true), [session([failure('risk')])])
-    ).toEqual({ detections: 0, risks: 1, healthScore: 88 });
+    ).toEqual({ detections: 0, risks: 1, healthScore: 99 });
     // A cognitive health of 100 means no detection and no risk.
     expect(buildApplicationOverview(summary([1], true), [session([])])).toEqual(
       {

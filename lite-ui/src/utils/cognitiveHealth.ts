@@ -28,18 +28,16 @@ const CONFIDENCE_RANK: Record<CognitiveFailureConfidence, number> = {
   high: 2
 };
 
-// How much a failure weighs on the health score, by its confidence. Even a high
-// confidence failure does not weigh 1: a session with a failure still partly
-// worked, so a run where every session fails stays above 0.
-const SEVERITY: Record<CognitiveFailureConfidence, number> = {
-  low: 0.1,
-  medium: 0.35,
-  high: 0.7
-};
-
-// A risk is a failure that could happen, not one that did: it weighs half as
-// much as a detection of the same confidence.
-const RISK_FACTOR = 0.5;
+// Health score model. A session has a health between 0 and 1: `HEALTH_PER_DETECTION ^ (pressure / length)`.
+// - pressure: its distinct failures, a detection (it happened) counting 1 and a risk (it could happen)
+//   RISK_WEIGHT. A failure seen at several calls is one failure; a code seen as both is a detection.
+// - length: 1 up to REFERENCE_TOKENS, then the square root of how many times longer the session is, so a
+//   failure in a very long session weighs less (a longer session has more room for failures).
+// One detection in a session of at most REFERENCE_TOKENS tokens leaves a health of HEALTH_PER_DETECTION.
+const HEALTH_PER_DETECTION = 0.65;
+const RISK_WEIGHT = 0.1;
+const REFERENCE_TOKENS = 5000;
+const LENGTH_EXPONENT = 0.5;
 
 // Lowest score of each status.
 const STATUSES: { minScore: number; status: string }[] = [
@@ -60,19 +58,27 @@ const failuresOf = (
   session: SessionWithCognitionProtocols
 ): CognitiveFailure[] => session.cognitiveFailures ?? [];
 
-const failureWeight = (failure: CognitiveFailure): number =>
-  SEVERITY[failure.confidence] * (failure.level === 'risk' ? RISK_FACTOR : 1);
+// A failure without a level (not from a rule-based detector) is a detection.
+const pressureOf = (session: SessionWithCognitionProtocols): number => {
+  const weights = new Map<string, number>();
+  for (const failure of failuresOf(session)) {
+    const weight = failure.level === 'risk' ? RISK_WEIGHT : 1;
+    weights.set(failure.name, Math.max(weights.get(failure.name) ?? 0, weight));
+  }
+  return [...weights.values()].reduce((sum, weight) => sum + weight, 0);
+};
 
-// A session weighs as much as its heaviest failure, not the sum of them.
-const sessionWeight = (session: SessionWithCognitionProtocols): number =>
-  Math.max(0, ...failuresOf(session).map(failureWeight));
+const lengthOf = (session: SessionWithCognitionProtocols): number =>
+  Math.max(1, (session.tokens ?? 0) / REFERENCE_TOKENS) ** LENGTH_EXPONENT;
+
+/** Health of a session, from 0 to 1 (1: no failure). */
+export const sessionHealth = (session: SessionWithCognitionProtocols): number =>
+  HEALTH_PER_DETECTION ** (pressureOf(session) / lengthOf(session));
 
 /**
- * Health score, from 100 (no session has a failure) down to 30 when every
- * session has a high confidence detection: 100 minus the average weight of the
- * sessions. A session weighs as much as its heaviest failure: by confidence
- * (low: 0.1, medium: 0.35, high: 0.7), halved for a risk (a failure that could
- * happen) as opposed to a detection (one that did). `null` without sessions.
+ * Health score of an application, from 0 to 100: the average health of its sessions (see
+ * `sessionHealth`). 100 when no session has a failure; one detection in every session of at most 5000
+ * tokens gives 65. `null` without sessions.
  */
 export const computeHealthScore = (
   sessions: SessionWithCognitionProtocols[]
@@ -80,11 +86,11 @@ export const computeHealthScore = (
   if (sessions.length === 0) {
     return null;
   }
-  const weight = sessions.reduce(
-    (sum, session) => sum + sessionWeight(session),
+  const total = sessions.reduce(
+    (sum, session) => sum + sessionHealth(session),
     0
   );
-  return Math.round(100 * (1 - weight / sessions.length));
+  return Math.round((100 * total) / sessions.length);
 };
 
 export const healthStatus = (score: number | null): string =>

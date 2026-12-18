@@ -703,23 +703,39 @@ def agent_handoffs_by_application_query(
 ) -> tuple[str, dict[str, Any]]:
     """Build the Cypher query for the agent hand-offs of an application (Neo4j only).
 
-    The structural layer has no agent-to-agent edge, so a hand-off is read from
-    the execution layer: within each session of the application, an
-    ``AgentCall`` that directly follows another one (by start time) is a
-    hand-off from the first call's agent to the second's. Calls of the same
-    agent in a row are not hand-offs. Returns distinct ``(source, target)``
-    agent id pairs.
+    Prefer recorded task delegations between calls in the application, even
+    when the calls were in different sessions. Infer hand-offs from consecutive
+    calls only in sessions without a recorded delegation. Return one row per
+    directed agent pair, marking it inferred only if there is no recorded edge.
     """
     query = """
-        MATCH (:MAS {id: $applicationId})<-[:executesSession]-(s:Session)
-            -[:hasMASCall]->(:MASCall)-[:hasAgentCall]->(ac:AgentCall)
-            -[:executesAgent]->(a:Agent)
-        WITH s, ac, a ORDER BY s.id, ac.startTime
-        WITH s, collect(a.id) AS sequence
-        UNWIND range(0, size(sequence) - 2) AS i
-        WITH sequence[i] AS source, sequence[i + 1] AS target
-        WHERE source <> target
-        RETURN DISTINCT source, target
+        MATCH (mas:MAS {id: $applicationId})
+        CALL (mas) {
+            MATCH (mas)<-[:executesSession]-(callerSession:Session)
+                -[:hasMASCall]->(:MASCall)-[:hasAgentCall]->(caller:AgentCall)
+                -[:executesAgent]->(source:Agent)-[:belongsToMAS]->(mas)
+            MATCH (caller)<-[:createdBy]-(:Task)-[:ownedBy]->(callee:AgentCall)
+                -[:executesAgent]->(target:Agent)-[:belongsToMAS]->(mas)
+            MATCH (callee)<-[:hasAgentCall]-(:MASCall)
+                <-[:hasMASCall]-(calleeSession:Session)-[:executesSession]->(mas)
+            WHERE source.id <> target.id
+            RETURN collect(DISTINCT {source: source.id, target: target.id, inferred: false}) AS recorded,
+                   collect(DISTINCT callerSession) + collect(DISTINCT calleeSession) AS delegatedSessions
+        }
+        CALL (mas, delegatedSessions) {
+            MATCH (mas)<-[:executesSession]-(s:Session)
+                -[:hasMASCall]->(:MASCall)-[:hasAgentCall]->(ac:AgentCall)
+                -[:executesAgent]->(agent:Agent)
+            WHERE NOT s IN delegatedSessions
+            WITH s, ac, agent ORDER BY s.id, ac.startTime, ac.id
+            WITH s, collect(agent.id) AS sequence
+            UNWIND range(0, size(sequence) - 2) AS i
+            WITH sequence[i] AS source, sequence[i + 1] AS target
+            WHERE source <> target
+            RETURN collect(DISTINCT {source: source, target: target, inferred: true}) AS inferred
+        }
+        UNWIND recorded + inferred AS edge
+        RETURN edge.source AS source, edge.target AS target, all(value IN collect(edge.inferred) WHERE value) AS inferred
         ORDER BY source, target
     """
     return query, {"applicationId": application_id}

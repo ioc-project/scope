@@ -27,6 +27,7 @@ from scope.connectors.clickhouse import (
     ClickHouseConnector,
 )
 from scope.connectors.graphqlite import GraphQLiteConnector
+from scope.connectors.ladybug import LadybugConnector
 from scope.connectors.neo4j import Neo4JConnector
 from scope.connectors.sqlalchemy import SQLAlchemyConnector
 from scope.core.config import settings
@@ -53,6 +54,7 @@ else:
 _db_connector: SQLAlchemyConnector | None = None
 _neo4j_connector: Neo4JConnector | None = None
 _graphqlite_connector: GraphQLiteConnector | None = None
+_ladybug_connector: LadybugConnector | None = None
 _postgres_connector: SQLAlchemyConnector | None = None
 _redis_client: Any | None = None
 
@@ -174,6 +176,19 @@ def get_graphqlite_db() -> GraphQLiteConnector:
     return _graphqlite_connector
 
 
+def get_ladybug_db() -> LadybugConnector:
+    """FastAPI dependency that provides the shared LadybugDB connector (``LADYBUG_PATH``)."""
+    global _ladybug_connector
+    if _ladybug_connector is None:
+        connector = LadybugConnector(
+            path=os.getenv("LADYBUG_PATH") or settings.LADYBUG_PATH
+        )
+        connector.connect()
+        _ladybug_connector = connector
+        logger.info("LadybugDB singleton connector opened at %s", connector.path)
+    return _ladybug_connector
+
+
 def get_postgres_db() -> Generator[SQLAlchemyConnector, None, None]:
     """Provide the shared Postgres connector for Cognition Store."""
     global _postgres_connector
@@ -211,6 +226,7 @@ def close_all() -> None:
         _db_connector, \
         _neo4j_connector, \
         _graphqlite_connector, \
+        _ladybug_connector, \
         _postgres_connector, \
         _redis_client
     if _db_connector is not None:
@@ -225,6 +241,10 @@ def close_all() -> None:
         _graphqlite_connector.close()
         _graphqlite_connector = None
         logger.info("GraphQLite singleton connector closed")
+    if _ladybug_connector is not None:
+        _ladybug_connector.close()
+        _ladybug_connector = None
+        logger.info("LadybugDB singleton connector closed")
     if _redis_client is not None:
         _redis_client.close()
         _redis_client = None

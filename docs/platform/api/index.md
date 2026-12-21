@@ -92,7 +92,7 @@ definitions and their Pydantic models, with nothing to maintain by hand:
 | `/openapi.json` | The OpenAPI specification, to generate a client or import into another tool |
 
 The endpoints are grouped by tag (`sessions`, `spans`, `metrics`, `kg`, `semanticgroups`, `applications`, `ui`, ...), and
-live under `/api/v1`, `/api/v2` and `/api/lite` (the routes the Lite UI calls). *Try it out* sends real requests, so it needs the databases behind the API to be
+live under `/api/v1`, `/api/v2`, `/api/lite` and `/api/lady` (the routes the Lite UI calls). *Try it out* sends real requests, so it needs the databases behind the API to be
 reachable.
 
 `/api/lite` reads the knowledge graph from a second database, a [GraphQLite](https://github.com/colliery-io/graphqlite)
@@ -115,6 +115,26 @@ not run like Neo4j (`scope/connectors/graphqlite_cypher.py`). The answers match 
 - the declared topology of an application still comes from ClickHouse, as in `/api/v1`; only its fallback, the
   structural topology, comes from GraphQLite;
 - the topology and agent-tools queries are slower (about a second, against a few hundredths on Neo4j).
+
+`/api/lady` serves the same Lite UI routes as `/api/lite`, but reads a third copy of the knowledge graph: a
+[LadybugDB](https://docs.ladybugdb.com) database (an embedded property graph, from the KùzuDB lineage), at
+`LADYBUG_PATH` (default `~/.scope/ladybug.db`). Fill it the same way, before using it and again to see newer sessions:
+
+| Route | What |
+|---|---|
+| `POST /api/lady/ladybugdb-clone-from-neo4j` | Replace the LadybugDB content with a copy of every Neo4j node and relationship. The copy is built in a separate file and swapped in when complete, so a failed clone leaves the previous content and reads go on during it. Returns the node and relationship counts. |
+| `GET /api/lady/ladybugdb-list-sessions` | The `sessionId` of every `Session` node in the LadybugDB database, sorted. |
+| `POST /api/lady/ladybugdb-erase` | Drop every table of the LadybugDB database. Returns the rows each table held. |
+
+LadybugDB has a typed schema, so the clone derives one from the data: a node table per combination of labels (named
+after the sorted labels joined by `__`, such as `ExecutionElement__Session`) and a relationship table per type. Every
+node table has every property seen on any node; a property with values of several types is stored as a string, as
+are dates. The connector (`scope/connectors/ladybug.py`) rewrites the Neo4j Cypher of `/api/v1`
+(`scope/connectors/ladybug_cypher.py`): labels become the tables that hold them, the two `CALL {}` subqueries the
+routes use become equivalent `OPTIONAL MATCH … WITH` queries, and list comprehensions, 0-based subscripts and the
+functions LadybugDB names differently are translated. A label or relationship type that the copied graph does not have
+is created as an empty table on first use, so the query finds nothing as in Neo4j. The answers match those of
+`/api/v1`, with the same float and list-order differences as `/api/lite`.
 
 Where to find it depends on the deployment:
 

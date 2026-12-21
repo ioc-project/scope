@@ -2015,6 +2015,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "graphqlite" },
     { name = "ioc-scope-ontology", extra = ["models", "verify"] },
+    { name = "ladybug" },
     { name = "neo4j" },
     { name = "numpy" },
     { name = "packaging" },
@@ -2067,6 +2068,7 @@ requires-dist = [
     { name = "ioc-scope-mce-provider-native", marker = "extra == 'cognition-fabric'", editable = "mce/mce-provider-native" },
     { name = "ioc-scope-mce-provider-sdk", marker = "extra == 'cognition-fabric'", editable = "mce/mce-provider-sdk" },
     { name = "ioc-scope-ontology", extras = ["models", "verify"], editable = "../ontology" },
+    { name = "ladybug", specifier = ">=0.24.0" },
     { name = "neo4j", specifier = ">=6.1.0" },
     { name = "numba", marker = "extra == 'latent-space'", specifier = ">=0.60.0" },
     { name = "numpy", specifier = ">=2.3.5" },
@@ -2745,6 +2747,22 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/19/74/a633ee74eb36c44aa6d1095e7cc5569bebf04342ee146178e2d36600708b/jsonschema_specifications-2025.9.1.tar.gz", hash = "sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d", size = 32855 }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl", hash = "sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe", size = 18437 },
+]
+
+[[package]]
+name = "ladybug"
+version = "0.24.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/fa/c3/bdf20c015b0fed3eef242b4c1ff1eab2d0401c8b6e5bdae303e13e0e2b54/ladybug-0.24.0.tar.gz", hash = "sha256:bcc858a02bfc0071dd17c4a1f9babeda3bdc13049d8eb75d45ba1584ba4595b5", size = 11048444 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/87/92/bd4e42bd48403004c65cb5bcef3b09ee7bfd021e8be66c3e705d4cd295cc/ladybug-0.24.0-cp313-cp313-macosx_15_0_arm64.whl", hash = "sha256:c700399e346c80cd7e501113dd93b8493712ec474de4d93f47314b4bb5e23349", size = 6322191 },
+    { url = "https://files.pythonhosted.org/packages/5b/30/9fd056ebdea9df3121b75e93e30bbf170ab33e8a1697c7f0138ecafc26d5/ladybug-0.24.0-cp313-cp313-macosx_15_0_x86_64.whl", hash = "sha256:f3cb3e50e5622e55fdab764cbb72c6ca0c5d4894cd1be85a38b1abf8c1951bc8", size = 6831642 },
+    { url = "https://files.pythonhosted.org/packages/fe/1a/c5aeae95db2a54d117a8e696aad78eedcd0fe77d4654d9e649f5adfeb70f/ladybug-0.24.0-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f232eec0f0fff72c4b92562f75aea5e6e21077da348e7031f62d75c70e029cae", size = 9881427 },
+    { url = "https://files.pythonhosted.org/packages/a2/b8/d51347b3a9428c064a5466edab08817addcf4549ebc1b8d2562959cead8c/ladybug-0.24.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:447d838252e7bdd84f01227d1176c0deb1f663d7f1012c9a9d801a5aee1c5165", size = 10979568 },
+    { url = "https://files.pythonhosted.org/packages/87/71/638df86925496c397c7b6a60756ee6289e17175f4ed93840a51656657121/ladybug-0.24.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:674427fa9fd45b4bbe94812115792f343336ce42a099fe38b1a94e6cc107bad0", size = 10700433 },
+    { url = "https://files.pythonhosted.org/packages/11/aa/88f9b48abbe29a9ade25fddf1ab6665d903693a5f67aa97ab4e8a5b6e9de/ladybug-0.24.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:423b40c07305f5e2e668973d5fbda80991be1e0db1e4119e0d49c84390370cca", size = 11820453 },
+    { url = "https://files.pythonhosted.org/packages/e9/4b/997d777990bf6e6bc9deb179acac8d616e39a620832f9104e6e13043bd9d/ladybug-0.24.0-cp313-cp313-win_amd64.whl", hash = "sha256:0b5874eb34c770235bbcd537a8ca55ca99582b19a236a8ddca8274922aaf0caa", size = 6379008 },
+    { url = "https://files.pythonhosted.org/packages/bb/50/110b0edfea4f177c28cd4bc5eadd2b3c8040ffec6695632ad30edb9cef8d/ladybug-0.24.0-cp313-cp313-win_arm64.whl", hash = "sha256:ffba88da89b3ec413858c6f246f009a069590ea7c9dee7f5717c99ed069ed7aa", size = 8872543 },
 ]
 
 [[package]]

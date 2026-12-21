@@ -502,6 +502,7 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     API_V2_STR: str = "/api/v2"
     API_LITE_STR: str = "/api/lite"
+    API_LADY_STR: str = "/api/lady"
     CLICKHOUSE_HOST: str = os.getenv("CLICKHOUSE_HOST", "localhost")
     CLICKHOUSE_PORT: int = int(os.getenv("CLICKHOUSE_PORT", "8123"))
     CLICKHOUSE_USERNAME: str = os.getenv("CLICKHOUSE_USERNAME", "admin")
@@ -515,6 +516,10 @@ class Settings(BaseSettings):
     # The GraphQLite (SQLite + Cypher) file behind the /api/lite/graphqlitedb-* endpoints.
     GRAPHQLITE_PATH: str = os.getenv(
         "GRAPHQLITE_PATH", str(Path.home() / ".scope" / "graphqlite.db")
+    )
+    # The LadybugDB (embedded property graph) file behind the /api/lady/ladybugdb-* endpoints.
+    LADYBUG_PATH: str = os.getenv(
+        "LADYBUG_PATH", str(Path.home() / ".scope" / "ladybug.db")
     )
 
     CACHE_REDIS_URL: str = os.getenv("CACHE_REDIS_URL", "redis://localhost:6379/0")

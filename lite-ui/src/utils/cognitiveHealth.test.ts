@@ -12,6 +12,8 @@ import {
   buildCognitiveHealth,
   buildCognitiveHealthDetails,
   buildFailurePatterns,
+  findingCounts,
+  forFailure,
   computeHealthScore,
   healthStatus,
   sessionsWithFailure,
@@ -260,6 +262,19 @@ describe('toImpactedSession', () => {
     expect(impacted).toMatchObject({ detections: 2, risks: 1 });
   });
 
+  it('keeps each failure with its own explanation', () => {
+    const impacted = toImpactedSession(
+      session('a', [
+        failure('IC-1', 'low', { level: 'risk', reasoning: 'could drift' }),
+        failure('IR-1', 'high', { level: 'detection', reasoning: 'forgot it' })
+      ])
+    );
+    expect(impacted.failures.map((f) => [f.name, f.reasoning])).toEqual([
+      ['IC-1', 'could drift'],
+      ['IR-1', 'forgot it']
+    ]);
+  });
+
   it('has no detection and no risk without failures', () => {
     expect(toImpactedSession(session('a', []))).toMatchObject({
       detections: 0,
@@ -284,6 +299,81 @@ describe('toImpactedSession', () => {
         { protocol: 'ACCORD', enabled: true, activated: false }
       ]
     });
+  });
+});
+
+describe('finding counts of a failure pattern', () => {
+  it('adds up the detections and risks of the failure in every impacted session', () => {
+    const [ir, dc] = buildFailurePatterns([
+      session('a', [
+        failure('IR-1', 'high', {
+          level: 'detection',
+          detections: 5,
+          risks: 4
+        }),
+        failure('DC-4', 'high', { level: 'detection', detections: 1, risks: 0 })
+      ]),
+      session('b', [
+        failure('IR-1', 'low', { level: 'risk', detections: 0, risks: 2 })
+      ])
+    ]);
+    expect(ir).toMatchObject({ code: 'IR-1', detections: 5, risks: 6 });
+    expect(dc).toMatchObject({ code: 'DC-4', detections: 1, risks: 0 });
+  });
+
+  it('takes a failure the API did not count as one detection or one risk', () => {
+    expect(findingCounts(failure('IR-1'))).toEqual({ detections: 1, risks: 0 });
+    expect(findingCounts(failure('IR-1', 'low', { level: 'risk' }))).toEqual({
+      detections: 0,
+      risks: 1
+    });
+    expect(
+      findingCounts(failure('IR-1', 'high', { detections: 0, risks: 3 }))
+    ).toEqual({ detections: 0, risks: 3 });
+  });
+});
+
+describe('forFailure', () => {
+  const impacted = toImpactedSession(
+    session('a', [
+      failure('IR-1', 'high', { level: 'detection' }),
+      failure('IR-1', 'low', { level: 'risk' }),
+      failure('IC-1', 'high', { level: 'detection' }),
+      failure('DC-4', 'high', { level: 'detection' })
+    ])
+  );
+
+  it('counts the detections and risks of the failure only', () => {
+    expect(impacted).toMatchObject({ detections: 3, risks: 1 });
+    expect(forFailure(impacted, 'IR-1')).toMatchObject({
+      detections: 1,
+      risks: 1
+    });
+    expect(forFailure(impacted, 'DC-4')).toMatchObject({
+      detections: 1,
+      risks: 0
+    });
+  });
+
+  it('counts every finding of the failure, as the API counts them', () => {
+    const counted = toImpactedSession(
+      session('a', [
+        failure('CE-1', 'high', {
+          level: 'detection',
+          detections: 5,
+          risks: 4
+        }),
+        failure('IR-1', 'high', { level: 'detection', detections: 1, risks: 0 })
+      ])
+    );
+    expect(forFailure(counted, 'CE-1')).toMatchObject({
+      detections: 5,
+      risks: 4
+    });
+  });
+
+  it('keeps all the failures of the session', () => {
+    expect(forFailure(impacted, 'IR-1').failures).toHaveLength(4);
   });
 });
 

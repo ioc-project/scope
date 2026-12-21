@@ -29,6 +29,7 @@ import {
   buildCognitiveHealth,
   buildCognitiveHealthDetails,
   sessionsWithFailure,
+  forFailure,
   toImpactedSession,
   withSessionTotals
 } from '@/utils/cognitiveHealth';
@@ -385,7 +386,8 @@ export const useSessionsWithCognitiveFailures = (
         failureCode
       )
         .slice(0, limit)
-        .map(toImpactedSession),
+        .map(toImpactedSession)
+        .map((session) => forFailure(session, failureCode)),
     enabled: Boolean(applicationId)
   });
 };

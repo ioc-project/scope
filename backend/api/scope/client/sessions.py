@@ -32,6 +32,7 @@ from scope.models.otel_traces import (
     AgentDetailsItem,
     AgentDetailsResponse,
     AgentSubCallMessage,
+    CallCognitiveFailure,
     Filters,
     GraphEdge,
     GraphNode,
@@ -53,6 +54,7 @@ from scope.models.otel_traces import (
     WaterfallResponse,
     WaterfallSpan,
 )
+from scope.query_builders import failure_graph
 from scope.query_builders import ui as ui_queries
 from scope.query_builders.types import Dialect
 
@@ -1328,6 +1330,61 @@ def _get_session_execution_graph(
     )
 
 
+def _failures_by_call(
+    db: Connector, *, session_id: str
+) -> dict[str, list[CallCognitiveFailure]]:
+    """The detections and risks of a session by the id of the call they happened at.
+
+    A finding that did not happen in a call is not here. The conversation is the main thing the
+    caller wants: failing to read the failures leaves it without them instead of failing it.
+    """
+    query, params = failure_graph.session_failure_reports_query(session_id)
+    try:
+        records = db.execute(query, params)
+    except Exception:
+        logger.warning(
+            "Could not read the cognitive failures of session %s",
+            session_id,
+            exc_info=True,
+        )
+        return {}
+
+    by_call: dict[str, list[CallCognitiveFailure]] = defaultdict(list)
+    for record in records:
+        if not isinstance(record, dict) or not record.get("callId"):
+            continue
+        report = record.get("report")
+        if not isinstance(report, dict):
+            continue
+        name = report.get("name") or report.get("code")
+        if not name:
+            continue
+        level = str(report.get("level") or "").lower()
+        by_call[str(record["callId"])].append(
+            CallCognitiveFailure(
+                id=str(report.get("id") or ""),
+                name=str(name),
+                level=level if level in ("detection", "risk") else None,
+                reasoning=str(report.get("reasoning") or ""),
+                rule=str(report["rule"]) if report.get("rule") else None,
+            )
+        )
+    for failures in by_call.values():
+        # What happened before what could happen, then by code
+        failures.sort(key=lambda f: (f.level == "risk", f.name, f.id))
+    return by_call
+
+
+def _attach_failures(
+    turns: list[AgentConversationMessage | AgentSubCallMessage],
+    by_call: dict[str, list[CallCognitiveFailure]],
+) -> None:
+    """Put each call's failures on the turn or sub-call whose ``execution_id`` is the call."""
+    for turn in turns:
+        turn.cognitive_failures = by_call.get(turn.execution_id or "", [])
+        _attach_failures(turn.calls, by_call)
+
+
 def fetch_agent_conversation(
     db: Connector,
     *,
@@ -1501,6 +1558,7 @@ def fetch_agent_conversation(
         top_level.append(message)
     messages = top_level
     messages.sort(key=lambda message: message.timestamp)
+    _attach_failures(messages, _failures_by_call(db, session_id=session_id))
 
     return AgentConversationResponse(
         session_id=session_id,

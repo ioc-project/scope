@@ -12,11 +12,16 @@ import { useParams } from 'react-router';
 import { Spinner } from '@open-ui-kit/core';
 import {
   AgentSubCallMessage,
+  CallCognitiveFailure,
   useAgentConversation
 } from '@/api/kgInspectorApi';
 import { getHierarchyColor } from '@/utils/graphUtils';
 import { GLOBAL_BACKGROUND_COLOR } from '@/common/styles';
 import IoSection from '@/components/FormattedContent/IoSection';
+import {
+  CallFailureBadges,
+  CallFailureDetails
+} from '@/components/CallFailures';
 
 const SUB_CALL_LABELS: Record<AgentSubCallMessage['call_type'], string> = {
   llm: 'LLM call',
@@ -31,6 +36,15 @@ const getSubCallColor = (
   theme: ReturnType<typeof useTheme>
 ): string =>
   callType === 'tool' ? '#74FFC7' : getHierarchyColor('call', theme);
+
+// The failures found at the calls, and at the calls they delegated to.
+const failuresOfCalls = (
+  calls: AgentSubCallMessage[]
+): CallCognitiveFailure[] =>
+  calls.flatMap((call) => [
+    ...(call.cognitive_failures ?? []),
+    ...failuresOfCalls(call.calls ?? [])
+  ]);
 
 const formatTimestamp = (timestamp: number): string => {
   if (!timestamp) return '';
@@ -100,6 +114,8 @@ export const ConversationTab = ({
   // null = "not yet touched by the user" -- every agent turn starts collapsed
   // by default, without needing an effect keyed off when `data` first loads.
   const [collapsedIds, setCollapsedIds] = useState<Set<string> | null>(null);
+  // The detections and risks whose explanation is open
+  const [openFailureIds, setOpenFailureIds] = useState<Set<string>>(new Set());
 
   if (!sessionId) {
     return null;
@@ -149,6 +165,22 @@ export const ConversationTab = ({
 
   const effectiveCollapsedIds =
     collapsedIds ?? new Set(messages.map((message) => message.transition_id));
+
+  // Opens the explanations, or closes them when they are all open.
+  const toggleFailures = (ids: string[]) => {
+    const next = new Set(openFailureIds);
+    const allOpen = ids.every((id) => next.has(id));
+    ids.forEach((id) => (allOpen ? next.delete(id) : next.add(id)));
+    setOpenFailureIds(next);
+  };
+
+  // Opens a turn and the explanations of these failures, which may be in its calls.
+  const openTurnWithFailures = (transitionId: string, ids: string[]) => {
+    const collapsed = new Set(effectiveCollapsedIds);
+    collapsed.delete(transitionId);
+    setCollapsedIds(collapsed);
+    setOpenFailureIds(new Set([...openFailureIds, ...ids]));
+  };
 
   const toggleCollapsed = (transitionId: string) => {
     const next = new Set(effectiveCollapsedIds);
@@ -200,13 +232,25 @@ export const ConversationTab = ({
                   >
                     {call.name || SUB_CALL_LABELS[call.call_type]}
                   </Typography>
-                  <Typography
-                    variant="caption"
-                    sx={{ color: theme.palette.text.secondary }}
-                  >
-                    {call.duration.toFixed(0)}ms
-                  </Typography>
+                  <Stack direction="row" alignItems="center" gap={1}>
+                    <CallFailureBadges
+                      failures={call.cognitive_failures ?? []}
+                      openIds={openFailureIds}
+                      onToggle={toggleFailures}
+                    />
+                    <Typography
+                      variant="caption"
+                      sx={{ color: theme.palette.text.secondary }}
+                    >
+                      {call.duration.toFixed(0)}ms
+                    </Typography>
+                  </Stack>
                 </Stack>
+
+                <CallFailureDetails
+                  failures={call.cognitive_failures ?? []}
+                  openIds={openFailureIds}
+                />
 
                 {call.input && (
                   <IoSection
@@ -273,7 +317,29 @@ export const ConversationTab = ({
                     </Typography>
                   )}
                 </Stack>
-                <Stack direction="row" gap={1.5}>
+                <Stack direction="row" gap={1.5} alignItems="center">
+                  {
+                    // The calls are hidden while the turn is collapsed: their
+                    // badges join those of the turn, and a click opens the turn
+                    // with the explanations
+                    <CallFailureBadges
+                      failures={
+                        isCollapsed
+                          ? [
+                              ...(message.cognitive_failures ?? []),
+                              ...failuresOfCalls(message.calls)
+                            ]
+                          : (message.cognitive_failures ?? [])
+                      }
+                      openIds={openFailureIds}
+                      onToggle={
+                        isCollapsed
+                          ? (ids) =>
+                              openTurnWithFailures(message.transition_id, ids)
+                          : toggleFailures
+                      }
+                    />
+                  }
                   {message.timestamp ? (
                     <Typography
                       variant="caption"
@@ -290,6 +356,11 @@ export const ConversationTab = ({
                   </Typography>
                 </Stack>
               </Stack>
+
+              <CallFailureDetails
+                failures={message.cognitive_failures ?? []}
+                openIds={openFailureIds}
+              />
 
               {message.input && (
                 <IoSection

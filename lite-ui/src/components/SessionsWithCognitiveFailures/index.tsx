@@ -4,7 +4,11 @@
  */
 
 import { useMemo, useState } from 'react';
-import { MaterialReactTable, MRT_VisibilityState } from 'material-react-table';
+import {
+  MaterialReactTable,
+  MRT_SortingState,
+  MRT_VisibilityState
+} from 'material-react-table';
 import {
   CreateTableInstance,
   EmptyState,
@@ -21,6 +25,7 @@ import { CognitiveFailureImpactedSession } from '@/types/scope.type';
 import { formatDurationMs } from '@/utils/stringUtils';
 import { StatusTag } from '../CognitionProtocols/primitives';
 import { shortProtocolName } from '../CognitionProtocolsSummary/utils';
+import { SessionFailureList } from '../SessionFailureList';
 import Tags from '../Tags';
 import { DateInterval } from '../DateInterval';
 import { getDisplayedSessionId } from '@/utils';
@@ -63,6 +68,11 @@ export const SessionsWithCognitiveFailures = ({
     sessionCount
   );
   const sessions = useMemo(() => data ?? [], [data]);
+  // The sessions with the most detections first, then the most risks.
+  const [sorting, setSorting] = useState<MRT_SortingState>([
+    { id: 'detections', desc: true },
+    { id: 'risks', desc: true }
+  ]);
   const [columnVisibility, setColumnVisibility] = useState<MRT_VisibilityState>(
     Object.fromEntries(DEFAULT_HIDDEN_COLUMNS.map((column) => [column, false]))
   );
@@ -226,13 +236,26 @@ export const SessionsWithCognitiveFailures = ({
       />
     ),
 
-    state: { columnVisibility },
+    state: { columnVisibility, sorting },
     onColumnVisibilityChange: setColumnVisibility,
+    onSortingChange: setSorting,
 
     muiTableBodyRowProps: ({ row }) => ({
       onClick: () => onSessionClick?.(row.original),
       sx: { cursor: onSessionClick ? 'pointer' : 'default' }
     }),
+
+    // A row expands (with its arrow) to the explanation of each detection and
+    // risk of this failure in the session.
+    renderDetailPanel: ({ row }) => (
+      <Stack sx={{ padding: '8px 16px 16px' }}>
+        <SessionFailureList
+          failures={row.original.failures.filter(
+            (failure) => failure.name === failureCode
+          )}
+        />
+      </Stack>
+    ),
 
     // Shrink the footer "Rows per page" Select, whose width the kit hard-codes
     // (same override as in SessionsTable).

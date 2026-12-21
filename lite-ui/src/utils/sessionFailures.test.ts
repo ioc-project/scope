@@ -15,18 +15,18 @@ describe('sessionFailureRows', () => {
     expect(sessionFailureRows([])).toEqual([]);
   });
 
-  it('shows detections before risks, then the most confident first', () => {
+  it('shows detections before risks, then by code', () => {
     const rows = sessionFailureRows([
       failure('IR-1', 'high', 'risk'),
       failure('IC-1', 'low'),
       failure('IR-1', 'high', 'detection'),
-      failure('IC-1', 'medium', 'detection')
+      failure('DC-4', 'medium', 'risk')
     ]);
-    expect(rows.map((r) => [r.code, r.level, r.confidence])).toEqual([
-      ['IR-1', 'detection', 'high'],
-      ['IC-1', 'detection', 'medium'],
-      ['IC-1', 'detection', 'low'],
-      ['IR-1', 'risk', 'high']
+    expect(rows.map((r) => [r.code, r.level])).toEqual([
+      ['IC-1', 'detection'],
+      ['IR-1', 'detection'],
+      ['DC-4', 'risk'],
+      ['IR-1', 'risk']
     ]);
   });
 

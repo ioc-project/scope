@@ -18,8 +18,8 @@ def call(id, kind="llm", end=0.0, final=False, parent=None, **kw):
     return Call(id=id, kind=kind, end=end, final=final, parent=parent, **kw)
 
 
-def claim(id, by, force="assertive", text=None):
-    return Claim(id=id, text=text or id, force=force, generated_by=by)
+def claim(id, by, force="assertive", text=None, kind=None):
+    return Claim(id=id, text=text or id, force=force, kind=kind, generated_by=by)
 
 
 def fact(id, by):

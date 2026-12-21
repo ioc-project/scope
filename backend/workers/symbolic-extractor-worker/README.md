@@ -48,15 +48,16 @@ every mode (the queue, `--run-once`, `--save-result`).
 |---|---|---|---|
 | `--llm-concurrency N` | `SYMBOLIC_LLM_CONCURRENCY` | Maximum number of LLM requests in flight at the same time. The worker has one pool for all its sessions, so it caps the requests of the sessions together, whatever `--max-inflight-messages` is. The output does not depend on it, only the time | `4` (`1`: one after the other) |
 | `--fact-claims-per-request N` | `SYMBOLIC_FACT_CLAIMS_PER_REQUEST` | Maximum number of claims of one tool result judged in one request, instead of one request per claim. A larger value sends each tool result fewer times (fewer tokens and requests) but asks the model a harder question: see the library README before changing it | `4` (`1`: one request per claim) |
+| `--common-knowledge-claims-per-request N` | `SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST` | Maximum number of claims judged in one request by the common-knowledge check. After the claims are compared with the facts, each claim that needs a fact (assertive, not evaluative) and has none is asked about, with no source: is it general knowledge, and true? The answer (`correct` / `incorrect` / `unknown`) is written as `commonKnowledgeCheck`, and the failure detection no longer asks a `correct` claim for a fact. The claims of a node go in groups of up to `N`. The answer is only as good as what the model knows, and the check costs requests. `0` turns it off | `2` (`0`: off) |
 | `--no-fact-match` | `SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS=false` | Every fact of the earlier tool calls of an agent call is an `input_fact`, without checking that its text occurs in the input of the LLM call. For stored inputs that are cut | the text is checked |
 | `--no-same-claims` | `SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS=1` | Skip the embedding comparison that adds `same_claims` | computed |
 | `--limit NAME=VALUE` (repeatable) | `SYMBOLIC_LIMIT_<NAME>` | A bound on the LLM work of a session, one per limit of the library (`items_per_call`, `tasks_per_call`, `claims_per_prompt`, `tasks_per_prompt`, `fact_chars`, `prompt_chars`, `value_chars`, `fact_requests_per_node`; the variable is the name in capitals, for example `SYMBOLIC_LIMIT_FACT_REQUESTS_PER_NODE`). `VALUE` is a whole number, or `none` to remove the bound. See the library README for what each one cuts | the defaults of the library |
 | `--same-claim-threshold P` | none | Minimum probability for an input claim to be listed in `same_claims` | `0.7` |
 | `--similarity-threshold S` | none | Embedding similarity at which two claims have probability 0.5 of being the same. Lower it to accept looser paraphrases | `0.85` |
 
-A value that is not a whole number of at least 1 (or not `true`/`false` for `SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS`) is refused at
+A value that is not a whole number of at least 1 (at least 0 for `SYMBOLIC_COMMON_KNOWLEDGE_CLAIMS_PER_REQUEST`; or not `true`/`false` for `SYMBOLIC_EXTRACTOR_MATCH_INPUT_FACTS`) is refused at
 start-up. The deployments pass them as `SYMBOLIC_*` variables: `deploy/docker-compose` takes them from its `.env`, and
-the Helm chart sets them as `workers.symbolic-extractor.llmConcurrency`, `factClaimsPerRequest` and `matchInputFacts`.
+the Helm chart sets them as `workers.symbolic-extractor.llmConcurrency`, `factClaimsPerRequest`, `commonKnowledgeClaimsPerRequest` and `matchInputFacts`.
 
 A request that fails (an LLM error, an unusable reply) does not fail the session: it is skipped, the session is written
 without what that request would have given, and one `WARNING` at the end of the extraction lists the failed requests.

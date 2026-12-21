@@ -25,7 +25,9 @@ For each message (`BaseQueueMessage` with a `session_id`), `FailureDetectionWork
    extractor does: transitions between agent calls (KG handoffs + the extractor's heuristics), the claims in the
    state of each agent call, the final call, and whether a task was compared with its agent's capabilities (the
    agent has capabilities).
-3. **Runs** every rule, then the end-of-session rules.
+3. **Runs** every rule, then the end-of-session rules. A conflict between two claims of different kinds (an
+   evaluative claim and a factual one, say) is dropped before the rules read it, and the count is logged with the
+   reason (`conflicts dropped (kind_mismatch: n)`); a claim with no kind keeps its conflicts.
 4. **Writes** a `CognitiveFailureReport` per finding, attached to the session (`reportsOn`) and to the call
    (`atCall`): the same node as the LLM-based cognitive-failure-worker, plus two fields only set here: `level`
    (`detection`: a consequence was seen; `risk`: a precondition is open, a warning) and `rule` (the rule that

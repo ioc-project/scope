@@ -123,7 +123,8 @@ queues, and the detection's, `new_session_to_failure_detection`, to the extracto
 lists the failure codes to report (empty: all) and `workers.symbolic-extractor.sameClaims` turns the embedding
 comparison of claims on or off. The extractor's other settings are `llmConcurrency` (LLM requests in flight at the same
 time, for all its sessions together; it only changes the time), `factClaimsPerRequest` (claims of one tool result judged
-in one LLM request: fewer tokens and requests, but a harder question for the model) and `matchInputFacts` (`false` to
+in one LLM request: fewer tokens and requests, but a harder question for the model), `commonKnowledgeClaimsPerRequest`
+(claims no fact backs judged in one request by the common-knowledge check; `"0"` turns it off) and `matchInputFacts` (`false` to
 not check that a fact occurs in the input of an LLM call, when the stored inputs are cut); see the
 [worker README](../../../../backend/workers/symbolic-extractor-worker/README.md#settings). `limits` bounds the LLM work
 of a session (`itemsPerCall`, `tasksPerCall`, `claimsPerPrompt`, `tasksPerPrompt`, `factChars`, `promptChars`,

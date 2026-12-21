@@ -14,6 +14,10 @@ from symbolic_extractor.relations.claim_claim_relations import (
     ClaimRelation,
     ClaimRelationExtractor,
 )
+from symbolic_extractor.relations.common_knowledge import (
+    CommonKnowledgeChecker,
+    CommonKnowledgeResult,
+)
 from symbolic_extractor.relations.constants import (
     ACHIEVES,
     CONFLICTS_WITH,
@@ -64,6 +68,8 @@ __all__ = [
     "CapabilityTaskRelationExtractor",
     "ClaimRelation",
     "ClaimRelationExtractor",
+    "CommonKnowledgeChecker",
+    "CommonKnowledgeResult",
     "FactClaimLink",
     "FactClaimLinker",
     "GoalClaimRelationExtractor",

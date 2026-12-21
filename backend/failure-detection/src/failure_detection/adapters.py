@@ -94,6 +94,7 @@ def delta_from_extraction(result: dict[str, Any]) -> Delta:
                     text=c["claim_text"],
                     force=c["claim_force"],
                     kind=c.get("claim_kind"),
+                    common_knowledge_check=c.get("common_knowledge_check"),
                     generated_by=c.get("generated_by") or raw["id"],
                 )
             )

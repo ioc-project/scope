@@ -197,6 +197,8 @@ class SymbolicStateElement(BaseModel):
 
 ClaimForce = Literal["assertive", "committing", "directive"]
 ClaimKind = Literal["factual", "evaluative", "recommendation"]
+#: mas:commonKnowledgeCheck: what the check of a claim that no fact backs found (see ``relations.common_knowledge``).
+CommonKnowledgeCheck = Literal["correct", "incorrect", "unknown"]
 FactSourceType = Literal["tool_result"]  # the other mas:factSourceType values are not handled yet
 GoalStatus = Literal["set", "decomposed", "achieved", "abandoned"]
 TaskStatus = Literal["assigned", "accepted", "in_progress", "complete", "failed"]
@@ -253,6 +255,11 @@ class Claim(SymbolicStateElement, ClaimItem):
 
     #: Id of the LLMCall that generated the claim (mas:generatedBy).
     generated_by: str | None = None
+    #: mas:commonKnowledgeCheck: ``correct`` (general knowledge and true: no fact needed), ``incorrect`` (reads like
+    #: general knowledge but is false) or ``unknown`` (not general knowledge, or not sure). None when the claim was
+    #: not checked: backed by a fact, needs none, or the check did not run. Set after the claims are linked to the
+    #: facts, not by the claim extraction.
+    common_knowledge_check: CommonKnowledgeCheck | None = None
 
 
 class DelegationClaim(Claim):

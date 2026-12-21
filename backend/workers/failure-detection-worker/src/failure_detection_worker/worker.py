@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from collections import Counter
 from typing import Optional
 
 from worker_base.base_worker import BaseWorker
@@ -23,6 +24,10 @@ class FailureDetectionWorker(BaseWorker):
     ``scope.client.failures.write_cognitive_failure_reports``), attached to the session and to the call: the same
     node the LLM-based cognitive-failure-worker writes. Re-running a session overwrites the same reports. No LLM
     is called.
+
+    The detectors ignore a conflict between two claims of different kinds (an evaluative and a factual claim, say):
+    it removes false positives, but can also drop a true conflict. The conflicts dropped are logged with their
+    reason.
     """
 
     def __init__(
@@ -73,6 +78,7 @@ class FailureDetectionWorker(BaseWorker):
             SymbolicState,
             build_delta,
             detections,
+            dropped_conflicts,
         )
         from scope.client.failures import write_cognitive_failure_reports
         from scope.client.neurosymbolic import get_failure_detection_input
@@ -92,6 +98,12 @@ class FailureDetectionWorker(BaseWorker):
         trajectory = SessionTrajectory.model_validate(source["trajectory"])
         engine = Engine(session_id)
         findings = engine.process(build_delta(state, trajectory)) + engine.finalize()
+        if reasons := Counter(reason for _, _, reason in dropped_conflicts(engine.graph)):
+            logger.info(
+                "Session %s: conflicts dropped (%s)",
+                session_id,
+                ", ".join(f"{reason}: {n}" for reason, n in sorted(reasons.items())),
+            )
         if self.failures:
             findings = [f for f in findings if f.failure.upper() in self.failures]
         reports = detections(findings, engine.graph)

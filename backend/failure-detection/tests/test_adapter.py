@@ -145,3 +145,26 @@ def test_goals_tasks_and_constraints_and_their_links():
 
     g = engine.graph
     assert prompt_agent(g, g.tasks["s1"]) == "a" and prompt_agent(g, g.capabilities["cap1"]) == "a"
+
+
+def test_the_common_knowledge_check_of_a_claim_is_read_when_there_is_one():
+    claims = [
+        {
+            "id": "c1",
+            "claim_text": "x",
+            "claim_force": "assertive",
+            "common_knowledge_check": "correct",
+        },
+        {"id": "c2", "claim_text": "y", "claim_force": "assertive"},
+    ]
+    result = {
+        "nodes": [
+            {
+                "node_type": "LLMCall",
+                "node": {"id": "l1", "startTime": 1, "endTime": 2},
+                "symbolic_state_elements": {"claims": claims},
+            }
+        ]
+    }
+    found = {c.id: c.common_knowledge_check for c in delta_from_extraction(result).claims}
+    assert found == {"c1": "correct", "c2": None}

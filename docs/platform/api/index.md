@@ -92,8 +92,17 @@ definitions and their Pydantic models, with nothing to maintain by hand:
 | `/openapi.json` | The OpenAPI specification, to generate a client or import into another tool |
 
 The endpoints are grouped by tag (`sessions`, `spans`, `metrics`, `kg`, `semanticgroups`, `applications`, `ui`, ...), and
-live under `/api/v1` and `/api/v2`. *Try it out* sends real requests, so it needs the databases behind the API to be
+live under `/api/v1`, `/api/v2` and `/api/lite` (the routes the Lite UI calls). *Try it out* sends real requests, so it needs the databases behind the API to be
 reachable.
+
+`/api/lite` also manages a second knowledge-graph database, a [GraphQLite](https://github.com/colliery-io/graphqlite)
+file (SQLite with Cypher), at `GRAPHQLITE_PATH` (default `~/.scope/graphqlite.db`):
+
+| Route | What |
+|---|---|
+| `POST /api/lite/graphqlitedb-clone-from-neo4j` | Replace the GraphQLite content with a copy of every Neo4j node and relationship, in one transaction. Returns the node and relationship counts. |
+| `GET /api/lite/graphqlitedb-list-sessions` | The `sessionId` of every `Session` node in the GraphQLite database, sorted. |
+| `POST /api/lite/graphqlitedb-erase` | Delete every row of every table of the GraphQLite database. Returns the rows deleted per table. |
 
 Where to find it depends on the deployment:
 

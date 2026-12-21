@@ -26,6 +26,7 @@ from scope.connectors.clickhouse import (
     DEFAULT_POOL_SIZE as DEFAULT_CLICKHOUSE_POOL_SIZE,
     ClickHouseConnector,
 )
+from scope.connectors.graphqlite import GraphQLiteConnector
 from scope.connectors.neo4j import Neo4JConnector
 from scope.connectors.sqlalchemy import SQLAlchemyConnector
 from scope.core.config import settings
@@ -51,6 +52,7 @@ else:
 # _db_connector: ClickHouseConnector | None = None
 _db_connector: SQLAlchemyConnector | None = None
 _neo4j_connector: Neo4JConnector | None = None
+_graphqlite_connector: GraphQLiteConnector | None = None
 _postgres_connector: SQLAlchemyConnector | None = None
 _redis_client: Any | None = None
 
@@ -159,6 +161,19 @@ def get_neo4j_db() -> Generator[Connector, None, None]:
     yield _get_neo4j_singleton()
 
 
+def get_graphqlite_db() -> GraphQLiteConnector:
+    """FastAPI dependency that provides the shared GraphQLite connector (``GRAPHQLITE_PATH``)."""
+    global _graphqlite_connector
+    if _graphqlite_connector is None:
+        connector = GraphQLiteConnector(
+            path=os.getenv("GRAPHQLITE_PATH") or settings.GRAPHQLITE_PATH
+        )
+        connector.connect()
+        _graphqlite_connector = connector
+        logger.info("GraphQLite singleton connector opened at %s", connector.path)
+    return _graphqlite_connector
+
+
 def get_postgres_db() -> Generator[SQLAlchemyConnector, None, None]:
     """Provide the shared Postgres connector for Cognition Store."""
     global _postgres_connector
@@ -192,7 +207,12 @@ def get_redis() -> Any:
 
 def close_all() -> None:
     """Dispose singleton connectors (call during app shutdown)."""
-    global _db_connector, _neo4j_connector, _postgres_connector, _redis_client
+    global \
+        _db_connector, \
+        _neo4j_connector, \
+        _graphqlite_connector, \
+        _postgres_connector, \
+        _redis_client
     if _db_connector is not None:
         _db_connector.close()
         _db_connector = None
@@ -201,6 +221,10 @@ def close_all() -> None:
         _neo4j_connector.close()
         _neo4j_connector = None
         logger.info("Neo4j singleton connector closed")
+    if _graphqlite_connector is not None:
+        _graphqlite_connector.close()
+        _graphqlite_connector = None
+        logger.info("GraphQLite singleton connector closed")
     if _redis_client is not None:
         _redis_client.close()
         _redis_client = None

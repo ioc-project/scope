@@ -22,6 +22,7 @@ dependencies = [
     "uvicorn>=0.41.0",
     "ruff<=0.15.22",
     "ioc-scope-ontology[models,verify]>=1.1.0",
+    "graphqlite>=1.0.0",
 ]
 
 [project.optional-dependencies]

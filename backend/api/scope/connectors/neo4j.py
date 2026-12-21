@@ -9,7 +9,7 @@ import random
 import re
 import time as _time
 from datetime import date, datetime, time, timedelta
-from typing import Any, Callable, Dict, Optional, TypeVar
+from typing import Any, Callable, Dict, Iterator, Optional, TypeVar
 from urllib.parse import urlparse
 
 import neo4j.time
@@ -195,6 +195,18 @@ class Neo4JConnector(Connector):
                 return [_convert_neo4j_types(record.data()) for record in result]
 
         return self._retry_transient(run)
+
+    def iter_rows(
+        self, query: str, params: Optional[Dict[str, Any]] = None
+    ) -> Iterator[Dict[str, Any]]:
+        """Stream the rows of a read query one at a time, for results too large to hold in memory.
+
+        Unlike :meth:`execute`, a transient error is not retried: rows already yielded cannot be taken back.
+        """
+        self.ensure_connected()
+        with self._client.session(database=self._database) as session:
+            for record in session.run(query, parameters=params or {}):
+                yield _convert_neo4j_types(record.data())
 
     def execute_command(
         self, command: str, params: Optional[Dict[str, Any]] = None

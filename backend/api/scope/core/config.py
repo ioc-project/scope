@@ -2,6 +2,7 @@
 #  SPDX-License-Identifier: Apache-2.0
 import json
 import os
+from pathlib import Path
 from typing import Any, Dict, Union
 
 from pydantic import ConfigDict, field_validator
@@ -500,6 +501,7 @@ class Settings(BaseSettings):
     model_config = ConfigDict(case_sensitive=True)
     API_V1_STR: str = "/api/v1"
     API_V2_STR: str = "/api/v2"
+    API_LITE_STR: str = "/api/lite"
     CLICKHOUSE_HOST: str = os.getenv("CLICKHOUSE_HOST", "localhost")
     CLICKHOUSE_PORT: int = int(os.getenv("CLICKHOUSE_PORT", "8123"))
     CLICKHOUSE_USERNAME: str = os.getenv("CLICKHOUSE_USERNAME", "admin")
@@ -510,6 +512,10 @@ class Settings(BaseSettings):
     NEO4J_USERNAME: str = _DEFAULT_NEO4J_USERNAME
     NEO4J_PASSWORD: str = _DEFAULT_NEO4J_PASSWORD
     NEO4J_DATABASE: str = os.getenv("NEO4J_DATABASE", "neo4j")
+    # The GraphQLite (SQLite + Cypher) file behind the /api/lite/graphqlitedb-* endpoints.
+    GRAPHQLITE_PATH: str = os.getenv(
+        "GRAPHQLITE_PATH", str(Path.home() / ".scope" / "graphqlite.db")
+    )
 
     CACHE_REDIS_URL: str = os.getenv("CACHE_REDIS_URL", "redis://localhost:6379/0")
     CACHE_ENABLED: bool = os.getenv("CACHE_ENABLED", "false").strip().lower() in (

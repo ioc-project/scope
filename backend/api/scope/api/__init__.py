@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 
+from scope.api.api_lite.api import router as lite_router
 from scope.api.api_v1.api import create_router as create_v1_router
 from scope.api.api_v2.api import router as v2_router
 from scope.core.exceptions import SCOPEError
@@ -131,6 +132,7 @@ def create_app() -> FastAPI:
 
         app.include_router(router)
     app.include_router(v2_router)
+    app.include_router(lite_router)
     return app
 
 

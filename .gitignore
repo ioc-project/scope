@@ -9,6 +9,7 @@ draft
 # Distribution / packaging
 .Python
 build/
+dev/
 develop-eggs/
 dist/
 downloads/

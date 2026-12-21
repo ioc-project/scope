@@ -95,14 +95,26 @@ The endpoints are grouped by tag (`sessions`, `spans`, `metrics`, `kg`, `semanti
 live under `/api/v1`, `/api/v2` and `/api/lite` (the routes the Lite UI calls). *Try it out* sends real requests, so it needs the databases behind the API to be
 reachable.
 
-`/api/lite` also manages a second knowledge-graph database, a [GraphQLite](https://github.com/colliery-io/graphqlite)
-file (SQLite with Cypher), at `GRAPHQLITE_PATH` (default `~/.scope/graphqlite.db`):
+`/api/lite` reads the knowledge graph from a second database, a [GraphQLite](https://github.com/colliery-io/graphqlite)
+file (SQLite with Cypher), at `GRAPHQLITE_PATH` (default `~/.scope/graphqlite.db`), not from Neo4j. Neo4j
+stays the database the workers write to, so fill the GraphQLite file with a copy of it before using the Lite UI, and
+again to see newer sessions; until then the `/api/lite` routes answer with empty results. The routes that manage it:
 
 | Route | What |
 |---|---|
 | `POST /api/lite/graphqlitedb-clone-from-neo4j` | Replace the GraphQLite content with a copy of every Neo4j node and relationship, in one transaction. Returns the node and relationship counts. |
 | `GET /api/lite/graphqlitedb-list-sessions` | The `sessionId` of every `Session` node in the GraphQLite database, sorted. |
 | `POST /api/lite/graphqlitedb-erase` | Delete every row of every table of the GraphQLite database. Returns the rows deleted per table. |
+
+The `/api/lite` routes run the same Cypher as `/api/v1`; the connector rewrites the few constructs GraphQLite 1.0 does
+not run like Neo4j (`scope/connectors/graphqlite_cypher.py`). The answers match those of `/api/v1`, except that:
+
+- floats keep about 15 significant digits instead of 17;
+- lists that have no defined order in the query (the agents of a session, the metrics of a summary) can come in a
+  different order;
+- the declared topology of an application still comes from ClickHouse, as in `/api/v1`; only its fallback, the
+  structural topology, comes from GraphQLite;
+- the topology and agent-tools queries are slower (about a second, against a few hundredths on Neo4j).
 
 Where to find it depends on the deployment:
 

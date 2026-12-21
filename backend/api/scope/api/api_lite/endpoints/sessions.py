@@ -2,7 +2,9 @@
 #  SPDX-License-Identifier: Apache-2.0
 """FastAPI router for the lite /sessions endpoint.
 
-Starts as a clone of the v1 handlers used by the Lite UI.
+Starts as a clone of the v1 handlers used by the Lite UI, but reads the GraphQLite copy of the
+knowledge graph (``GRAPHQLITE_PATH``) instead of Neo4j: fill it with
+``POST /graphqlitedb-clone-from-neo4j``.
 
 Endpoints
 ---------
@@ -19,11 +21,12 @@ from typing import Any
 import redis as redis_lib
 from fastapi import APIRouter, Depends
 
+from scope.api.api_lite.endpoints.helpers import graphqlite_db
 from scope.api.api_v1.endpoints.helpers import get_client
 from scope.cache import cached, make_cache_key
 from scope.connectors.base import Connector
 from scope.core.config import settings
-from scope.dependencies import get_neo4j_db, get_redis
+from scope.dependencies import get_redis
 from scope.models.otel_traces import (
     AgentConversationResponse,
     SessionCognitionProtocolsResponse,
@@ -32,8 +35,8 @@ from scope.models.otel_traces import (
 router = APIRouter()
 
 
-def _kg_client(db: Connector = Depends(get_neo4j_db)):  # noqa: B008
-    """Resolve a client backed by Neo4j for KG-only endpoints."""
+def _kg_client(db: Connector = Depends(graphqlite_db)):  # noqa: B008
+    """Resolve a client backed by the GraphQLite copy of the knowledge graph."""
     return get_client(api_client=db)
 
 

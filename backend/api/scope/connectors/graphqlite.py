@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterable, Optional
 
 from scope.connectors.base import Connector
+from scope.connectors.graphqlite_cypher import translate
 
 if TYPE_CHECKING:
     import graphqlite
@@ -145,10 +146,10 @@ class GraphQLiteConnector(Connector):
     # ── query execution ───────────────────────────────────────────────────
 
     def execute(self, query: str, params: Optional[Dict[str, Any]] = None) -> Any:
-        """Run a Cypher query and return its rows as dicts."""
+        """Run a Cypher query (written for Neo4j, see :func:`translate`) and return its rows as dicts."""
         with self._lock:
             self.ensure_connected()
-            return self._db.cypher(query, params or None).to_list()
+            return self._db.cypher(translate(query), params or None).to_list()
 
     def execute_command(
         self, command: str, params: Optional[Dict[str, Any]] = None
@@ -156,7 +157,7 @@ class GraphQLiteConnector(Connector):
         """Run a Cypher write (CREATE, MERGE, SET, DELETE, …)."""
         with self._lock:
             self.ensure_connected()
-            self._db.cypher(command, params or None)
+            self._db.cypher(translate(command), params or None)
 
     # ── bulk operations ───────────────────────────────────────────────────
 

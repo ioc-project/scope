@@ -20,8 +20,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from neo4j.exceptions import DriverError, Neo4jError
 from pydantic import BaseModel, Field
 
+from scope.api.api_lite.endpoints.helpers import graphqlite_db as _graphqlite
 from scope.connectors.graphqlite import GraphQLiteConnector
-from scope.dependencies import get_graphqlite_db, get_neo4j_db
+from scope.dependencies import get_neo4j_db
 
 logger = logging.getLogger(__name__)
 
@@ -38,16 +39,6 @@ class GraphQLiteCloneResponse(BaseModel):
 class GraphQLiteEraseResponse(BaseModel):
     path: str = Field(description="The GraphQLite database file.")
     deleted: dict[str, int] = Field(description="Rows deleted, per table.")
-
-
-def _graphqlite() -> GraphQLiteConnector:
-    try:
-        return get_graphqlite_db()
-    except Exception as exc:
-        logger.exception("GraphQLite database unavailable")
-        raise HTTPException(
-            status_code=503, detail=f"GraphQLite database unavailable: {exc}"
-        ) from exc
 
 
 @router.post("/graphqlitedb-clone-from-neo4j", response_model=GraphQLiteCloneResponse)

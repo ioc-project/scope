@@ -14,12 +14,13 @@ from neo4j.exceptions import ServiceUnavailable
 from scope.api import app
 from scope.api.api_lite.endpoints import (
     applications,
-    graphqlitedb,
+    helpers,
     metrics,
     sessions,
     ui,
 )
 from scope.connectors import graphqlite as graphqlite_connector
+from scope.connectors.graphqlite_cypher import translate
 from scope.dependencies import get_neo4j_db, get_redis
 
 LITE = "/api/lite"
@@ -157,7 +158,7 @@ class _FakeNeo4j:
 def graphqlite_db(tmp_path):
     connector = graphqlite_connector.GraphQLiteConnector(tmp_path / "graph.db")
     connector.connect()
-    app.dependency_overrides[graphqlitedb._graphqlite] = lambda: connector
+    app.dependency_overrides[helpers.graphqlite_db] = lambda: connector
     yield connector
     app.dependency_overrides.clear()
     connector.close()
@@ -224,3 +225,102 @@ def test_graphqlite_clone_failure_keeps_previous_content(graphqlite_db):
     response = TestClient(app).post(f"{LITE}/graphqlitedb-clone-from-neo4j")
     assert response.status_code == 503
     assert graphqlite_db.list_session_ids() == ["s1"]
+
+
+def test_lite_ui_routes_read_the_graphqlite_database(graphqlite_db):
+    def _no_neo4j():
+        raise AssertionError("the lite UI routes must not read Neo4j")
+
+    app.dependency_overrides[get_neo4j_db] = _no_neo4j
+    app.dependency_overrides[get_redis] = lambda: fakeredis.FakeRedis()
+    graphqlite_db.execute_command(
+        "CREATE (:MAS {id: 'app1'})<-[:executesSession]-"
+        "(:Session {sessionId: 's1', startTime: 1700000000.0})"
+    )
+    api = TestClient(app)
+
+    applications_ = api.get(f"{LITE}/ui/applications").json()["applications"]
+    assert [a["applicationName"] for a in applications_] == ["app1"]
+    response = api.get(f"{LITE}/applications/app1/sessions_with_stateful_eval")
+    assert [s["sessionId"] for s in response.json()["sessionList"]] == ["s1"]
+    assert api.get(f"{LITE}/sessions/s1/cognition-protocols").status_code == 200
+    # Found through an OPTIONAL MATCH with a parameter map, which GraphQLite ignores unless translated.
+    assert api.get(f"{LITE}/sessions/s9/cognition-protocols").status_code == 404
+
+
+# ── Neo4j Cypher on GraphQLite ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (
+            "MATCH (a) CALL (a) { MATCH (a)-->(b) RETURN count(b) AS n } RETURN n",
+            "MATCH (a) CALL { WITH a MATCH (a)-->(b) RETURN count(b) AS n } RETURN n",
+        ),
+        ("CALL () { RETURN 1 AS x } RETURN x", "CALL { RETURN 1 AS x } RETURN x"),
+        (
+            "MATCH (s) WITH s.t AS t WHERE t > 1 ORDER BY t RETURN t",
+            "MATCH (s) WITH s.t AS t WHERE t > 1 WITH * ORDER BY t RETURN t",
+        ),
+        (
+            "OPTIONAL MATCH (s:Session {sessionId: $sid}) RETURN s",
+            "OPTIONAL MATCH (s:Session) WHERE s.sessionId = $sid RETURN s",
+        ),
+        (
+            "OPTIONAL MATCH (r)-[:measures]->(s), (r)-[:ofMetricType]->(m) "
+            "WHERE m.name = 'Cost' RETURN r",
+            "OPTIONAL MATCH (s)<-[:measures]-(r)-[:ofMetricType]->(m) "
+            "WHERE (m.name = 'Cost') RETURN r",
+        ),
+        (
+            "CALL { WITH id MATCH (s {id: id}) RETURN [v IN collect(s.v) WHERE v > 1] AS l } RETURN l",
+            "CALL { WITH id MATCH (s {id: id}) WITH collect(s.v) AS __gqlite_agg0 "
+            "RETURN [v IN __gqlite_agg0 WHERE v > 1] AS l } RETURN l",
+        ),
+        # Left as they are: a named path, unrelated patterns, a property called like a keyword.
+        (
+            "OPTIONAL MATCH p = (a)-->(b), (c)-->(d) WHERE a.x = 1 RETURN p",
+            "OPTIONAL MATCH p = (a)-->(b), (c)-->(d) WHERE a.x = 1 RETURN p",
+        ),
+        (
+            "OPTIONAL MATCH (a)-->(b), (c)-->(d) WHERE a.x = 1 RETURN a",
+            "OPTIONAL MATCH (a)-->(b), (c)-->(d) WHERE a.x = 1 RETURN a",
+        ),
+        (
+            "MATCH (n) RETURN n.limit AS limit ORDER BY limit",
+            "MATCH (n) RETURN n.limit AS limit ORDER BY limit",
+        ),
+    ],
+)
+def test_translate_rewrites_only_what_graphqlite_cannot_run(query, expected):
+    assert " ".join(translate(query).split()) == expected
+
+
+def test_neo4j_cypher_gives_the_neo4j_answer_on_graphqlite(graphqlite_db):
+    graphqlite_db.execute_command(
+        "CREATE (:MAS {id: 'app1'})<-[:executesSession]-(s:Session {sessionId: 's1'})"
+        "<-[:measures]-(:MetricResult {result: 2})-[:ofMetricType]->(:Metric {name: 'Cost'})"
+    )
+    graphqlite_db.execute_command(
+        "MATCH (m:MAS {id: 'app1'}) CREATE (m)<-[:executesSession]-(s:Session {sessionId: 's2'})"
+        "<-[:measures]-(:MetricResult {result: 9})-[:ofMetricType]->(:Metric {name: 'Latency'})"
+    )
+
+    assert graphqlite_db.execute(
+        "MATCH (s:Session) OPTIONAL MATCH (r:MetricResult)-[:measures]->(s), "
+        "(r)-[:ofMetricType]->(m:Metric) WHERE m.name = 'Cost' "
+        "RETURN s.sessionId AS sid, collect(r.result) AS costs ORDER BY sid"
+    ) == [{"sid": "s1", "costs": [2]}, {"sid": "s2", "costs": []}]
+    assert graphqlite_db.execute(
+        "UNWIND ['s1', 's2'] AS id CALL { WITH id MATCH (s:Session {sessionId: id})"
+        "<-[:measures]-(r:MetricResult) RETURN [v IN collect(r.result) WHERE v > 5] AS big } "
+        "RETURN id, big ORDER BY id"
+    ) == [{"id": "s1", "big": []}, {"id": "s2", "big": [9]}]
+    assert graphqlite_db.execute(
+        "MATCH (m:MAS) CALL (m) { MATCH (m)<-[:executesSession]-(s) RETURN count(s) AS n } "
+        "RETURN n"
+    ) == [{"n": 2}]
+    assert graphqlite_db.execute(
+        "MATCH (s:Session) WITH s.sessionId AS id WHERE id <> 'x' ORDER BY id DESC RETURN id"
+    ) == [{"id": "s2"}, {"id": "s1"}]

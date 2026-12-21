@@ -139,10 +139,12 @@ class LocalClient(
     @property
     def _dialect(self) -> Dialect:
         """Infer the SQL dialect from the connector type."""
+        from scope.connectors.graphqlite import GraphQLiteConnector
         from scope.connectors.neo4j import Neo4JConnector
         from scope.connectors.sqlalchemy import SQLAlchemyConnector
 
-        if isinstance(self.db, Neo4JConnector):
+        # GraphQLite speaks Cypher, so it shares the Neo4j query builders.
+        if isinstance(self.db, (Neo4JConnector, GraphQLiteConnector)):
             return Dialect.NEO4J
         if isinstance(self.db, SQLAlchemyConnector):
             url = getattr(self.db, "_url", "")

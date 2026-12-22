@@ -624,9 +624,17 @@ export interface SessionMetrics {
   metrics: SessionMetricsItem[];
 }
 
+/** Layers of the anomaly detection besides the metrics. */
+export type AnomalyLayer = 'text' | 'graph';
+
 export interface OutlierSession {
   sessionId: string;
+  /** Metrics on which the session is unusual. */
   metrics: OutlierMetric[];
+  /** Layers (the output text, the execution graph) in which it is unusual as well. */
+  layers?: AnomalyLayer[];
+  /** How anomalous the session is, all layers together (higher is more anomalous). */
+  score?: number;
 }
 
 export interface OutlierMetric {

@@ -50,6 +50,19 @@ class AnomalyDetector(ABC):
             )
         self.model = self._models[self.model_name](**kwargs)
 
+    def _scores_and_threshold(self) -> tuple[list[float], float | None]:
+        """Anomaly score of each sample the model was just fitted on (higher: more anomalous), and
+        the score above which a sample is an outlier. Empty when the model cannot tell."""
+        model = self.model
+        try:
+            if hasattr(model, "negative_outlier_factor_"):  # LocalOutlierFactor
+                raw = model.negative_outlier_factor_
+            else:
+                raw = model.score_samples(self._fitted_on)
+            return [float(-v) for v in raw], float(-model.offset_)
+        except Exception:  # not fitted, or a model without scores
+            return [], None
+
     @abstractmethod
     def detect_outliers(self, data: Any) -> AnomalyDetectionResult:
         """

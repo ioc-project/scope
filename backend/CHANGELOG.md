@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Anomaly detection looks at the metrics and the layers together.** A group's outlier sessions are no longer the
+  ones a per-metric `EllipticEnvelope` flags (which flags a share of the sessions of every metric, 10% by default,
+  however normal they are). The metrics are scored together with robust z-scores, the text and graph layers are
+  calibrated the same way, and the layers are fused; a session is flagged only when a group of noise of the same
+  size would rarely have one so unusual, so a clean group flags nothing. The reports keep their shape (one per metric,
+  one for the text, one for the graph) and add `fused_scores` and `layer_evidence` to their metadata; their outliers
+  are the anomalous sessions and the metrics and layers behind them. The text and graph detectors return their scores.
+  `GET /semanticgroups/{id}/anomaly_report` now also returns the text and graph reports. Set the `metric` layer's
+  model to `elliptic_envelop` to keep the previous detection.
+
 ### Added
 
 - **The conversation of a session carries the detections and risks found at each call.** Every turn and sub-call of

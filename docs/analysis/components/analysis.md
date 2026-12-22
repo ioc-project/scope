@@ -67,6 +67,10 @@ print(result.outliers_values, result.outliers_indices)
 - `MetricAnomalyDetector` — outliers over a `List[float]`.
 - `TextualAnomalyDetector` — outliers over textual data.
 - `GraphAnomalyDetector` — outliers over `networkx` graphs.
+- `MultivariateMetricAnomalyDetector` — outliers over several metrics at once (`dem.anomaly.robust_multivariate`):
+  robust z-scores, scored together and calibrated so that a clean group flags nothing, instead of a share
+  of its sessions in every metric. `detect_group_anomalies` (`dem.anomaly.fused_detection`) fuses it with the text
+  and graph layers into the reports the anomaly detection writes.
 
 ### Consistency (`dem.consistency`)
 

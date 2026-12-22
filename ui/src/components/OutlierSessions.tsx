@@ -8,12 +8,17 @@ import { CreateTableInstance, EmptyState, TableProps, TagBackgroundColorVariants
 import { useMemo, useState } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { format } from 'date-fns';
-import { OutlierSession, Unit } from '@/types/scope.type';
+import { AnomalyLayer, OutlierSession, Unit } from '@/types/scope.type';
 import { Dayjs } from 'dayjs';
 import { GLOBAL_BACKGROUND_COLOR } from '@/common/styles';
 import { OutlierMetricsTable, Tags } from '@/components';
 
 type MRT_ColumnDefList = TableProps<OutlierSession>['columns'];
+
+const ANOMALY_LAYER_LABELS: Record<AnomalyLayer, string> = {
+  text: 'Output text',
+  graph: 'Execution graph'
+};
 
 interface OutlierSessionsProps {
   data: OutlierSession[];
@@ -40,6 +45,7 @@ export const OutlierSessions = ({
   defaultHiddenColumns = [],
   title
 }: OutlierSessionsProps) => {
+  const hasScores = data?.some((session) => session.score !== undefined);
   const [columnVisibility, setColumnVisibility] = useState<MRT_VisibilityState>({
     id: false,
     ...defaultHiddenColumns.reduce((acc: Record<string, boolean>, column) => {
@@ -72,11 +78,26 @@ export const OutlierSessions = ({
         }
       },
       {
+        accessorKey: 'score',
+        header: 'Anomaly score',
+        size: 140,
+        // Only shown when the detection gave one: older reports have none.
+        accessorFn: ({ score }) => <Typography variant={'body2'}>{score === undefined ? '' : score.toFixed(1)}</Typography>,
+        sortingFn: (rowA, rowB) => (rowA.original.score ?? 0) - (rowB.original.score ?? 0)
+      },
+      {
         accessorKey: 'metrics',
         header: 'Outlier Metrics',
-        accessorFn: ({ metrics }) => {
+        accessorFn: ({ metrics, layers }) => {
           return (
-            <Tags tags={metrics.map((metric) => ({ name: metric.metricName, color: TagBackgroundColorVariants.AccentAWeak }))} minDisplayed={2} />
+            <Tags
+              tags={[
+                // The layers besides the metrics in which the session is unusual
+                ...(layers ?? []).map((layer) => ({ name: ANOMALY_LAYER_LABELS[layer], color: TagBackgroundColorVariants.AccentGWeak })),
+                ...metrics.map((metric) => ({ name: metric.metricName, color: TagBackgroundColorVariants.AccentAWeak }))
+              ]}
+              minDisplayed={2}
+            />
           );
         }
       }
@@ -102,7 +123,7 @@ export const OutlierSessions = ({
     enableColumnResizing: true,
     renderEmptyRowsFallback: () => <EmptyState title={'No Sessions'} description={'Try adjusting your filters'} />,
 
-    state: { columnVisibility },
+    state: { columnVisibility: { ...columnVisibility, score: Boolean(hasScores) && columnVisibility.score !== false } },
     onColumnVisibilityChange: setColumnVisibility,
 
     titleExtension: showDateInterval ? (

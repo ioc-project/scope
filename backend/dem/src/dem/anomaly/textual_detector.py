@@ -70,9 +70,13 @@ class TextualAnomalyDetector(AnomalyDetector):
         inliers_values = [embeddings[i] for i in inliers_indices]
         outliers_values = [embeddings[i] for i in outliers_indices]
 
+        self._fitted_on = embeddings_np
+        scores, threshold = self._scores_and_threshold()
         return AnomalyDetectionResult(
             inliers_indices=inliers_indices,
             inliers_values=inliers_values,
             outliers_indices=outliers_indices,
             outliers_values=outliers_values,
+            scores=scores,
+            threshold=threshold,
         )

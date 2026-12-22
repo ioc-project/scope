@@ -14,18 +14,19 @@ import {
   useTheme
 } from '@mui/material';
 import { ApplicationCard } from '@/components';
-import { ApplicationWithStatefulEval } from '@/types/scope.type';
+import { ApplicationWithCognitiveCounts } from '@/types/scope.type';
+import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import {
   useApplications,
   useApplicationListSummaryMetrics,
-  useApplicationsWithStatefulEval
+  useApplicationsDetectionsAndRisks
 } from '@/api/scopeApi';
 import {
   RepositorySortOption,
   RepositorySortOptionLabel
 } from '@/common/constants';
 import { SearchInput, Spinner } from '@open-ui-kit/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   computeOverallPerformance,
   computeOverallQuality,
@@ -42,15 +43,17 @@ export const ApplicationsGrid = () => {
     isLoading: applicationsLoading
   } = useApplications();
   const [queryFilter, setQueryFilter] = useState('');
-  const [applications, setApplications] = useState<
-    ApplicationWithStatefulEval[]
-  >([]);
 
-  const {
-    data: statefulEvalData,
-    error: statefulEvalError,
-    isLoading: statefulEvalLoading
-  } = useApplicationsWithStatefulEval();
+  const cognitiveObservabilityEnabled = useFeatureFlag(
+    'cognitive_observability'
+  );
+  // Detections and risks fill in as they arrive: the page does not wait for them.
+  const cognitiveCounts = useApplicationsDetectionsAndRisks(
+    applicationsData?.applications?.map(
+      (application) => application.applicationName
+    ) ?? [],
+    cognitiveObservabilityEnabled
+  );
 
   const applicationListSummaryMetrics = useApplicationListSummaryMetrics(
     applicationsData?.applications?.map(
@@ -80,62 +83,34 @@ export const ApplicationsGrid = () => {
     return scores;
   }, [applicationListSummaryMetrics]);
 
-  const statefulEvalByApp = useMemo(() => {
-    if (statefulEvalLoading || !statefulEvalData) return {};
-
-    const map: Record<string, { fatal: number; minor: number }> = {};
-    for (const entry of statefulEvalData) {
-      map[entry.applicationName] = {
-        fatal: entry.totalFatal,
-        minor: entry.totalMinor
-      };
-    }
-    return map;
-  }, [statefulEvalLoading, statefulEvalData]);
-
   const theme = useTheme();
 
-  useEffect(() => {
-    if (applicationsData?.applications?.length) {
-      const enriched = (applicationsData.applications ?? []).map(
-        (application) => {
-          const totals = statefulEvalByApp[application.applicationName];
+  const applications = useMemo<ApplicationWithCognitiveCounts[]>(
+    () =>
+      (applicationsData?.applications ?? [])
+        .map((application) => {
+          const counts = cognitiveCounts[application.applicationName];
           return {
             ...application,
-            fatalFailures: totals?.fatal ?? 0,
-            minorFailures: totals?.minor ?? 0
+            detections: counts?.detections ?? null,
+            risks: counts?.risks ?? null
           };
-        }
-      );
+        })
+        .filter((application) =>
+          application.applicationName
+            .toLowerCase()
+            .includes(queryFilter.toLowerCase())
+        )
+        .sort((a, b) => {
+          const delta =
+            (parseTimestamp(b.timestamp)?.getTime() ?? 0) -
+            (parseTimestamp(a.timestamp)?.getTime() ?? 0);
+          return sortBy === RepositorySortOption.mostRecent ? delta : -delta;
+        }),
+    [applicationsData?.applications, queryFilter, sortBy, cognitiveCounts]
+  );
 
-      setApplications(
-        (enriched as ApplicationWithStatefulEval[])
-          .filter((application) =>
-            application.applicationName
-              .toLowerCase()
-              .includes(queryFilter.toLowerCase())
-          )
-          .sort((a, b) => {
-            if (sortBy === RepositorySortOption.mostRecent) {
-              return (
-                (parseTimestamp(b.timestamp)?.getTime() ?? 0) -
-                (parseTimestamp(a.timestamp)?.getTime() ?? 0)
-              );
-            }
-            return (
-              (parseTimestamp(a.timestamp)?.getTime() ?? 0) -
-              (parseTimestamp(b.timestamp)?.getTime() ?? 0)
-            );
-          })
-      );
-    }
-  }, [applicationsData?.applications, queryFilter, sortBy, statefulEvalByApp]);
-
-  if (
-    applicationsLoading ||
-    statefulEvalLoading ||
-    applicationListSummaryMetricsLoading
-  ) {
+  if (applicationsLoading || applicationListSummaryMetricsLoading) {
     return (
       <Stack
         alignItems={'center'}
@@ -147,11 +122,7 @@ export const ApplicationsGrid = () => {
     );
   }
 
-  if (
-    applicationsError ||
-    statefulEvalError ||
-    applicationListSummaryMetricsError
-  ) {
+  if (applicationsError || applicationListSummaryMetricsError) {
     return <>An error occurred!</>;
   }
   return (

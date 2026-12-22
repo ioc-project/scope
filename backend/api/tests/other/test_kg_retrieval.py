@@ -404,3 +404,122 @@ def test_fetch_survives_a_failing_owners_query() -> None:
 
     result = SCOPEKGProvider(db=Failing()).fetch("session-1", None)
     assert result["tool_spans"] and "agentCallId" not in result["tool_spans"][0]
+
+
+class SymbolicConnector(PartialConversationConnector):
+    """A session whose raw first and last State are noisy, and that the symbolic extractor processed."""
+
+    def execute(self, query: str, params: dict):
+        if "hasInitialState]->(initial:State)" in query and "Session" in query:
+            return [
+                {
+                    "input": '[{"role": "system", "content": "You are a router"}, {"role": "user", "content": "route?"}]',
+                    "output": '{"messages": [{"type": "ai", "content": "Done."}]}',
+                }
+            ]
+        if ":Goal" in query and "answers" in query:
+            return [
+                {
+                    "goal_id": "g1",
+                    "goal_text": "Find the fastest route from Paris to Lyon",
+                    "success_criteria": ["gives a duration", "names the route"],
+                    "goal_status": "achieved",
+                    "claim_id": "c1",
+                    "claim_text": "The fastest route is the A6 and takes 4h35.",
+                    "claim_force": "assertive",
+                },
+                {
+                    "goal_id": "g1",
+                    "goal_text": "Find the fastest route from Paris to Lyon",
+                    "success_criteria": ["gives a duration", "names the route"],
+                    "goal_status": "achieved",
+                    "claim_id": "c2",
+                    "claim_text": "Now I will check the traffic.",
+                    "claim_force": "committing",
+                },
+            ]
+        return super().execute(query, params)
+
+
+def _fetch(connector):
+    return SCOPEKGProvider(db=connector).fetch(
+        "sess", requirements=type("Req", (), {"retrieval": None})()
+    )
+
+
+def test_fetch_uses_the_goal_and_the_answer_claims_of_the_symbolic_layer() -> None:
+    result = _fetch(SymbolicConnector())
+
+    assert result["input_text"] == "Find the fastest route from Paris to Lyon"
+    assert result["output_text"] == "The fastest route is the A6 and takes 4h35."
+    assert result["conversation_data"] == {
+        "query": result["input_text"],
+        "response": result["output_text"],
+    }
+    assert result["goal_success_criteria"] == ["gives a duration", "names the route"]
+    assert result["goal_status"] == "achieved"
+    assert result["answer_claims"] == ["The fastest route is the A6 and takes 4h35."]
+    # the raw States stay available
+    assert "You are a router" in result["raw_input_text"]
+    assert result["raw_output_text"].startswith('{"messages"')
+
+
+def test_fetch_keeps_the_raw_conversation_without_symbolic_state() -> None:
+    result = _fetch(PartialConversationConnector())
+
+    assert result["input_text"] == "What is 2+2?"
+    assert result["output_text"] == "4"
+    assert result["goal"] == ""
+    assert result["answer_claims"] == []
+
+
+def test_fetch_keeps_the_raw_conversation_when_the_symbolic_query_fails() -> None:
+    class Failing(SymbolicConnector):
+        def execute(self, query: str, params: dict):
+            if ":Goal" in query:
+                raise RuntimeError("boom")
+            return super().execute(query, params)
+
+    result = _fetch(Failing())
+
+    assert "You are a router" in result["input_text"]
+
+
+def test_fetch_can_ignore_the_symbolic_layer(monkeypatch) -> None:
+    monkeypatch.setenv("SCOPE_METRICS_SYMBOLIC_TEXT", "0")
+
+    result = _fetch(SymbolicConnector())
+
+    assert "You are a router" in result["input_text"]
+    assert result["goal"] == ""
+
+
+def test_a_goal_that_nothing_answers_only_replaces_the_input() -> None:
+    class NoAnswer(SymbolicConnector):
+        def execute(self, query: str, params: dict):
+            if ":Goal" in query:
+                return [
+                    {"goal_id": "g1", "goal_text": "Book a flight", "claim_text": None}
+                ]
+            return super().execute(query, params)
+
+    result = _fetch(NoAnswer())
+
+    assert result["input_text"] == "Book a flight"
+    assert result["output_text"].startswith('{"messages"')
+
+
+def test_announcing_claims_are_kept_when_they_are_all_there_is() -> None:
+    from scope.providers.kg import summarize_goal_and_answer
+
+    summary = summarize_goal_and_answer(
+        [
+            {
+                "goal_text": "g",
+                "claim_text": "I will look into it.",
+                "claim_force": "committing",
+            }
+        ]
+    )
+
+    assert summary["claims"] == ["I will look into it."]

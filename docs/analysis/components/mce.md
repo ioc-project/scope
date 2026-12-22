@@ -191,6 +191,18 @@ If the repair call does not give a score either, or an input is missing (an empt
 call without output), the metric **fails**: the result carries an `error` and is not persisted. It is
 never stored as a score of 0.
 
+### What the metrics read as input and output
+
+For a session, `input_text` and `output_text` (and so the `User:` / `Assistant:` conversation the judges see)
+come from the neurosymbolic layer when the symbolic extractor ran on it: the `Goal` of the session is the input,
+and the claims that `answers` the goal are the output (the announcing ones, such as "Now I will check the
+traffic", are left out). The raw first and last State, which can hold the system prompt, message envelopes and
+serialized JSON, are used only for sessions without symbolic state, and stay in the context as `raw_input_text`
+and `raw_output_text`. `SCOPE_METRICS_SYMBOLIC_TEXT=0` turns this off.
+
+`Groundedness` is only the native metric: it judges the final answer against the tool calls of the session
+(arguments and outputs), claim by claim when the claims of the answer are known. It needs no list of facts.
+
 ### Evaluation cost
 
 Every LLM call a metric makes is counted. The result's `metadata` carries `evaluation_model`,

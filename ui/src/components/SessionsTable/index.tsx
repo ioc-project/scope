@@ -7,8 +7,11 @@ import { useMemo, useState } from 'react';
 import { Session, CompletedSessions } from '@/types/scope.type';
 import {
   useApplicationSessionsWithStatefulEval,
-  useSessionsWithCognitionProtocols
+  useSessionsWithCognitionProtocols,
+  useSessionsWithCognitiveObservability
 } from '@/api/scopeApi';
+import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { countDetectionsAndRisks } from '@/utils/cognitiveCounts';
 import { hasCognitionProtocol } from '../CognitionProtocolsSummary/utils';
 import { SessionsTable } from './SessionsTable.tsx';
 import { Button, Stack, SxProps, Typography, useTheme } from '@mui/material';
@@ -94,6 +97,29 @@ export const SessionsTableWrapper = ({
     debouncedEndDate ?? undefined
   );
 
+  // Cognitive detections and risks of the sessions of the same interval. Like the
+  // protocols, they only enrich the table.
+  const cognitiveObservabilityEnabled = useFeatureFlag(
+    'cognitive_observability'
+  );
+  const { data: cognitiveData } = useSessionsWithCognitiveObservability(
+    cognitiveObservabilityEnabled
+      ? (applicationId ?? applicationIdFromParams ?? '')
+      : '',
+    debouncedStartDate ?? undefined,
+    debouncedEndDate ?? undefined
+  );
+  const cognitiveCountsBySessionId = useMemo(
+    () =>
+      new Map(
+        (cognitiveData?.sessions ?? []).map((session) => [
+          session.sessionId,
+          countDetectionsAndRisks([session]) ?? { detections: 0, risks: 0 }
+        ])
+      ),
+    [cognitiveData?.sessions]
+  );
+
   // Session id -> protocols, only for the sessions with a protocol enabled or activated.
   const cognitionProtocolsBySessionId = useMemo(() => {
     const protocolSessions = (cognitionProtocolsData?.sessions ?? []).filter(
@@ -115,7 +141,12 @@ export const SessionsTableWrapper = ({
         ...rawSession,
         cognitionProtocols: cognitionProtocolsBySessionId.get(
           rawSession.sessionId
-        )
+        ),
+        cognitiveDetections: cognitiveCountsBySessionId.get(
+          rawSession.sessionId
+        )?.detections,
+        cognitiveRisks: cognitiveCountsBySessionId.get(rawSession.sessionId)
+          ?.risks
       };
       const statefulEval = (session as any).statefulEval;
       if (!statefulEval) return session as CompletedSessions;
@@ -160,17 +191,17 @@ export const SessionsTableWrapper = ({
           )
         : sessions;
 
-    const sessionsWithStatefulEvalFilteredByAgent: CompletedSessions[] =
-      agentId
-        ? (sessionsWithStatefulEvalFiltered.filter((session) =>
-            session.agents?.some((agent) => agent === agentId)
-          ) ?? [])
-        : sessionsWithStatefulEvalFiltered;
+    const sessionsWithStatefulEvalFilteredByAgent: CompletedSessions[] = agentId
+      ? (sessionsWithStatefulEvalFiltered.filter((session) =>
+          session.agents?.some((agent) => agent === agentId)
+        ) ?? [])
+      : sessionsWithStatefulEvalFiltered;
 
     return sessionsWithStatefulEvalFilteredByAgent;
   }, [
     sessionsData?.sessionList,
     cognitionProtocolsBySessionId,
+    cognitiveCountsBySessionId,
     filteredSessionIds,
     agentId
   ]);
@@ -210,11 +241,21 @@ export const SessionsTableWrapper = ({
         showDateInterval={showDateInterval}
       />
       {hasMore && (
-        <Stack direction="row" alignItems="center" justifyContent="center" gap="12px">
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="center"
+          gap="12px"
+        >
           <Typography variant="body2">
             Showing the latest {sessionsData?.sessionList.length} sessions
           </Typography>
-          <Button size="small" variant="outlined" onClick={loadMore} disabled={isLoadingMore}>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={loadMore}
+            disabled={isLoadingMore}
+          >
             {isLoadingMore ? 'Loading…' : 'Load more'}
           </Button>
         </Stack>

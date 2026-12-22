@@ -30,6 +30,9 @@ export const AgentCard = ({ agent }: AgentCardProps) => {
   const navigate = useNavigate();
   const { applicationId } = useParams();
   const statefulEvalEnabled = useFeatureFlag('stateful_eval');
+  const cognitiveObservabilityEnabled = useFeatureFlag(
+    'cognitive_observability'
+  );
   const agentDetailsPath = PATHS.agent
     .replace(':applicationId', encodeURIComponent(applicationId ?? ''))
     .replace(':agentId', encodeURIComponent(agent.id ?? ''));
@@ -145,10 +148,10 @@ export const AgentCard = ({ agent }: AgentCardProps) => {
             </Stack>
           )}
 
-          {statefulEvalEnabled && (
+          {cognitiveObservabilityEnabled && (
             <Stack direction={'row'} gap={'8px'}>
               <WidgetCard
-                tooltip={`${agent.fatalErrors} occurences of fatal failures across Intent Recognition, Relevancy, and Groundedness.`}
+                tooltip={'Detections: cognitive failures that happened at this agent\'s calls in the selected period.'}
                 content={
                   <Stack
                     direction={'column'}
@@ -170,10 +173,10 @@ export const AgentCard = ({ agent }: AgentCardProps) => {
                         color: theme.palette.vars.negativeIconDefault
                       }}
                     >
-                      {agent.fatalErrors}
+                      {agent.detections ?? '-'}
                     </Typography>
                     <Typography variant="caption" sx={{ textAlign: 'center' }}>
-                      Fatal
+                      Cognitive Detections
                     </Typography>
                   </Stack>
                 }
@@ -183,7 +186,7 @@ export const AgentCard = ({ agent }: AgentCardProps) => {
                 }}
               />
               <WidgetCard
-                tooltip={`${agent.minorErrors} occurences of minor failures across Intent Recognition, Relevancy, and Groundedness.`}
+                tooltip={'Risks: cognitive failures that could happen at this agent\'s calls in the selected period.'}
                 content={
                   <Stack
                     direction={'column'}
@@ -205,10 +208,10 @@ export const AgentCard = ({ agent }: AgentCardProps) => {
                         color: theme.palette.vars.warningIconDefault
                       }}
                     >
-                      {agent.minorErrors}
+                      {agent.risks ?? '-'}
                     </Typography>
                     <Typography variant="caption" sx={{ textAlign: 'center' }}>
-                      Minor
+                      Cognitive Risks
                     </Typography>
                   </Stack>
                 }

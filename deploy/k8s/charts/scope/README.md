@@ -119,7 +119,9 @@ helm upgrade -i -n scope scope charts/scope \
 ```
 
 While enabled, the extractor's input queue, `new_session_to_symbolic_extractor`, is added to the norm worker's output
-queues, and the detection's, `new_session_to_failure_detection`, to the extractor's. `workers.failure-detection.failures`
+queues, and the detection's, `new_session_to_failure_detection`, to the extractor's. The metrics worker's,
+`new_session_to_mce`, is added to the extractor's too, instead of the norm worker's, so that the metrics read the goal and
+the answer claims it extracted; with the extractor disabled, the norm worker feeds the metrics directly. `workers.failure-detection.failures`
 lists the failure codes to report (empty: all) and `workers.symbolic-extractor.sameClaims` turns the embedding
 comparison of claims on or off. The extractor's other settings are `llmConcurrency` (LLM requests in flight at the same
 time, for all its sessions together; it only changes the time), `factClaimsPerRequest` (claims of one tool result judged

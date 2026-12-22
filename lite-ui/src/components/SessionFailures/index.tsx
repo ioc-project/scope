@@ -9,7 +9,8 @@ import { Stack, Typography } from '@mui/material';
 import { useSessionsWithCognition } from '@/api/scopeApi';
 import { useTimeRangeStore } from '@/store';
 import { useDebouncedValue } from '@/utils';
-import { SessionFailureList } from '../SessionFailureList';
+import { SessionFailureGroups } from '../SessionFailureGroups';
+import { failureGroups } from '@/utils/sessionFailures';
 
 // The cognitive failures the failure detection found in the session (the
 // application and the session come from the route). Nothing is shown when it
@@ -34,12 +35,16 @@ export const SessionFailures = () => {
 
   if (failures.length === 0) return null;
 
+  const groups = failureGroups(failures);
+  const detections = groups.reduce((sum, group) => sum + group.detections, 0);
+  const risks = groups.reduce((sum, group) => sum + group.risks, 0);
+
   return (
     <Stack gap={'8px'}>
       <Typography
         variant={'h6'}
-      >{`Failures detected (${failures.length})`}</Typography>
-      <SessionFailureList failures={failures} />
+      >{`Failures detected (${detections} detections, ${risks} risks)`}</Typography>
+      <SessionFailureGroups failures={failures} />
     </Stack>
   );
 };

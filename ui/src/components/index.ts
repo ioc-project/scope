@@ -53,8 +53,7 @@ export * from './StaticTopology';
 export * from './GenericGraph';
 export * from './LiveTopology';
 export * from './LiveSessionDetails';
-export * from './CognitiveFailuresBanner';
-export * from './CognitiveFailuresList';
+export * from './SessionCognitiveFailures';
 export * from './ScoreSeverityBadgeLabel';
 export * from './CognitionProtocolsSummary';
 

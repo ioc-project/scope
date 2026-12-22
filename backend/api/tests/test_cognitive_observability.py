@@ -109,3 +109,26 @@ def test_cognitive_failures_count_every_finding():
         )
         == []
     )
+
+
+def test_agent_cognitive_counts_map_the_rows_and_query_the_application():
+    from scope.client.applications import _get_application_agents_cognitive_counts
+
+    db = _StubDB(
+        [
+            {"agent": "planner", "detections": 3, "risks": 1},
+            {"agent": "coder", "detections": 0, "risks": 2},
+            {"agent": None, "detections": 9, "risks": 9},
+        ]
+    )
+    response = _get_application_agents_cognitive_counts(
+        db, Dialect.NEO4J, application_id="app", start_time="10", end_time="20"
+    )
+    assert [(a.agent, a.detections, a.risks) for a in response.agents] == [
+        ("planner", 3, 1),
+        ("coder", 0, 2),
+    ]
+    query, params = db.calls[0]
+    assert params["application_id"] == "app"
+    assert (params["start_epoch"], params["end_epoch"]) == (10.0, 20.0)
+    assert ":atCall" in query and ":executesAgent" in query

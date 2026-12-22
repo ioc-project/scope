@@ -400,6 +400,27 @@ def fetch_conversation_query(session_id: str) -> QueryPair:
     return query, {"session_id": session_id}
 
 
+def fetch_session_goal_and_answer_query(session_id: str) -> QueryPair:
+    """The goal of a session and the claims that answer it, as the neurosymbolic layer extracted them.
+
+    One row per (goal, answer claim); a goal nothing answers gives one row with no claim. A session
+    the symbolic extractor has not processed gives no row.
+    """
+    query = """
+    MATCH (g:Goal {sessionId: $session_id})
+    OPTIONAL MATCH (c:Claim {sessionId: $session_id})-[:answers]->(g)
+    RETURN g.id AS goal_id,
+           g.goalText AS goal_text,
+           g.successCriteria AS success_criteria,
+           g.status AS goal_status,
+           c.id AS claim_id,
+           c.claimText AS claim_text,
+           c.claimForce AS claim_force
+    ORDER BY goal_id, claim_id
+    """
+    return query, {"session_id": session_id}
+
+
 def fetch_call_content_and_names_query(call_ids: list[str]) -> QueryPair:
     """Batch-fetch, for a list of call-node ids of any ExecutionElement type,
     their own initial/final State content plus their structural node's name

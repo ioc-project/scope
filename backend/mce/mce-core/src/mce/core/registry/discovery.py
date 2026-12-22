@@ -546,20 +546,6 @@ def _discover_deepeval_metrics() -> list[Metric]:
                 },
             ),
             DeepEvalMetricWrapper(
-                "Groundedness",
-                {
-                    "requirements": {
-                        "aggregation_level": "span",
-                        "attachment_point": "mas:LLMCall",
-                        "required_input_parameters": [
-                            "input_text",
-                            "output_text",
-                            "retrieval_context",
-                        ],
-                    }
-                },
-            ),
-            DeepEvalMetricWrapper(
                 "RoleAdherence",
                 {
                     "requirements": {

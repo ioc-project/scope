@@ -9,8 +9,7 @@ import { useCallback, useMemo } from 'react';
 import { SessionLatentSpace } from './SessionLatentSpace';
 import { transformLatentSpaceResponse } from '@/utils/latentSpace';
 import {
-  CognitiveFailuresBanner,
-  CognitiveFailuresList,
+  SessionCognitiveFailures,
   WidgetCard,
   MetricSelectorDropdown,
   useMetricSelector,
@@ -25,7 +24,6 @@ import {
   useSessionsWithCognitiveObservability,
   useSessionStatefulEval
 } from '@/api/scopeApi';
-import { useTimeRangeStore } from '@/store';
 import { compareFailures } from '@/common/cognitiveFailureConfidence';
 import { Spinner } from '@open-ui-kit/core';
 import { metricCatalog } from '@/common';
@@ -49,27 +47,27 @@ export const SessionAnalysisTab = () => {
 
   // The cognitive failures of the session. Without the feature flag the
   // application id is empty, which disables the request.
-  const { startDate, endDate } = useTimeRangeStore();
   const {
     data: cognitiveSessions,
     isLoading: isCognitiveFailuresLoading,
     isError: isCognitiveFailuresError
   } = useSessionsWithCognitiveObservability(
     cognitiveObservabilityEnabled ? (applicationId ?? '') : '',
-    startDate,
-    endDate,
+    // No time range: the session is looked up by its id, whatever its age
+    undefined,
+    undefined,
     sessionId
   );
 
-  // Undefined while the session has no data. Highest confidence first.
+  // Undefined until the response arrives. Highest confidence first.
   const cognitiveFailures = useMemo(() => {
-    const session = cognitiveSessions?.sessions?.find(
+    if (!cognitiveSessions) return undefined;
+    // A session the response does not list has no failure to show.
+    const session = cognitiveSessions.sessions?.find(
       (s) => s.sessionId === sessionId
     );
-    return session
-      ? [...(session.cognitiveFailures ?? [])].sort(compareFailures)
-      : undefined;
-  }, [cognitiveSessions?.sessions, sessionId]);
+    return [...(session?.cognitiveFailures ?? [])].sort(compareFailures);
+  }, [cognitiveSessions, sessionId]);
 
   const {
     data: latentSpaceResponse,
@@ -208,14 +206,16 @@ export const SessionAnalysisTab = () => {
   }
 
   return (
-    <Stack direction={'row'}>
+    <Stack direction={'row'} gap={'24px'}>
       <Stack
         direction={'column'}
         gap={'32px'}
-        sx={{ paddingTop: '16px', width: '100%', height: '100%' }}
+        // minWidth 0: the column shrinks next to the key events instead of
+        // running over them
+        sx={{ paddingTop: '16px', flex: 1, minWidth: 0, height: '100%' }}
       >
         {cognitiveObservabilityEnabled && (
-          <CognitiveFailuresBanner
+          <SessionCognitiveFailures
             failures={cognitiveFailures}
             isLoading={isCognitiveFailuresLoading}
             isError={isCognitiveFailuresError}
@@ -247,10 +247,6 @@ export const SessionAnalysisTab = () => {
             );
           })}
         </Grid>
-
-        {cognitiveObservabilityEnabled && (
-          <CognitiveFailuresList failures={cognitiveFailures} />
-        )}
 
         {impactAssessmentEnabled &&
           (isImpactAssessmentSessionLoading ? (
@@ -284,12 +280,14 @@ export const SessionAnalysisTab = () => {
         ) : latentSpaceError ? (
           <>An error occurred while loading latent space data!</>
         ) : latentSpaceData ? (
-          <SessionLatentSpace
-            data={latentSpaceData}
-            title="Session Trajectory in Latent Space"
-            width={900}
-            height={500}
-          />
+          <Box sx={{ maxWidth: '100%', overflowX: 'auto' }}>
+            <SessionLatentSpace
+              data={latentSpaceData}
+              title="Session Trajectory in Latent Space"
+              width={900}
+              height={500}
+            />
+          </Box>
         ) : (
           <Box sx={{ pt: 2, width: '100%', height: '100%' }}>
             <Typography color="text.secondary">

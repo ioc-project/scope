@@ -85,7 +85,8 @@ publishes it to the `norm` worker (in the `ingestion` service) and the pipeline 
   tasks, constraints) with an LLM and writes it back, and feeds the `failure-detection` service, which runs
   deterministic rules over that state and writes the `CognitiveFailureReport`s (no model call). To turn them off,
   run `docker compose stop failure-detection`, set `INGESTION_WORKERS=norm,embedding` and set `NORM_OUTPUT_QUEUE` in
-  `.env` without `new_session_to_symbolic_extractor` (see `.env.template`).
+  `.env` to `new_session_to_mce,new_session_to_emb` (see `.env.template`). The metrics (`mce`) run after the
+  symbolic extractor, which feeds them, so that they read the goal and the answer claims it extracted.
 - Queue names and worker tuning (inflight messages, grouping distances, trigger intervals) are set
   in `docker-compose.yml` with the chart's default values. The `ingestion`, `semantic-analysis` and `eval`
   services each run several workers in one process, so a worker's settings carry its prefix

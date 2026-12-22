@@ -50,19 +50,21 @@ span datastore ── session-end trigger
                  new_session_to_norm
                         │
                         ▼
-                      norm ───────────────────────────────────────────────┐
-                        │                           │                      │
-             new_session_to_mce             new_session_to_emb    new_session_to_symbolic_extractor
-                        │                           │                      │
-                        ▼                           ▼                      ▼
-                       mce                      embedding          symbolic-extractor
-                    (metrics)                       │            (symbolic state of the session)
-                                                    │                      │
-                                                    │           new_session_to_failure_detection
-                                                    │                      │
-                                                    │                      ▼
-                                                    │              failure-detection
-                                                    │           (cognitive failure reports)
+                      norm ──────────────────────────────┐
+                        │                                  │
+                new_session_to_emb          new_session_to_symbolic_extractor
+                        │                                  │
+                        ▼                                  ▼
+                    embedding                     symbolic-extractor
+                        │                 (symbolic state of the session)
+                        │                                  │
+                        │              ┌───────────────────┴───────────────┐
+                        │   new_session_to_mce      new_session_to_failure_detection
+                        │              │                                   │
+                        │              ▼                                   ▼
+                        │             mce                          failure-detection
+                        │          (metrics)                    (cognitive failure reports)
+                        │
         ┌─────────────────────┬─────────────────────┴───────────┐
         │                     │                                 │
 new_session_to_       new_session_to_                 new_session_to_
@@ -81,13 +83,13 @@ new_session_to_                                              their metrics)
 
 | Worker | Input queue | Output queue(s) | What it adds to the knowledge graph |
 |---|---|---|---|
-| [norm](../ingestion/normalization/norm-worker.md) | `new_session_to_norm` | `new_session_to_mce`, `new_session_to_emb`, `new_session_to_symbolic_extractor` | The normalised session: MAS, execution and trajectory |
-| [mce](workers/mce-worker.md) | `new_session_to_mce` | none | The configured metrics, as `MetricResult` nodes |
+| [norm](../ingestion/normalization/norm-worker.md) | `new_session_to_norm` | `new_session_to_emb`, `new_session_to_symbolic_extractor` | The normalised session: MAS, execution and trajectory |
+| [mce](workers/mce-worker.md) | `new_session_to_mce` | none | The configured metrics, as `MetricResult` nodes. Fed by the symbolic extractor (by norm when there is none): the metrics read the goal and the answer claims it wrote |
 | [embedding](workers/embedding-worker.md) | `new_session_to_emb` | `new_session_to_grouping`, `new_session_to_stateful_eval`, `new_session_to_cognition_protocols` | An embedding for each state |
 | [grouping](workers/grouping-worker.md) | `new_session_to_grouping` | `new_session_to_analysis` | The session's membership of a semantic group |
 | [analysis](workers/analysis-worker.md) | `new_session_to_analysis` | none | The consistency, anomaly and normal behaviour reports of the group |
 | [stateful-eval](workers/stateful-eval-worker.md) | `new_session_to_stateful_eval` | none | Trajectory metrics (opt-in, see the worker) |
-| symbolic-extractor | `new_session_to_symbolic_extractor` | `new_session_to_failure_detection` | The symbolic state of the session: claims, facts, goals, tasks, constraints, capabilities and system prompts, linked to the calls |
+| symbolic-extractor | `new_session_to_symbolic_extractor` | `new_session_to_failure_detection`, `new_session_to_mce` | The symbolic state of the session: claims, facts, goals, tasks, constraints, capabilities and system prompts, linked to the calls |
 | failure-detection | `new_session_to_failure_detection` | none | A `CognitiveFailureReport` for each cognitive failure (`detection`) or open risk (`risk`) the rules find in the symbolic state |
 | [cognition-protocols](workers/cognition-protocols-worker.md) | `new_session_to_cognition_protocols` | none | Which Cognition protocols the session's agents had and used, and the metrics of the protocols used |
 

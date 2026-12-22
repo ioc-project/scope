@@ -25,7 +25,7 @@ import { CognitiveFailureImpactedSession } from '@/types/scope.type';
 import { formatDurationMs } from '@/utils/stringUtils';
 import { StatusTag } from '../CognitionProtocols/primitives';
 import { shortProtocolName } from '../CognitionProtocolsSummary/utils';
-import { SessionFailureList } from '../SessionFailureList';
+import { SessionFailureGroups } from '../SessionFailureGroups';
 import Tags from '../Tags';
 import { DateInterval } from '../DateInterval';
 import { getDisplayedSessionId } from '@/utils';
@@ -249,7 +249,8 @@ export const SessionsWithCognitiveFailures = ({
     // risk of this failure in the session.
     renderDetailPanel: ({ row }) => (
       <Stack sx={{ padding: '8px 16px 16px' }}>
-        <SessionFailureList
+        <SessionFailureGroups
+          defaultOpen
           failures={row.original.failures.filter(
             (failure) => failure.name === failureCode
           )}

@@ -14,6 +14,10 @@ GET  /applications/{application_id}/sessions-with-cognition-protocols
 GET  /applications/{application_id}/protocol-impact
 GET  /applications/{application_id}/topology
 GET  /applications/{application_id}/agent-tools
+GET  /applications/{application_id}/protocol-benefits
+    The explanation of the benefits of the protocols, as SCOPE Lite serves it (``scope.api.protocol_benefits``).
+POST /applications/{application_id}/protocol-benefits
+    Refused: the copy is read-only, so the explanation cannot be written here.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from typing import Any
 import redis as redis_lib
 from fastapi import APIRouter, Depends, Query
 
+from scope.api import protocol_benefits
 from scope.api.api_lite.endpoints.helpers import graphqlite_db
 from scope.api.api_v1.endpoints.helpers import get_client
 from scope.cache import cached, make_cache_key
@@ -209,3 +214,23 @@ def application_agent_tools(
         ttl=settings.CACHE_TTL_SECONDS,
         enabled=settings.CACHE_ENABLED,
     )
+
+
+@router.get("/{application_id}/protocol-benefits")
+def application_protocol_benefits(
+    application_id: str,
+    start_time: str = Query(""),
+    end_time: str = Query(""),
+    db: Connector = Depends(graphqlite_db),  # noqa: B008
+) -> Any:
+    """Return whether Claude may be used, the stored explanation of the benefits of the protocols, and the
+    sessions that arrived after it. Not cached: whether Claude may be used depends on the environment."""
+    return protocol_benefits.current(
+        db, application_id, start_time=start_time, end_time=end_time
+    )
+
+
+@router.post("/{application_id}/protocol-benefits")
+def write_application_protocol_benefits(application_id: str) -> Any:
+    """Refuse to write the explanation: this API reads a copy of the knowledge graph, which is only ever replaced."""
+    protocol_benefits.refuse_to_write()

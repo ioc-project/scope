@@ -14,6 +14,8 @@ constructs, which :func:`translate` rewrites:
 5. A list comprehension over an aggregate (``RETURN [x IN collect(y) WHERE …] AS l``) inside a
    ``CALL`` subquery fails when the subquery runs for more than one row. The aggregates of such a
    projection are computed in a ``WITH`` first (``WITH collect(y) AS a RETURN [x IN a WHERE …] AS l``).
+6. A variable named like an SQL keyword (``to``, ``into``, …) is copied into the SQL unquoted and fails
+   to parse. It is renamed (``to`` becomes ``__gqlite_kw_to``).
 
 Every rewrite keeps the query's meaning. A construct the rewriter does not understand is left as it is.
 """
@@ -64,6 +66,25 @@ _CLAUSE_KEYWORDS = {
 
 _GENERATED_VAR_PREFIX = "__gqlite_v"
 _GENERATED_AGG_PREFIX = "__gqlite_agg"
+_KEYWORD_VAR_PREFIX = "__gqlite_kw_"
+
+# SQL keywords that GraphQLite copies unquoted into its SQL when a variable has that name (found by
+# trying every SQLite keyword as a variable name).
+_SQL_KEYWORD_VARIABLES = {
+    "ADD",
+    "AUTOINCREMENT",
+    "COLLATE",
+    "COMMIT",
+    "DEFERRABLE",
+    "ESCAPE",
+    "INTO",
+    "ISNULL",
+    "NOTHING",
+    "NOTNULL",
+    "RETURNING",
+    "TO",
+    "TRANSACTION",
+}
 
 _AGGREGATES = {
     "AVG",
@@ -603,9 +624,48 @@ def _rewrite_aggregate_comprehensions(query: str) -> str:
     return "".join(out)
 
 
+# ── rule 6: variables named like SQL keywords ────────────────────────────────
+
+
+def _rewrite_keyword_variables(query: str) -> str:
+    tokens = _tokenize(query)
+    enclosing: list[str] = []
+    renamed: list[int] = []
+    for i, token in enumerate(tokens):
+        if token.kind == "op" and token.text in _OPEN:
+            enclosing.append(token.text)
+        elif token.kind == "op" and token.text in _CLOSE and enclosing:
+            enclosing.pop()
+        if token.kind != "name" or token.text.upper() not in _SQL_KEYWORD_VARIABLES:
+            continue
+        before = _significant(tokens, i - 1, -1)
+        after = _significant(tokens, i + 1)
+        prev = tokens[before].text.upper() if before is not None else ""
+        nxt = tokens[after].text if after is not None else ""
+        inside = enclosing[-1] if enclosing else ""
+        if prev == "AS":
+            # An alias would rename an output column, and GraphQLite cannot run it anyway.
+            return query
+        if prev == "." or nxt == "(":
+            continue  # a property or a function
+        if prev in (":", "|") and inside in ("(", "["):
+            continue  # a label or a relationship type
+        if nxt == ":" and inside == "{":
+            continue  # a map key
+        renamed.append(i)
+    if not renamed:
+        return query
+    chosen = set(renamed)
+    return "".join(
+        f"{_KEYWORD_VAR_PREFIX}{t.text.lower()}" if i in chosen else t.text
+        for i, t in enumerate(tokens)
+    )
+
+
 @lru_cache(maxsize=512)
 def translate(query: str) -> str:
     """Return *query* rewritten for GraphQLite (see the module docstring)."""
+    query = _rewrite_keyword_variables(query)
     query = _rewrite_call_scope(query)
     query = _rewrite_order_after_where(query)
     query = _rewrite_optional_matches(query)

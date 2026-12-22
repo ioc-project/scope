@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timezone
 
 import fakeredis
@@ -29,6 +30,7 @@ LITE = "/api/lite"
 ROUTES = [
     ("GET", "/ui/applications"),
     ("GET", "/metrics/applications/{application_id}/summary"),
+    ("GET", "/metrics/sessions/{session_id}"),
     ("GET", "/applications/{application_id}/sessions_with_stateful_eval"),
     ("GET", "/applications/{application_id}/sessions-with-cognition-protocols"),
     ("GET", "/applications/{application_id}/protocol-impact"),
@@ -36,6 +38,14 @@ ROUTES = [
     ("GET", "/applications/{application_id}/agent-tools"),
     ("GET", "/sessions/{session_id}/cognition-protocols"),
     ("GET", "/sessions/{session_id}/conversation"),
+    ("GET", "/sessions/{session_id}/execution-graph"),
+    ("GET", "/sessions/{session_id}/timeline"),
+]
+
+# The explanation of the benefits of the protocols is served by SCOPE Lite, not by the v1 API.
+PROTOCOL_BENEFITS_ROUTES = [
+    ("GET", "/applications/{application_id}/protocol-benefits"),
+    ("POST", "/applications/{application_id}/protocol-benefits"),
 ]
 
 # Lite-only routes over the second (GraphQLite) database.
@@ -84,6 +94,7 @@ def test_lite_serves_only_the_lite_ui_routes():
     served = {path for _, path in _paths(LITE)}
     assert served == (
         {LITE + path for _, path in ROUTES}
+        | {LITE + path for _, path in PROTOCOL_BENEFITS_ROUTES}
         | {LITE + path for _, path in GRAPHQLITE_ROUTES}
         | {LITE + "/healthz"}
     )
@@ -248,6 +259,139 @@ def test_lite_ui_routes_read_the_graphqlite_database(graphqlite_db):
     assert api.get(f"{LITE}/sessions/s9/cognition-protocols").status_code == 404
 
 
+def _seed_session(db) -> None:
+    """A session of ``app1`` with two states, an agent call between them, and a metric result."""
+    db.execute_command(
+        "CREATE (m:MAS {id: 'app1'}), "
+        "(m)<-[:executesSession]-(:Session {sessionId: 's1', startTime: 1700000000.0}), "
+        "(m)<-[:executesSession]-(:Session {sessionId: 's2', startTime: 1700000100.0})"
+    )
+    db.execute_command(
+        "MATCH (s:Session {sessionId: 's1'}) "
+        "CREATE (s)-[:hasInitialState]->(a:State {id: 'st1', content: 'hello'}), "
+        "(s)-[:hasFinalState]->(b:State {id: 'st2', content: 'world'}), "
+        "(a)-[:inputTo]->(t:Transition {id: 't1', sessionId: 's1'})-[:leadsTo]->(b), "
+        "(t)-[:representsExecution]->(:AgentCall {id: 'c1', spanId: 'sp1', duration: 5})"
+        "-[:executesAgent]->(:Agent {name: 'planner'}), "
+        "(:MetricResult {result: 2.5, reasoning: 'cheap'})-[:measures]->(s)"
+    )
+    db.execute_command(
+        "MATCH (r:MetricResult) CREATE (r)-[:ofMetricType]->"
+        "(:Metric {name: 'Cost', metricProvider: 'scope'})"
+    )
+
+
+def test_lite_session_routes_read_the_graphqlite_database(graphqlite_db):
+    def _no_neo4j():
+        raise AssertionError("the lite UI routes must not read Neo4j")
+
+    app.dependency_overrides[get_neo4j_db] = _no_neo4j
+    app.dependency_overrides[get_redis] = lambda: fakeredis.FakeRedis()
+    _seed_session(graphqlite_db)
+    api = TestClient(app)
+
+    # The transition query names a variable ``to``, an SQL keyword GraphQLite cannot take as a name.
+    timeline = api.get(f"{LITE}/sessions/s1/timeline").json()
+    assert [(n["id"], n["data"]["semantic_type"]) for n in timeline["nodes"]] == [
+        ("st1", "initial"),
+        ("st2", "final"),
+    ]
+    [edge] = timeline["edges"]
+    assert (edge["source"], edge["target"], edge["label"]) == ("st1", "st2", "planner")
+    only_tools = api.get(f"{LITE}/sessions/s1/timeline", params={"level": "tool"})
+    assert only_tools.json()["edges"] == []
+    assert api.get(f"{LITE}/sessions/s9/timeline").json()["nodes"] == []
+
+    graph = api.get(f"{LITE}/sessions/s1/execution-graph").json()
+    assert [(n["type"], n["id"]) for n in graph["nodes"]] == [
+        ("session", "session-s1"),
+        ("agent", "t1"),
+    ]
+
+    cost = {
+        "name": "Cost",
+        "value": 2.5,
+        "metric_id": "Cost",
+        "source": "scope",
+        "reasoning": "cheap",
+        "error": None,
+    }
+    assert api.get(f"{LITE}/metrics/sessions/s1").json() == {
+        "session_id": "s1",
+        "metrics": [cost],
+        "subgraph": None,
+    }
+    assert api.get(f"{LITE}/metrics/sessions/s2").json()["metrics"] == []
+    # Only the named metrics, in the order asked for; one that is not stored is missing data, as in v1.
+    named = api.get(
+        f"{LITE}/metrics/sessions/s1",
+        params=[("metric_names", "Latency, Cost"), ("metric_names", "Cost")],
+    ).json()
+    assert [(m["name"], m["value"], m["error"]) for m in named["metrics"]] == [
+        ("Latency", None, "missing data"),
+        ("Cost", 2.5, None),
+    ]
+
+
+def test_lite_protocol_benefits_without_claude(graphqlite_db, monkeypatch):
+    monkeypatch.delenv("SCOPE_LITE_CLAUDE_EXPLAIN", raising=False)
+    api = TestClient(app)
+
+    # What SCOPE Lite answers when Claude is not enabled, and the same refusal to write.
+    body = api.get(f"{LITE}/applications/app1/protocol-benefits").json()
+    assert (body["enabled"], body["explanation"], body["newSessions"]) == (
+        False,
+        None,
+        0,
+    )
+    assert "SCOPE_LITE_CLAUDE_EXPLAIN" in body["reason"]
+    refused = api.post(f"{LITE}/applications/app1/protocol-benefits")
+    assert (refused.status_code, refused.json()["detail"]) == (409, body["reason"])
+
+
+def test_lite_protocol_benefits_reads_the_explanation_of_the_copy(
+    graphqlite_db, monkeypatch
+):
+    monkeypatch.setenv("SCOPE_LITE_CLAUDE_EXPLAIN", "on")
+    monkeypatch.setenv("SCOPE_LITE_CLAUDE_BIN", sys.executable)
+    _seed_session(graphqlite_db)
+    api = TestClient(app)
+    url = f"{LITE}/applications/app1/protocol-benefits"
+
+    assert api.get(url).json() == {
+        "enabled": True,
+        "reason": None,
+        "explanation": None,
+        "newSessions": 0,
+    }
+
+    graphqlite_db.execute_command(
+        "MATCH (m:MAS {id: 'app1'}) CREATE (:ProtocolBenefitsExplanation {id: 'x1', "
+        "reportedAt: '2026-01-02T03:04:05+00:00', explanation: 'All good', "
+        "explanationSummary: 'Good', "
+        'explanationByProtocol: \'{"ACCORD": {"summary": "s", "analysis": "a"}}\', '
+        "explainedSessions: ['s1']})-[:explainsApplication]->(m)"
+    )
+    body = api.get(url).json()
+    assert body["explanation"] == {
+        "summary": "Good",
+        "text": "All good",
+        "protocols": {"ACCORD": {"summary": "s", "analysis": "a"}},
+        "generatedAt": "2026-01-02T03:04:05+00:00",
+        "sessions": 1,
+        "model": None,
+        "turns": None,
+        "costUsd": None,
+    }
+    # Session s2 arrived after the explanation was written.
+    assert body["newSessions"] == 1
+
+    # The copy is read-only: the explanation is written on Neo4j.
+    refused = api.post(url)
+    assert refused.status_code == 501
+    assert "read-only copy" in refused.json()["detail"]
+
+
 # ── Neo4j Cypher on GraphQLite ───────────────────────────────────────────────
 
 
@@ -290,6 +434,27 @@ def test_lite_ui_routes_read_the_graphqlite_database(graphqlite_db):
         (
             "MATCH (n) RETURN n.limit AS limit ORDER BY limit",
             "MATCH (n) RETURN n.limit AS limit ORDER BY limit",
+        ),
+        # A variable called like an SQL keyword, which GraphQLite copies unquoted into its SQL, is renamed.
+        (
+            "MATCH (from:State)-[:leadsTo]->(to:State) RETURN DISTINCT to.id AS id ORDER BY to.id",
+            "MATCH (from:State)-[:leadsTo]->(__gqlite_kw_to:State) "
+            "RETURN DISTINCT __gqlite_kw_to.id AS id ORDER BY __gqlite_kw_to.id",
+        ),
+        (
+            "MATCH (a)-[:next]->(into) WITH into WHERE into.x > 1 RETURN into.x AS x ORDER BY x",
+            "MATCH (a)-[:next]->(__gqlite_kw_into) WITH __gqlite_kw_into WHERE __gqlite_kw_into.x > 1 "
+            "RETURN __gqlite_kw_into.x AS x ORDER BY x",
+        ),
+        # Not variables, so left alone: a label, a relationship type, a property, a map key, a parameter.
+        (
+            "MATCH (n:to)-[r:to]->(m {to: 1}) WHERE n.to = $to RETURN type(r) AS t",
+            "MATCH (n:to)-[r:to]->(m {to: 1}) WHERE n.to = $to RETURN type(r) AS t",
+        ),
+        # An alias cannot be renamed without changing the column of the result.
+        (
+            "MATCH (n) RETURN n.id AS to",
+            "MATCH (n) RETURN n.id AS to",
         ),
     ],
 )

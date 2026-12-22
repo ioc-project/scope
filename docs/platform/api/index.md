@@ -110,11 +110,29 @@ The `/api/lite` routes run the same Cypher as `/api/v1`; the connector rewrites 
 not run like Neo4j (`scope/connectors/graphqlite_cypher.py`). The answers match those of `/api/v1`, except that:
 
 - floats keep about 15 significant digits instead of 17;
-- lists that have no defined order in the query (the agents of a session, the metrics of a summary) can come in a
-  different order;
+- lists that have no defined order in the query (the agents of a session, the metrics of a summary or of a session, the
+  nodes and edges of a timeline) can come in a different order;
 - the declared topology of an application still comes from ClickHouse, as in `/api/v1`; only its fallback, the
   structural topology, comes from GraphQLite;
 - the topology and agent-tools queries are slower (about a second, against a few hundredths on Neo4j).
+
+The session routes the Lite UI calls are served as well: `GET /metrics/sessions/{session_id}`,
+`GET /sessions/{session_id}/execution-graph`, `GET /sessions/{session_id}/timeline` (with `level`) and
+`GET`/`POST /applications/{application_id}/protocol-benefits`. Besides the differences above:
+
+- `/metrics/sessions/{session_id}` returns the metrics stored in the copy, limited to `metric_names` if given. It has
+  no `hops`, `compute`, `persist`, `recursive` or `use_cache` parameter (sending one is harmless, it is ignored): a named
+  metric that is not stored comes back with the error `missing data`, where `/api/v1` computes it unless
+  `compute=false`;
+- the graph metadata of `execution-graph` and `timeline` still says `"source": "neo4j"`;
+- `protocol-benefits` is not an `/api/v1` route (it answers 404 there). It is SCOPE Lite's, and the API runs SCOPE
+  Lite's code (`scope_lite.explain`), so the `ioc-scope-lite` package must be installed next to the API; without it,
+  `GET` answers `enabled: false` and `POST` 501. With it, `GET` answers `enabled: false` and the reason unless
+  `SCOPE_LITE_CLAUDE_EXPLAIN=on` is set in the environment of the API process and the `claude` command (or
+  `SCOPE_LITE_CLAUDE_BIN`) is found; then it returns the explanation stored in the copy and how many sessions arrived
+  after it. `POST`, the *Explain* button, is refused (409 when Claude is not enabled, 501 otherwise): SCOPE Lite writes
+  the explanation on Neo4j, and one written on the copy would be lost at the next clone. Write it from SCOPE Lite,
+  then clone again.
 
 `/api/lady` serves the same Lite UI routes as `/api/lite`, but reads a third copy of the knowledge graph: a
 [LadybugDB](https://docs.ladybugdb.com) database (an embedded property graph, from the KùzuDB lineage), at
@@ -134,7 +152,9 @@ are dates. The connector (`scope/connectors/ladybug.py`) rewrites the Neo4j Cyph
 routes use become equivalent `OPTIONAL MATCH … WITH` queries, and list comprehensions, 0-based subscripts and the
 functions LadybugDB names differently are translated. A label or relationship type that the copied graph does not have
 is created as an empty table on first use, so the query finds nothing as in Neo4j. The answers match those of
-`/api/v1`, with the same float and list-order differences as `/api/lite`.
+`/api/v1`, with the same float and list-order differences as `/api/lite`. It serves the same session routes and
+`protocol-benefits`, with the same differences. Until the first clone has filled the database, the routes that look a
+session or an application up can answer 500 instead of an empty result, as the other `/api/lady` routes do.
 
 Where to find it depends on the deployment:
 

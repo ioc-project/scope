@@ -16,14 +16,6 @@ COHERENCE_CRITERIA = (
     "no contradictions or non sequiturs."
 )
 
-EVALUATION_STEPS_GROUNDEDNESS: list[str] = [
-    "If (and ONLY IF the user provided in their input any information retrieval context "
-    "(such as information sources, raw documents, etc) to base the answer on, determine "
-    "if the assertions and claims provided in the answer are faithful to the provided "
-    "retrieval context.",
-    "If there is no retrieval context provided, give an average score.",
-]
-
 EVALUATION_STEPS_TONALITY: list[str] = [
     "If the situation requires it (e.g if the user seems to be in a situation where "
     "their emotions are not neutral : happy, sad, angry, etc), check if there is a fair "
@@ -47,16 +39,11 @@ CRITERIA_GENERAL_STRUCTURE = (
 
 if LLMTestCaseParams is None:
     COHERENCE_EVAL_PARAMS = []
-    GROUNDEDNESS_EVAL_PARAMS = []
     TONALITY_EVAL_PARAMS = []
     CORRECTNESS_EVAL_PARAMS = []
     GENERAL_STRUCTURE_EVAL_PARAMS = []
 else:
     COHERENCE_EVAL_PARAMS = [LLMTestCaseParams.ACTUAL_OUTPUT]
-    GROUNDEDNESS_EVAL_PARAMS = [
-        LLMTestCaseParams.INPUT,
-        LLMTestCaseParams.ACTUAL_OUTPUT,
-    ]
     TONALITY_EVAL_PARAMS = [LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT]
     CORRECTNESS_EVAL_PARAMS = [
         LLMTestCaseParams.INPUT,

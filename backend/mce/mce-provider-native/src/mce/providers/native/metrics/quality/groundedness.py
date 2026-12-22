@@ -41,6 +41,12 @@ def tool_evidence(context: dict[str, Any]) -> str:
     return "\n\n".join(blocks)
 
 
+def answer_claims(context: dict[str, Any]) -> list[str]:
+    """The claims of the final answer, when the neurosymbolic layer extracted them."""
+    claims = context.get("answer_claims") or []
+    return [str(c).strip() for c in claims if str(c).strip()]
+
+
 class Groundedness(_BaseLLMJudgeConversationMetric):
     """Evaluates how well responses are grounded in verifiable data."""
 
@@ -48,10 +54,18 @@ class Groundedness(_BaseLLMJudgeConversationMetric):
 
     def conversation_text(self, context: dict[str, Any]) -> str:
         conversation = super().conversation_text(context)
+        sections = [conversation]
         evidence = tool_evidence(context)
-        if not evidence:
-            return conversation
-        return f"{conversation}\n\nTool calls made during the conversation:\n\n{evidence}".strip()
+        if evidence:
+            sections.append(f"Tool calls made during the conversation:\n\n{evidence}")
+        claims = answer_claims(context)
+        if claims:
+            sections.append(
+                "Claims of the final answer (extracted from it; check each one against "
+                "the tool outputs and the conversation):\n\n"
+                + "\n".join(f"{n}. {claim}" for n, claim in enumerate(claims, 1))
+            )
+        return "\n\n".join(part for part in sections if part).strip()
 
     PROMPT_TEMPLATE = """
 You are evaluating Groundedness in a Multi-Agent System conversation.
@@ -60,7 +74,7 @@ Conversation:
 {conversation}
 
 Evaluation Criteria:
-1. Are all factual claims in the responses traceable to provided data, tool outputs, or the conversation context?
+1. Are all factual claims in the responses (when the claims of the final answer are listed, each of them) traceable to provided data, tool outputs, or the conversation context?
 2. Does the system avoid speculation, fabrication, or hallucinations?
 3. When the system is uncertain, does it acknowledge the limit of its knowledge?
 

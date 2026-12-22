@@ -54,7 +54,7 @@ spec:
             - name: SYMBOLIC_EXTRACTOR_INPUT_QUEUE
               value: {{ $worker.inputQueue | quote }}
             - name: SYMBOLIC_EXTRACTOR_OUTPUT_QUEUE
-              value: {{ include "scope.workerOutputQueues" (dict "root" . "worker" $worker "branches" (list "failure-detection")) | quote }}
+              value: {{ include "scope.workerOutputQueues" (dict "root" . "worker" $worker "branches" (list "failure-detection" "mce")) | quote }}
             {{ if $worker.feedbackQueue }}
             - name: SYMBOLIC_EXTRACTOR_FEEDBACK_QUEUE
               value: {{ $worker.feedbackQueue | quote }}

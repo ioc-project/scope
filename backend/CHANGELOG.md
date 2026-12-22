@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confident finding, and now also has `detections` and `risks`: how many findings of the failure the session has, at
   all its calls.
 
+### Changed
+
+- **Session metrics read the goal and the answer from the neurosymbolic layer.** When the symbolic extractor ran on a
+  session, the metrics' `input_text` is the session's `Goal` (`goalText`) and `output_text` the claims that `answers` it
+  (the announcing, `committing` claims left out), instead of the raw first and last State, which can hold the system
+  prompt, message envelopes and serialized JSON. The context also has `goal_success_criteria`, `goal_status`,
+  `answer_claims` and the raw `raw_input_text` / `raw_output_text`. Sessions without symbolic state keep the raw text.
+  Set `SCOPE_METRICS_SYMBOLIC_TEXT=0` to turn it off.
+- **Groundedness is the native metric only.** The DeepEval `Groundedness` (a G-Eval that needs a retrieval context, and
+  gave 0.5 to every span without one) is no longer registered. The native metric judges the final answer against the
+  tool outputs, claim by claim when the claims are known.
+
 ## [1.3.0] - 2026-12-16
 
 ### Changed

@@ -110,9 +110,17 @@ enabling one is enough to feed it. Takes root, worker (its values) and branches 
 {{- include "scope.workerOutputQueues" (dict "root" . "worker" .Values.workers.embedding "branches" (list "cognition-protocols")) -}}
 {{- end }}
 
-{{/* Output queues of the norm worker: the symbolic extractor is fed from it. */}}
+{{/*
+Output queues of the norm worker: the symbolic extractor is fed from it. The metrics (mce) run after the
+extractor, which feeds them, to read the goal and the claims it wrote; without the extractor, norm feeds mce.
+*/}}
 {{- define "scope.normOutputQueues" -}}
-{{- include "scope.workerOutputQueues" (dict "root" . "worker" .Values.workers.norm "branches" (list "symbolic-extractor")) -}}
+{{- $extractor := index .Values.workers "symbolic-extractor" -}}
+{{- $branches := list "mce" -}}
+{{- if and .Values.workers.enabled $extractor.enabled -}}
+{{- $branches = list "symbolic-extractor" -}}
+{{- end -}}
+{{- include "scope.workerOutputQueues" (dict "root" . "worker" .Values.workers.norm "branches" $branches) -}}
 {{- end }}
 
 {{- /*

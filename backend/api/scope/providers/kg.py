@@ -352,6 +352,16 @@ class SCOPEKGProvider(KGProvider, DataProvider):
             input_text = input_text or fallback_input
             output_text = output_text or fallback_output
 
+        # 4. The neurosymbolic layer, when it ran on this session: the goal says what was asked and the
+        #    claims that answer it say what was answered, without the system prompt, the message
+        #    envelopes and the formatting of the raw first and last State.
+        symbolic = self._fetch_symbolic_text(resource_id)
+        raw_input_text, raw_output_text = input_text, output_text
+        if symbolic["goal"]:
+            input_text = symbolic["goal"]
+        if symbolic["answer"]:
+            output_text = symbolic["answer"]
+
         conversation_data = {"query": input_text, "response": output_text}
         conversation = (
             f"User: {input_text}\nAssistant: {output_text}".strip()
@@ -369,6 +379,12 @@ class SCOPEKGProvider(KGProvider, DataProvider):
             "conversation_data": conversation_data,
             "input_text": input_text,
             "output_text": output_text,
+            "raw_input_text": raw_input_text,
+            "raw_output_text": raw_output_text,
+            "goal": symbolic["goal"],
+            "goal_success_criteria": symbolic["success_criteria"],
+            "goal_status": symbolic["status"],
+            "answer_claims": symbolic["claims"],
         }
 
     def _fetch_call_owners(self, session_id: str) -> dict[str, str]:
@@ -592,6 +608,39 @@ class SCOPEKGProvider(KGProvider, DataProvider):
     def _as_dict(node: Any) -> dict[str, Any]:
         return dict(node.items()) if hasattr(node, "items") else dict(node)
 
+    #: Claims that only announce what an agent is about to do carry no content to check.
+    _ANNOUNCING_FORCE = "committing"
+
+    def _fetch_symbolic_text(self, session_id: str) -> dict[str, Any]:
+        """The goal of the session and the claims of its final answer, from the neurosymbolic layer.
+
+        Empty (so that the raw conversation is kept) when ``SCOPE_METRICS_SYMBOLIC_TEXT`` is off, the
+        session was not processed by the symbolic extractor, or the query fails.
+        """
+        empty: dict[str, Any] = {
+            "goal": "",
+            "success_criteria": [],
+            "status": None,
+            "claims": [],
+            "answer": "",
+        }
+        if os.getenv("SCOPE_METRICS_SYMBOLIC_TEXT", "1").strip().lower() in (
+            "0",
+            "false",
+            "no",
+        ):
+            return empty
+        try:
+            rows = self._db.execute(
+                *kg_qb.fetch_session_goal_and_answer_query(session_id)
+            )
+        except Exception as exc:
+            logger.debug(
+                "fetch_session_goal_and_answer failed for %s: %s", session_id, exc
+            )
+            return empty
+        return summarize_goal_and_answer(rows or [])
+
     @staticmethod
     def _derive_session_query_response(
         agent_spans: list[dict[str, Any]],
@@ -720,3 +769,46 @@ class SCOPEKGProvider(KGProvider, DataProvider):
 
         normalized["contains_error"] = normalized.get("success") is False
         return normalized
+
+
+def summarize_goal_and_answer(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Goal text, success criteria and answer claims from ``fetch_session_goal_and_answer_query`` rows.
+
+    Several goals are joined, one per line. Of the answer claims, the announcing ones (``committing``:
+    "Now I will ...") are dropped, unless nothing else was said. The answer is the remaining claims, one
+    per line, without repeats.
+    """
+    goals: list[str] = []
+    criteria: list[str] = []
+    statuses: list[str] = []
+    claims: list[tuple[str, str]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        text = str(row.get("goal_text") or "").strip()
+        if text and text not in goals:
+            goals.append(text)
+            statuses.append(str(row.get("goal_status") or ""))
+        raw_criteria = row.get("success_criteria") or []
+        if isinstance(raw_criteria, str):
+            raw_criteria = [raw_criteria]
+        for item in raw_criteria:
+            item = str(item).strip()
+            if item and item not in criteria:
+                criteria.append(item)
+        claim = str(row.get("claim_text") or "").strip()
+        if claim:
+            claims.append((claim, str(row.get("claim_force") or "")))
+    content = [c for c in claims if c[1] != SCOPEKGProvider._ANNOUNCING_FORCE]
+    kept: list[str] = []
+    for text, _ in content or claims:
+        if text not in kept:
+            kept.append(text)
+    status = next((s for s in statuses if s), None)
+    return {
+        "goal": "\n".join(goals),
+        "success_criteria": criteria,
+        "status": status,
+        "claims": kept,
+        "answer": "\n".join(kept),
+    }

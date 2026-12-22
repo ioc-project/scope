@@ -328,9 +328,11 @@ services:
     environment:
       <<: [*rabbitmq-env, *neo4j-env, *clickhouse-env, *llm-env]
       NORM_INPUT_QUEUE: new_session_to_norm
-      # The symbolic extractor queue is last: remove it here, run the ingestion service without it
-      # (INGESTION_WORKERS=norm,embedding) and stop failure-detection, to turn the cognitive failure detection off.
-      NORM_OUTPUT_QUEUE: ${NORM_OUTPUT_QUEUE:-new_session_to_mce,new_session_to_emb,new_session_to_symbolic_extractor}
+      # The metrics (mce) run after the symbolic extractor, which feeds them (SYMBOLIC_EXTRACTOR_OUTPUT_QUEUE): they read
+      # the goal and the answer claims it writes. The symbolic extractor queue is last: to turn the cognitive failure
+      # detection off, remove it here, add new_session_to_mce, run the ingestion service without the extractor
+      # (INGESTION_WORKERS=norm,embedding) and stop failure-detection.
+      NORM_OUTPUT_QUEUE: ${NORM_OUTPUT_QUEUE:-new_session_to_emb,new_session_to_symbolic_extractor}
       NORM_MAX_INFLIGHT_MESSAGES: "64"
       EMBEDDING_INPUT_QUEUE: new_session_to_emb
       # The queue of the cognition-protocols worker is last: remove it here, and stop the worker, to turn it off.
@@ -345,7 +347,7 @@ services:
       LLM_BASE_URL: ${LLM_GATEWAY_BASE_URL:-}
       EMBEDDING_MODEL_NAME: ${EMBEDDING_MODEL_NAME:?set EMBEDDING_MODEL_NAME in .env}
       SYMBOLIC_EXTRACTOR_INPUT_QUEUE: new_session_to_symbolic_extractor
-      SYMBOLIC_EXTRACTOR_OUTPUT_QUEUE: new_session_to_failure_detection
+      SYMBOLIC_EXTRACTOR_OUTPUT_QUEUE: ${SYMBOLIC_EXTRACTOR_OUTPUT_QUEUE:-new_session_to_failure_detection,new_session_to_mce}
       # Set to 1 to skip the embedding comparison that finds the claims that say the same.
       SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS: ${SYMBOLIC_EXTRACTOR_NO_SAME_CLAIMS:-}
       # Maximum LLM requests of the extractor in flight at the same time, for all its sessions together (empty: 4).

@@ -183,10 +183,17 @@ class SymbolicExtractorWorker(BaseWorker):
         try:
             report = await asyncio.to_thread(self.extract, msg.session_id)
         except Exception:
-            logger.exception("Extraction failed for session_id=%s", msg.session_id)
-            return None
-        if not report.complete:
-            logger.warning("Session %s was written with gaps: %s", msg.session_id, report.summary())
+            # The session is still forwarded: the metrics (mce) are fed from here and read the raw conversation of
+            # a session without symbolic state; the failure detection finds none and writes nothing.
+            logger.exception(
+                "Extraction failed for session_id=%s, forwarding it without symbolic state",
+                msg.session_id,
+            )
+        else:
+            if not report.complete:
+                logger.warning(
+                    "Session %s was written with gaps: %s", msg.session_id, report.summary()
+                )
         self.output_messages = [
             BaseQueueMessage(
                 job_id=msg.job_id,

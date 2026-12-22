@@ -493,8 +493,9 @@ workers:
     enabled: true
     replicaCount: 1
     inputQueue: new_session_to_norm
+    # new_session_to_mce is added by the chart: from the symbolic extractor when it is enabled (the metrics read what
+    # it extracted), from here when it is not.
     outputQueue:
-      - new_session_to_mce
       - new_session_to_emb
     feedbackQueue: ""
     maxInflightMessages: "64"

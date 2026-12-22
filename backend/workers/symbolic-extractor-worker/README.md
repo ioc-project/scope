@@ -23,7 +23,9 @@ still forwarded; `SymbolicExtractorWorker.extract` returns the `WriteReport`.
 ## Queues
 
 - **Input:** `new_session_to_symbolic_extractor`, fed by the norm worker (its `NORM_OUTPUT_QUEUE`).
-- **Output:** `new_session_to_failure_detection`, read by the failure-detection worker.
+- **Output:** `new_session_to_failure_detection`, read by the failure-detection worker, and `new_session_to_mce`: the
+  metrics run after the extractor, to read the goal and the answer claims it wrote. A session whose extraction failed is
+  forwarded too (the metrics then read its raw conversation).
 
 ## Running
 

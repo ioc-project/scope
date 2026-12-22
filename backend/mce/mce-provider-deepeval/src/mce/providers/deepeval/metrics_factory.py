@@ -64,16 +64,6 @@ def get_metric_factory() -> dict[str, Callable]:
             model=model,
         )
 
-    def create_groundedness(model):
-        from deepeval.metrics import GEval
-
-        return GEval(
-            name="Groundedness",
-            evaluation_steps=wrapper_config.EVALUATION_STEPS_GROUNDEDNESS,
-            evaluation_params=wrapper_config.GROUNDEDNESS_EVAL_PARAMS,
-            model=model,
-        )
-
     def create_tonality(model):
         from deepeval.metrics import GEval
 
@@ -134,10 +124,6 @@ def get_metric_factory() -> dict[str, Callable]:
     # Coherence (GEval)
     for name in ["Coherence", "CoherenceMetric"]:
         registry[name] = create_coherence
-
-    # Groundedness (GEval)
-    for name in ["Groundedness", "GroundednessMetric"]:
-        registry[name] = create_groundedness
 
     # Tonality (GEval)
     for name in ["Tonality", "TonalityMetric"]:

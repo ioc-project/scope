@@ -173,10 +173,13 @@ async def test_the_message_is_forwarded_after_the_write(worker):
     assert out.session_id == "s1" and out.job_id == "j"
 
 
-async def test_a_failed_extraction_is_dropped_and_not_forwarded(worker, monkeypatch):
+async def test_a_failed_extraction_is_still_forwarded(worker, monkeypatch):
+    """The metrics are fed from the extractor: a session it failed on must still get them (from its raw text)."""
+
     def boom(session_id):
         raise RuntimeError("llm down")
 
     monkeypatch.setattr(worker, "extract", boom)
-    assert await worker.handle_message(message()) is None
-    assert not worker.output_messages
+    assert await worker.handle_message(message()) is True
+    [out] = worker.output_messages
+    assert out.session_id == "s1" and out.job_id == "j"

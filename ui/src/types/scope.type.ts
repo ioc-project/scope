@@ -31,6 +31,9 @@ export interface SessionWithStatefulEval extends Session {
 }
 
 export interface CompletedSessions extends SessionWithStatefulEval {
+  // Cognitive detections and risks of the session (absent when not counted).
+  cognitiveDetections?: number;
+  cognitiveRisks?: number;
   // L9 / Cognition protocols of the session. Absent or empty: no protocol
   // was enabled in the session.
   cognitionProtocols?: SessionCognitionProtocolStatus[] | null;
@@ -70,9 +73,11 @@ export interface Application {
   };
 }
 
-export interface ApplicationWithStatefulEval extends Application {
-  fatalFailures: number;
-  minorFailures: number;
+// An application with its cognitive detections and risks over the time range
+// (`null` when they could not be counted).
+export interface ApplicationWithCognitiveCounts extends Application {
+  detections: number | null;
+  risks: number | null;
 }
 
 export enum Unit {
@@ -479,6 +484,9 @@ export interface AgentCard {
 export interface AgentCardWithStatefulEval extends AgentCard {
   fatalErrors: number;
   minorErrors: number;
+  // Cognitive detections and risks found at the agent's calls (`null` when they could not be counted)
+  detections: number | null;
+  risks: number | null;
   topFailingEntities: AgentFailingEntity[];
 }
 
@@ -948,6 +956,15 @@ export interface CognitiveObservabilityMetric {
 // How sure the cognitive-failure detector is about a failure.
 export type CognitiveFailureConfidence = 'low' | 'medium' | 'high';
 
+// One detection or risk of a failure in a session.
+export interface CognitiveFailureFinding {
+  id?: string;
+  confidence: CognitiveFailureConfidence;
+  reasoning: string;
+  level?: 'detection' | 'risk' | null;
+  rule?: string | null;
+}
+
 export interface CognitiveFailure {
   // Taxonomy code of the failure, e.g. 'IR-1', 'DC-4', 'CC-3' (not a
   // human-readable name; see COGNITIVE_FAILURE_TAXONOMY for the title).
@@ -957,6 +974,14 @@ export interface CognitiveFailure {
   confidence: CognitiveFailureConfidence;
   // The detector's reasoning for why the failure was flagged in this session.
   reasoning: string;
+  // `detection`: the failure happened; `risk`: it could. Only the rule-based
+  // detectors set it: without it, the failure is a detection.
+  level?: 'detection' | 'risk' | null;
+  // How many findings of this failure the session has, at all its calls.
+  detections?: number;
+  risks?: number;
+  // Each of these findings (detections first), with its own explanation.
+  findings?: CognitiveFailureFinding[];
 }
 
 // ---------------------------------------------------------------------------

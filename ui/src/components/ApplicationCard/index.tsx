@@ -21,7 +21,7 @@ import {
   Card,
   CardContent
 } from '@open-ui-kit/core';
-import { ApplicationWithStatefulEval } from '@/types/scope.type';
+import { ApplicationWithCognitiveCounts } from '@/types/scope.type';
 import { CustomTooltip, Tags, WidgetCard } from '..';
 import {
   getDisplayedResultsCount,
@@ -32,7 +32,7 @@ import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder';
 import InfoOutlineIcon from '@mui/icons-material/InfoOutline';
 
 interface ApplicationCardProps {
-  application: ApplicationWithStatefulEval;
+  application: ApplicationWithCognitiveCounts;
   healthScore: number;
 }
 
@@ -229,7 +229,7 @@ export const ApplicationCard = ({
           <Stack direction={'column'} gap={'8px'}>
             <Stack direction={'row'} gap={'8px'}>
               <WidgetCard
-                tooltip={`${application.fatalFailures ?? 0} occurences of fatal failures across Intent Recognition, Relevancy, and Groundedness.`}
+                tooltip={'Detections: cognitive failures that happened, found in the sessions of this application.'}
                 content={
                   <Stack
                     direction={'column'}
@@ -251,16 +251,16 @@ export const ApplicationCard = ({
                         color: theme.palette.vars.negativeIconDefault
                       }}
                     >
-                      {application.fatalFailures ?? 0}
+                      {application.detections ?? '-'}
                     </Typography>
                     <Typography variant="caption" sx={{ textAlign: 'center' }}>
-                      Fatal
+                      Cognitive Detections
                     </Typography>
                   </Stack>
                 }
               />
               <WidgetCard
-                tooltip={`${application.minorFailures ?? 0} occurences of minor failures across Intent Recognition, Relevancy, and Groundedness.`}
+                tooltip={'Risks: cognitive failures that could happen, found in the sessions of this application.'}
                 content={
                   <Stack
                     direction={'column'}
@@ -282,10 +282,10 @@ export const ApplicationCard = ({
                         color: theme.palette.vars.warningIconDefault
                       }}
                     >
-                      {application.minorFailures ?? 0}
+                      {application.risks ?? '-'}
                     </Typography>
                     <Typography variant="caption" sx={{ textAlign: 'center' }}>
-                      Minor
+                      Cognitive Risks
                     </Typography>
                   </Stack>
                 }

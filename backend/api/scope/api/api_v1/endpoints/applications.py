@@ -16,6 +16,7 @@ from scope.connectors.base import Connector
 from scope.core.config import settings
 from scope.dependencies import get_db, get_neo4j_db, get_redis
 from scope.models.otel_traces import (
+    AgentsCognitiveCountsResponse,
     ApplicationAgentToolsResponse,
     CollectByApplicationResponse,
     ImpactAssessmentResponse,
@@ -206,6 +207,35 @@ def application_sessions_with_cognitive_observability(
             start_time=start_time,
             end_time=end_time,
             session_id=session_id,
+        ),
+        ttl=settings.CACHE_TTL_SECONDS,
+        enabled=settings.CACHE_ENABLED,
+    )
+
+
+@router.get(
+    "/{application_id}/agents-cognitive-failures",
+    response_model=AgentsCognitiveCountsResponse,
+)
+def application_agents_cognitive_failures(
+    application_id: str,
+    start_time: str = Query(""),
+    end_time: str = Query(""),
+    ui_client=Depends(_kg_client),  # noqa: B008
+    redis_client: redis_lib.Redis = Depends(get_redis),  # noqa: B008
+) -> Any:
+    """Return the cognitive detections and risks found at the calls of each agent."""
+    key = make_cache_key(
+        "applications:agents_cognitive_failures",
+        {"app": application_id, "start": start_time, "end": end_time},
+    )
+    return cached(
+        redis_client=redis_client,
+        key=key,
+        fetch=lambda: ui_client.get_application_agents_cognitive_counts(
+            application_id=application_id,
+            start_time=start_time,
+            end_time=end_time,
         ),
         ttl=settings.CACHE_TTL_SECONDS,
         enabled=settings.CACHE_ENABLED,

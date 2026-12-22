@@ -77,7 +77,7 @@ const PageWithTitle = ({
       sx={{
         height: '100%',
         width: '100%',
-        padding: '16px 32px',
+        padding: '16px 32px 16px 48px',
         overflow: 'auto',
         ...sx
       }}

@@ -59,6 +59,9 @@ from scope.models.otel_traces import (
     ApplicationsResponse,
     CollectByApplicationResponse,
     CognitiveFailure,
+    AgentCognitiveCounts,
+    AgentsCognitiveCountsResponse,
+    CognitiveFailureFinding,
     CognitiveObservabilityMetric,
     CognitiveSessionItem,
     CollectSessionItem,
@@ -78,6 +81,7 @@ from scope.models.otel_traces import (
     SingleValueData,
     TimelineData,
 )
+from scope.query_builders import failure_graph
 from scope.query_builders import ui as ui_queries
 from scope.query_builders.types import Dialect
 
@@ -2227,6 +2231,7 @@ def _build_cognitive_failures(raw_failures: object) -> list[CognitiveFailure]:
 
     by_name: dict[str, CognitiveFailure] = {}
     counts: dict[str, list[int]] = {}  # name -> [detections, risks]
+    findings: dict[str, list[CognitiveFailureFinding]] = {}
     for props in raw_failures:
         if not isinstance(props, dict):
             continue
@@ -2237,6 +2242,15 @@ def _build_cognitive_failures(raw_failures: object) -> list[CognitiveFailure]:
             continue
         found = counts.setdefault(str(name), [0, 0])
         found[1 if level == "risk" else 0] += 1
+        findings.setdefault(str(name), []).append(
+            CognitiveFailureFinding(
+                id=str(props.get("id") or ""),
+                confidence=confidence,
+                reasoning=str(props.get("reasoning") or ""),
+                level=level if level in ("detection", "risk") else None,
+                rule=str(props.get("rule") or "") or None,
+            )
+        )
         known = by_name.get(str(name))
         if known is None or (
             _FAILURE_CONFIDENCE_RANK[confidence]
@@ -2250,6 +2264,14 @@ def _build_cognitive_failures(raw_failures: object) -> list[CognitiveFailure]:
             )
     for name, failure in by_name.items():
         failure.detections, failure.risks = counts[name]
+        failure.findings = sorted(
+            findings[name],
+            key=lambda f: (
+                f.level == "risk",
+                -_FAILURE_CONFIDENCE_RANK[f.confidence],
+                f.id,
+            ),
+        )
     return sorted(
         by_name.values(),
         key=lambda f: _FAILURE_CONFIDENCE_RANK[f.confidence],
@@ -2310,6 +2332,44 @@ def _get_application_sessions_with_cognitive_observability(
         for row in rows or []
     ]
     return SessionsWithCognitiveObservabilityResponse(sessions=sessions)
+
+
+def _get_application_agents_cognitive_counts(
+    db: Connector,
+    dialect: Dialect,
+    *,
+    application_id: str,
+    start_time: str = "",
+    end_time: str = "",
+) -> AgentsCognitiveCountsResponse:
+    """Return the detections and risks of each agent of an application (see
+    ``failure_graph.application_agent_failure_counts_query``)."""
+    del dialect  # Neo4j-only query.
+    start_epoch, end_epoch = parse_epoch_range(start_time, end_time)
+    if start_epoch > end_epoch:
+        raise ValueError("invalid time range")
+
+    query, params = failure_graph.application_agent_failure_counts_query(
+        application_id, start_epoch, end_epoch
+    )
+    try:
+        rows = db.execute(query, params)
+    except Exception as exc:
+        raise DatabaseError(
+            f"Failed to get the cognitive failures of the agents of '{application_id}': {exc}"
+        ) from exc
+
+    return AgentsCognitiveCountsResponse(
+        agents=[
+            AgentCognitiveCounts(
+                agent=str(row["agent"]),
+                detections=int(row.get("detections") or 0),
+                risks=int(row.get("risks") or 0),
+            )
+            for row in rows or []
+            if row.get("agent")
+        ]
+    )
 
 
 # ── get_application_topology ─────────────────────────────────────────────────

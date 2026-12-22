@@ -1484,6 +1484,10 @@ def fetch_agent_conversation(
             )
             if parent_message is not None:
                 parent_message.calls.append(sub_call)
+            elif call_type == "processing":
+                # A handoff owned by the MAS call, not by an agent, sits between
+                # two agent turns: it is not a turn of its own, leave it out.
+                continue
             else:
                 # No AgentCall claims this call (e.g. a top-level/MAS-level
                 # LLM call) -- surface it as its own top-level entry rather

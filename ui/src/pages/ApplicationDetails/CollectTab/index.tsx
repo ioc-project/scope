@@ -280,7 +280,7 @@ const CollectTab = () => {
                       enableSearch={true}
                       onSessionClick={handleSessionClick}
                       onProtocolClick={handleProtocolClick}
-                      defaultHiddenColumns={['agents', 'llms', 'duration']}
+                      defaultHiddenColumns={['agents', 'llms']}
                       showDateInterval={false}
                       title={'Session List'}
                     />

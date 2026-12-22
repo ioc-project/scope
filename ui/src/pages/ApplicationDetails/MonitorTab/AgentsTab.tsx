@@ -6,6 +6,7 @@
 import { useParams } from 'react-router';
 import {
   useApplicationAgents,
+  useApplicationAgentsCognitiveCounts,
   useApplicationSessionsWithStatefulEval
 } from '@/api/scopeApi';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
@@ -46,6 +47,17 @@ export const AgentsTab = () => {
     applicationId ?? '',
     debouncedStartDate,
     debouncedEndDate
+  );
+
+  // Without the counts (still loading, or not available) the cards show a dash.
+  const cognitiveObservabilityEnabled = useFeatureFlag(
+    'cognitive_observability'
+  );
+  const { data: cognitiveCounts } = useApplicationAgentsCognitiveCounts(
+    applicationId ?? '',
+    debouncedStartDate,
+    debouncedEndDate,
+    cognitiveObservabilityEnabled
   );
 
   const {
@@ -205,10 +217,23 @@ export const AgentsTab = () => {
           minorErrors: failures.minor,
           trajectoryScore: failures.trajectoryScore,
           totalSessions: failures.totalSessions,
-          topFailingEntities: failures.topFailingEntities
+          topFailingEntities: failures.topFailingEntities,
+          // An agent with no finding at any call has none
+          detections: cognitiveCounts
+            ? ((
+                cognitiveCounts[agent.id.toLowerCase()] ??
+                cognitiveCounts[agent.name.toLowerCase()]
+              )?.detections ?? 0)
+            : null,
+          risks: cognitiveCounts
+            ? ((
+                cognitiveCounts[agent.id.toLowerCase()] ??
+                cognitiveCounts[agent.name.toLowerCase()]
+              )?.risks ?? 0)
+            : null
         } as AgentCardWithStatefulEval;
       });
-  }, [data?.agents, agentFailuresByName]);
+  }, [data?.agents, agentFailuresByName, cognitiveCounts]);
 
   if (error || sessionsError) {
     return <>An error occurred!</>;

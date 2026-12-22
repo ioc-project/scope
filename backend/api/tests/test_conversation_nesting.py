@@ -106,6 +106,18 @@ def test_a_delegator_outside_the_session_leaves_the_turn_at_the_top_level():
     assert [m.agent_name for m in response.messages] == ["claude", "codex"]
 
 
+def test_a_handoff_owned_by_the_mas_call_is_not_a_turn_of_its_own():
+    db = FakeDb(
+        agents=[
+            agent("t-a", "alpha", 1, "a-call"),
+            agent("t-b", "beta", 9, "b-call"),
+        ],
+        handoffs=[handoff("h", 5, None, "handoff")],
+    )
+    response = fetch_agent_conversation(db, session_id="s")
+    assert [m.agent_name for m in response.messages] == ["alpha", "beta"]
+
+
 def test_chains_nest_and_a_delegation_cycle_cannot_hide_every_turn():
     chain = FakeDb(
         agents=[

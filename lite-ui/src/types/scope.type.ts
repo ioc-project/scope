@@ -1050,6 +1050,15 @@ export interface CognitiveObservabilityMetric {
 // How sure the cognitive-failure detector is about a failure.
 export type CognitiveFailureConfidence = 'low' | 'medium' | 'high';
 
+// One detection or risk of a failure in a session.
+export interface CognitiveFailureFinding {
+  id?: string;
+  confidence: CognitiveFailureConfidence;
+  reasoning: string;
+  level?: 'detection' | 'risk' | null;
+  rule?: string | null;
+}
+
 export interface CognitiveFailure {
   // Taxonomy code of the failure, e.g. 'IR-1', 'DC-4', 'CC-3' (not a
   // human-readable name; see COGNITIVE_FAILURE_TAXONOMY for the title).
@@ -1067,6 +1076,8 @@ export interface CognitiveFailure {
   // not count them: the failure is then one detection or one risk, by `level`.
   detections?: number;
   risks?: number;
+  // Each of these findings (detections first), with its own explanation.
+  findings?: CognitiveFailureFinding[];
 }
 
 // ---------------------------------------------------------------------------

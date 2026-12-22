@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The cognitive failures of a session list their findings.** Each failure of `sessions-with-cognitive-observability` and
+  `sessions-with-cognition-protocols` still stands for one code, and now also has `findings`: each of its detections and
+  risks with its confidence, reasoning and rule (detections first, then the most confident), so a view can expand a code
+  to the individual findings.
 - **Anomaly detection looks at the metrics and the layers together.** A group's outlier sessions are no longer the
   ones a per-metric `EllipticEnvelope` flags (which flags a share of the sessions of every metric, 10% by default,
   however normal they are). The metrics are scored together with robust z-scores, the text and graph layers are

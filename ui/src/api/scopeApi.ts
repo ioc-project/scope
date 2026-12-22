@@ -5,6 +5,7 @@
 
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
+import { countDetectionsAndRisks } from '@/utils/cognitiveCounts';
 import {
   ApplicationAgents,
   ApplicationMetrics,
@@ -141,6 +142,47 @@ export const useApplicationAgents = (
   return useQuery<ApplicationAgents>({
     queryKey: ['applicationAgents', applicationId, startTime, endTime],
     queryFn: () => fetchApplicationAgents(applicationId, startTime, endTime)
+  });
+};
+
+// The cognitive detections and risks found at the calls of each agent of an
+// application, by lower-cased agent name.
+export const useApplicationAgentsCognitiveCounts = (
+  applicationId: string,
+  startTime: number,
+  endTime: number,
+  enabled = true
+) => {
+  return useQuery<
+    { agents: { agent: string; detections: number; risks: number }[] },
+    Error,
+    Record<string, { detections: number; risks: number }>
+  >({
+    queryKey: [
+      'applicationAgentsCognitiveCounts',
+      applicationId,
+      startTime,
+      endTime
+    ],
+    queryFn: async () => {
+      const response = await fetch(
+        `${OCE_API_BASE_URL}/applications/${encodeURIComponent(applicationId)}/agents-cognitive-failures?start_time=${startTime}&end_time=${endTime}`
+      );
+      if (!response.ok) {
+        throw new Error(
+          `Failed to fetch the cognitive failures of the agents: ${response.statusText}`
+        );
+      }
+      return response.json();
+    },
+    select: (data) =>
+      Object.fromEntries(
+        data.agents.map((a) => [
+          a.agent.toLowerCase(),
+          { detections: a.detections, risks: a.risks }
+        ])
+      ),
+    enabled: enabled && !!applicationId
   });
 };
 
@@ -1441,6 +1483,33 @@ export const useSessionsWithCognitiveObservability = (
         sessionId
       ),
     enabled: !!applicationId
+  });
+};
+
+// The detections and risks of each application, over all its sessions (like the
+// sessions list, which shows them all by default). `null` while they load, when
+// they cannot be read, or without sessions.
+export const useApplicationsDetectionsAndRisks = (
+  applicationIds: string[],
+  enabled = true
+) => {
+  return useQueries({
+    queries: applicationIds.map((applicationId) => ({
+      queryKey: ['applicationDetectionsAndRisks', applicationId],
+      queryFn: async () =>
+        countDetectionsAndRisks(
+          (await fetchSessionsWithCognitiveObservability(applicationId))
+            .sessions
+        ),
+      enabled: enabled && !!applicationId
+    })),
+    combine: (results) =>
+      Object.fromEntries(
+        results.map((result, index) => [
+          applicationIds[index],
+          result.data ?? null
+        ])
+      ) as Record<string, { detections: number; risks: number } | null>
   });
 };
 

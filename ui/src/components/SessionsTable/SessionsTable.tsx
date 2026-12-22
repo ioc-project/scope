@@ -42,6 +42,10 @@ const STATEFUL_EVAL_COLUMN_KEYS = [
   'minorErrors'
 ];
 
+// Columns whose data comes from the cognitive failure detection. Dropped when
+// the cognitive_observability feature flag is off.
+const COGNITIVE_COLUMN_KEYS = ['cognitiveDetections', 'cognitiveRisks'];
+
 interface SessionsTableProps {
   data: CompletedSessions[];
   isLoading: boolean;
@@ -86,10 +90,12 @@ export const SessionsTable = ({
   title
 }: SessionsTableProps) => {
   const statefulEvalEnabled = useFeatureFlag('stateful_eval');
+  const cognitiveObservabilityEnabled = useFeatureFlag(
+    'cognitive_observability'
+  );
   const [columnVisibility, setColumnVisibility] = useState<MRT_VisibilityState>(
     {
       id: false,
-      cost: false,
       fatalErrors: false,
       minorErrors: false,
       ...defaultHiddenColumns.reduce((acc: Record<string, boolean>, column) => {
@@ -420,6 +426,38 @@ export const SessionsTable = ({
         }
       },
       {
+        accessorKey: 'cognitiveDetections',
+        header: 'Detections',
+        size: 90,
+        accessorFn: ({ cognitiveDetections }) => (
+          <Typography
+            variant={'body2'}
+            sx={{ color: theme.palette.vars.negativeIconDefault }}
+          >
+            {cognitiveDetections ?? '-'}
+          </Typography>
+        ),
+        sortingFn: (rowA, rowB) =>
+          (rowA.original.cognitiveDetections ?? 0) -
+          (rowB.original.cognitiveDetections ?? 0)
+      },
+      {
+        accessorKey: 'cognitiveRisks',
+        header: 'Risks',
+        size: 70,
+        accessorFn: ({ cognitiveRisks }) => (
+          <Typography
+            variant={'body2'}
+            sx={{ color: theme.palette.vars.warningIconDefault }}
+          >
+            {cognitiveRisks ?? '-'}
+          </Typography>
+        ),
+        sortingFn: (rowA, rowB) =>
+          (rowA.original.cognitiveRisks ?? 0) -
+          (rowB.original.cognitiveRisks ?? 0)
+      },
+      {
         accessorKey: 'tokens',
         header: 'Tokens',
         size: 108,
@@ -476,15 +514,15 @@ export const SessionsTable = ({
 
   const visibleColumns = useMemo<MRT_ColumnDefList>(
     () =>
-      statefulEvalEnabled
-        ? columns
-        : columns?.filter(
-            (col) =>
-              !STATEFUL_EVAL_COLUMN_KEYS.includes(
-                (col as { accessorKey?: string }).accessorKey ?? ''
-              )
-          ),
-    [columns, statefulEvalEnabled]
+      columns?.filter((col) => {
+        const key = (col as { accessorKey?: string }).accessorKey ?? '';
+        return (
+          (statefulEvalEnabled || !STATEFUL_EVAL_COLUMN_KEYS.includes(key)) &&
+          (cognitiveObservabilityEnabled ||
+            !COGNITIVE_COLUMN_KEYS.includes(key))
+        );
+      }),
+    [columns, statefulEvalEnabled, cognitiveObservabilityEnabled]
   );
 
   const tableRef = CreateTableInstance({

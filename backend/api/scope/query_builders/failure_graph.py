@@ -137,3 +137,39 @@ def session_failure_reports_query(session_id: str) -> QueryPair:
     RETURN properties(r) AS report, c.id AS callId
     """
     return query, {"session_id": session_id}
+
+
+def application_agent_failure_counts_query(
+    application_id: str,
+    start_epoch: float | None = None,
+    end_epoch: float | None = None,
+) -> QueryPair:
+    """The detections and risks of each agent of an application, over a time range.
+
+    A report counts for the agent whose call it happened at: the agent call itself, or the LLM, tool
+    or processing call that agent made. A report that is not at a call of an agent (it happened in the
+    session as a whole, or at the MAS) is not counted. One row per agent: ``agent``, ``detections``,
+    ``risks`` (a report without a level is a detection).
+    """
+    query = """
+    MATCH (s:Session)-[:executesSession]->(ma:MAS) WHERE ma.id = $application_id
+    WITH DISTINCT s
+    WHERE ($start_epoch IS NULL OR toFloat(s.startTime) >= $start_epoch)
+      AND ($end_epoch IS NULL OR toFloat(s.startTime) <= $end_epoch)
+    MATCH (r:CognitiveFailureReport)-[:reportsOn]->(s)
+    MATCH (r)-[:atCall]->(c)
+    OPTIONAL MATCH (ac:AgentCall)-[:hasLLMCall|hasToolCall|hasProcessingCall]->(c)
+    WITH r, CASE WHEN c:AgentCall THEN c ELSE ac END AS owner
+    WHERE owner IS NOT NULL
+    MATCH (owner)-[:executesAgent]->(a:Agent)
+    WITH a.name AS agent, collect(DISTINCT r) AS reports
+    RETURN agent,
+           size([x IN reports WHERE coalesce(x.level, '') <> 'risk']) AS detections,
+           size([x IN reports WHERE x.level = 'risk']) AS risks
+    ORDER BY agent
+    """
+    return query, {
+        "application_id": application_id,
+        "start_epoch": start_epoch,
+        "end_epoch": end_epoch,
+    }

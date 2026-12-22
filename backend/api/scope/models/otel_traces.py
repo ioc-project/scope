@@ -336,6 +336,16 @@ class CognitiveObservabilityMetric(BaseModel):
     value: "SingleValueData"
 
 
+class CognitiveFailureFinding(BaseModel):
+    """One detection or risk of a failure in a session (one ``CognitiveFailureReport``)."""
+
+    id: str = ""
+    confidence: Literal["low", "medium", "high"]
+    reasoning: str = ""
+    level: Literal["detection", "risk"] | None = None
+    rule: str | None = None
+
+
 class CognitiveFailure(BaseModel):
     """A cognitive failure detected for a session (one ``CognitiveFailureReport``)."""
 
@@ -348,6 +358,22 @@ class CognitiveFailure(BaseModel):
     # most confident of them. A finding without a level is a detection.
     detections: int = 0
     risks: int = 0
+    # Each of these findings, detections first, then the most confident first.
+    findings: list[CognitiveFailureFinding] = []
+
+
+class AgentCognitiveCounts(BaseModel):
+    """The cognitive detections and risks found at the calls of one agent."""
+
+    agent: str
+    detections: int = 0
+    risks: int = 0
+
+
+class AgentsCognitiveCountsResponse(BaseModel):
+    """Response body for ``agents-cognitive-failures``."""
+
+    agents: list[AgentCognitiveCounts] = []
 
 
 class CognitiveSessionItem(CollectSessionItem):

@@ -23,6 +23,7 @@ from scope.client.applications import (
     _get_application_semanticgroups,
     _get_application_sessions,
     _get_application_sessions_with_stateful_eval_multiquery,
+    _get_application_agents_cognitive_counts,
     _get_application_sessions_with_cognitive_observability,
     _get_application_sessions_with_stateful_eval,
     _get_application_topology,
@@ -58,6 +59,7 @@ from scope.client.spans import (
 from scope.connectors.base import Connector
 from scope.models.otel_traces import (
     AgentConversationResponse,
+    AgentsCognitiveCountsResponse,
     AgentDetailsResponse,
     AgenticProtocolsMetricsResponse,
     ApplicationAgentToolsResponse,
@@ -522,6 +524,22 @@ class UIClient:
         """Return the Cognition protocols of a session, with their metrics."""
         return _get_session_cognition_protocols(
             self.db, self._dialect, session_id=session_id
+        )
+
+    def get_application_agents_cognitive_counts(
+        self,
+        *,
+        application_id: str,
+        start_time: str = "",
+        end_time: str = "",
+    ) -> AgentsCognitiveCountsResponse:
+        """Return the cognitive detections and risks of each agent of an application."""
+        return _get_application_agents_cognitive_counts(
+            self.db,
+            self._dialect,
+            application_id=application_id,
+            start_time=start_time,
+            end_time=end_time,
         )
 
     def get_application_sessions_with_cognition_protocols(

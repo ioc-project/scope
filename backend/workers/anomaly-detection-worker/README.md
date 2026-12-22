@@ -28,8 +28,29 @@ text:
 graph:
   model_name: "isolation_forest"
 metric:
-  model_name: "elliptic_envelop"
+  model_name: "robust_multivariate"
 ```
+
+## How anomalies are found
+
+With `metric.model_name: robust_multivariate` (the default) the metrics, the text and the graph of the
+sessions of a group are looked at **together** (`dem.anomaly.fused_detection`):
+
+1. The metrics are standardised inside the group with a robust z-score and scored together: several unusual
+   metrics add up, one slightly unusual metric does not. Constant metrics are skipped.
+2. Each layer (the metrics, the text, the graph) gives each session an *evidence*: `-log10` of the probability
+   that a group of noise of the same size has a session that unusual (calibrated by simulation, so a clean group
+   flags a session in about `alpha` of the cases, not in every case).
+3. The evidence of the layers is fused (the strongest layer counts fully, the others half) and a session is
+   anomalous from the fused evidence that `alpha` (default 0.05, `metric.alpha`) shares among the layers.
+
+The reports keep the shape of the per-layer ones: one per metric, one for the text, one for the graph. Their
+outliers are the anomalous sessions, in the metrics (`|z| >= 2`) and layers that make them so. The metadata of a
+report has `fused_scores` (how anomalous the anomalous sessions are) and `layer_evidence`; groups under 6
+sessions are not flagged.
+
+`elliptic_envelop` (or any other model name) on the `metric` layer gives the previous behaviour: each metric is
+detected on its own and flags a share of the sessions, whatever their values.
 
 ## Input message
 

@@ -26,10 +26,11 @@ def get_consistency_report(semantic_group_id: str) -> tuple[str, dict[str, Any]]
 
 
 def get_anomaly_report(semantic_group_id: str) -> tuple[str, dict[str, Any]]:
-    """Cypher query for anomaly reports (metric type) with non-empty outliers."""
+    """Cypher query for anomaly reports (metric, text and graph layers) with non-empty outliers."""
     query = """
-    MATCH (s:SemanticGroup {id: $semantic_group_id})-[:hasAnomalyReport]->(r:AnomalyReport {dataType: "metric"})
-    WHERE r.outliersValues <> "[]"
+    MATCH (s:SemanticGroup {id: $semantic_group_id})-[:hasAnomalyReport]->(r:AnomalyReport)
+    WHERE r.dataType IN ["metric", "text", "graph"]
+      AND r.outliersValues <> "[]"
       AND r.outliersValues IS NOT NULL
       AND r.outliersValues <> ""
     RETURN r

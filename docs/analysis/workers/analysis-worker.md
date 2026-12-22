@@ -175,7 +175,7 @@ omitted the track uses its defaults:
 # --anomaly-config-file
 text:   { model_name: isolation_forest }
 graph:  { model_name: isolation_forest }
-metric: { model_name: elliptic_envelop }
+metric: { model_name: robust_multivariate }   # metrics, text and graph fused; elliptic_envelop: one detector per metric
 
 # --consistency-config-file
 text:   { statistic: dispersion }

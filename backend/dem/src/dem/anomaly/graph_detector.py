@@ -99,9 +99,13 @@ class GraphAnomalyDetector(AnomalyDetector):
         inliers_indices = [i for i, pred in enumerate(y_pred) if pred == 1]
         outliers_indices = [i for i, pred in enumerate(y_pred) if pred == -1]
 
+        self._fitted_on = feature_matrix
+        scores, threshold = self._scores_and_threshold()
         return AnomalyDetectionResult(
             inliers_indices=inliers_indices,
             inliers_values=[graph_data[i] for i in inliers_indices],
             outliers_indices=outliers_indices,
             outliers_values=[graph_data[i] for i in outliers_indices],
+            scores=scores,
+            threshold=threshold,
         )

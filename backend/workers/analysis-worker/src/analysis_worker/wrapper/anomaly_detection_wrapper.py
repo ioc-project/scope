@@ -6,7 +6,7 @@ import json
 import logging
 from typing import Any, Dict, List
 
-from dem.anomaly import AnomalyDetectionSessions
+from dem.anomaly import AnomalyDetectionSessions, detect_group_anomalies, uses_fusion
 from dem.anomaly.graph_detector import GraphAnomalyDetector
 from dem.anomaly.metric_detector import MetricAnomalyDetector
 from dem.anomaly.textual_detector import TextualAnomalyDetector
@@ -19,7 +19,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_LAYERS: Dict[str, Dict[str, Any]] = {
     "text": {"model_name": "isolation_forest"},
     "graph": {"model_name": "isolation_forest"},
-    "metric": {"model_name": "elliptic_envelop"},
+    # Scores all the metrics of a session together, and fuses the layers (dem.anomaly.fused_detection).
+    # "elliptic_envelop" instead detects each metric on its own, flagging a share of the sessions of each.
+    "metric": {"model_name": "robust_multivariate"},
 }
 
 
@@ -29,6 +31,8 @@ class AnomalyDetectionWrapper:
         self.layers = layers if layers is not None else DEFAULT_LAYERS
 
     def process_group(self, analysis_data: List[SessionDetail]) -> List[AnomalyDetectionSessions]:
+        if uses_fusion(self.layers):
+            return detect_group_anomalies(analysis_data, self.layers)
         anomalies = []
         for layer_name, settings in self.layers.items():
             model = (settings or {}).get("model_name", DEFAULT_LAYERS.get(layer_name, {}).get("model_name"))

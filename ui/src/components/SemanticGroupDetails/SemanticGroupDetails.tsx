@@ -28,6 +28,7 @@ import {
 } from '@/types/scope.type';
 import { useNavigate } from 'react-router-dom';
 import { PATHS } from '@/routes/routes';
+import { parseAnomalyReports } from '@/utils/anomalyReports';
 import { metricCatalog } from '@/common';
 import { formatMetricValue } from '@/utils/metrics';
 import { MetricSelectorDropdown, useMetricSelector } from '../MetricSelector';
@@ -180,26 +181,11 @@ export const SemanticGroupDetails = ({
       return [];
     }
 
-    const outlierSessionIdsWithMetrics = new Map<string, Set<string>>();
-
-    for (const report of anomalyReportData.reports) {
-      try {
-        const metadata = JSON.parse(report.metadata) as {
-          model_name: string;
-          metric: string;
-        };
-        const metricName = metadata.metric;
-
-        for (const sessionId of report.outliers_values) {
-          if (!outlierSessionIdsWithMetrics.has(sessionId)) {
-            outlierSessionIdsWithMetrics.set(sessionId, new Set());
-          }
-          outlierSessionIdsWithMetrics.get(sessionId)?.add(metricName);
-        }
-      } catch {
-        continue;
-      }
-    }
+    const {
+      metricsBySession: outlierSessionIdsWithMetrics,
+      layersBySession,
+      fusedScores
+    } = parseAnomalyReports(anomalyReportData.reports);
 
     const sessionMetricsMap = new Map<string, SessionMetric[]>();
     for (const session of statefulEvalSessionsList) {
@@ -242,10 +228,15 @@ export const SemanticGroupDetails = ({
 
     const result: OutlierSession[] = [];
 
-    for (const [
-      sessionId,
-      outlierMetricNames
-    ] of outlierSessionIdsWithMetrics) {
+    const outlierSessionIds = new Set([
+      ...outlierSessionIdsWithMetrics.keys(),
+      ...layersBySession.keys()
+    ]);
+
+    for (const sessionId of outlierSessionIds) {
+      const outlierMetricNames =
+        outlierSessionIdsWithMetrics.get(sessionId) ?? new Set<string>();
+      const layers = [...(layersBySession.get(sessionId) ?? [])];
       const sessionMetrics = sessionMetricsMap.get(sessionId);
 
       const outlierMetrics: OutlierMetric[] = [];
@@ -281,13 +272,20 @@ export const SemanticGroupDetails = ({
         }
       }
 
-      if (outlierMetrics.length > 0) {
-        // Most extreme metric of the session.
+      if (outlierMetrics.length > 0 || layers.length > 0) {
+        // The anomaly score of the detection when it has one, else the most
+        // extreme metric of the session.
         scores.set(
           sessionId,
-          Math.max(...outlierMetrics.map((m) => deviation(m.metricKey, m.value.value)))
+          fusedScores.get(sessionId) ??
+            Math.max(0, ...outlierMetrics.map((m) => deviation(m.metricKey, m.value.value)))
         );
-        result.push({ sessionId, metrics: outlierMetrics });
+        result.push({
+          sessionId,
+          metrics: outlierMetrics,
+          layers,
+          score: fusedScores.get(sessionId)
+        });
       }
     }
 
